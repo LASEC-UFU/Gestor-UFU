@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/rich_text_preview.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
 
@@ -22,6 +23,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
   String? _selected;
   bool _loading = true;
   final _selectedRows = <String>{};
+
+  /// Registro usado na prévia do modelo do documento (`null`: campos).
+  String? _previewRecordId;
 
   @override
   void initState() {
@@ -52,6 +56,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
       _selectedRows.removeWhere(
         (id) => !(current?.records.any((r) => r.id == id) ?? false),
       );
+      if (!(current?.records.any((r) => r.id == _previewRecordId) ?? false)) {
+        _previewRecordId = null;
+      }
     });
   }
 
@@ -396,6 +403,8 @@ class _WebProcessPageState extends State<WebProcessPage> {
     var actionWasChosen = old != null;
     var transform = old?.transform ?? 'none';
     var framePath = old?.framePath ?? <int>[];
+    var window = old?.window ?? '';
+    var save = old?.save ?? false;
     var picking = false;
     String? error;
     final form = GlobalKey<FormState>();
@@ -440,13 +449,17 @@ class _WebProcessPageState extends State<WebProcessPage> {
                               actionWasChosen = true;
                             }),
                     ),
-                    if (action.needsSelector) ...[
+                    if (action.usesSelector) ...[
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: selector,
-                        decoration: const InputDecoration(
-                          labelText: 'ID ou seletor do componente HTML',
-                          hintText: 'Ex.: #nome, id=nome ou input[name="nome"]',
+                        decoration: InputDecoration(
+                          labelText: action == WebAction.fillEditor
+                              ? 'Raiz do editor (opcional)'
+                              : 'ID ou seletor do componente HTML',
+                          hintText: action == WebAction.fillEditor
+                              ? 'Vazio: detecta a área .ck-editor__editable editável'
+                              : 'Ex.: #nome, id=nome ou input[name="nome"]',
                         ),
                         validator: (v) =>
                             action.needsSelector && (v ?? '').trim().isEmpty
@@ -517,22 +530,28 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     const SizedBox(height: 12),
                     TextFormField(
                       controller: value,
-                      enabled: !const [
-                        WebAction.wait,
-                        WebAction.check,
-                        WebAction.uncheck,
-                        WebAction.read,
-                      ].contains(action),
+                      enabled: action.usesValue,
+                      minLines: 1,
+                      maxLines: action == WebAction.fillEditor ? 6 : 1,
+                      style: action == WebAction.fillEditor
+                          ? const TextStyle(
+                              fontFamily: 'Consolas',
+                              fontSize: 12,
+                            )
+                          : null,
                       decoration: InputDecoration(
                         labelText: switch (action) {
                           WebAction.navigate => 'Endereço a abrir',
                           WebAction.pause => 'Segundos de pausa',
                           WebAction.click => 'Texto exato do botão (opcional)',
                           WebAction.upload => 'Caminho do arquivo',
+                          WebAction.fillEditor =>
+                            'Modelo HTML da etapa (opcional)',
                           _ => 'Valor',
                         },
-                        helperText:
-                            'Texto fixo ou {{campo}} para usar um valor de cada registro.',
+                        helperText: action == WebAction.fillEditor
+                            ? 'Vazio: usa o modelo do documento do processo (aba Configuração).'
+                            : 'Texto fixo ou {{campo}} para usar um valor de cada registro.',
                       ),
                     ),
                     if (item.fields.isNotEmpty)
@@ -542,7 +561,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           for (final field in item.fields)
                             ActionChip(
                               label: Text('{{$field}}'),
-                              onPressed: () => value.text = '{{$field}}',
+                              onPressed: () => action == WebAction.fillEditor
+                                  ? _insertAtCursor(value, '{{$field}}')
+                                  : value.text = '{{$field}}',
                             ),
                         ],
                       ),
@@ -552,8 +573,10 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: transform,
-                            decoration: const InputDecoration(
-                              labelText: 'Ajuste do valor',
+                            decoration: InputDecoration(
+                              labelText: action == WebAction.fillEditor
+                                  ? 'Ajuste de cada campo do lote'
+                                  : 'Ajuste do valor',
                             ),
                             items: const [
                               DropdownMenuItem(
@@ -599,6 +622,43 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: window,
+                      decoration: const InputDecoration(
+                        labelText: 'Aba em que a ação acontece',
+                        helperText:
+                            'Nova aba: aguarda a aba/janela que o site abriu neste registro (por exemplo, o editor após Salvar). No fim do registro, volta à aba original.',
+                        helperMaxLines: 2,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text('Mesma aba da etapa anterior'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'nova',
+                          child: Text('Nova aba/janela aberta pelo site'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'original',
+                          child: Text('Aba original do processo'),
+                        ),
+                      ],
+                      onChanged: (v) => update(() => window = v ?? ''),
+                    ),
+                    if (action == WebAction.fillEditor)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: save,
+                        onChanged: (v) => update(() => save = v),
+                        title: const Text(
+                          'Clicar em Salvar do editor e aguardar a confirmação',
+                        ),
+                        subtitle: const Text(
+                          'Desligado: o texto fica preenchido para você revisar e salvar. A automação nunca assina.',
+                        ),
+                      ),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -638,6 +698,8 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           transform: transform,
                           framePath: framePath,
                           timeoutSeconds: int.parse(timeout.text),
+                          window: window,
+                          save: action == WebAction.fillEditor && save,
                         ),
                       );
                     },
@@ -659,6 +721,245 @@ class _WebProcessPageState extends State<WebProcessPage> {
           for (final step in item.steps) step.id == old.id ? result : step,
       ]);
     });
+  }
+
+  void _insertAtCursor(TextEditingController controller, String text) {
+    final selection = controller.selection;
+    final start = selection.isValid ? selection.start : controller.text.length;
+    final end = selection.isValid ? selection.end : controller.text.length;
+    controller.value = TextEditingValue(
+      text: controller.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
+  Future<void> _templateDialog(WebProcess item) async {
+    final html = TextEditingController(text: item.documentTemplate);
+    final result = await _editorDialog<String>(
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final used = templateFields(html.text);
+          return AlertDialog(
+            title: const Text('Modelo do documento'),
+            content: SizedBox(
+              width: 1100,
+              height: 560,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: html,
+                            expands: true,
+                            maxLines: null,
+                            textAlignVertical: TextAlignVertical.top,
+                            style: const TextStyle(
+                              fontFamily: 'Consolas',
+                              fontSize: 12,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'HTML do modelo',
+                              alignLabelWithHint: true,
+                              border: OutlineInputBorder(),
+                              hintText:
+                                  '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> {{nome}}</p>',
+                            ),
+                            onChanged: (_) => update(() {}),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Um <p class="..."> por parágrafo; <strong> para negrito; <p class="...">&nbsp;</p> para linha em branco. {{campo|upper}} deixa só aquele campo em maiúsculas (também trim, lower, digits).',
+                        ),
+                        if (item.fields.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final field in item.fields)
+                                ActionChip(
+                                  label: Text('{{$field}}'),
+                                  onPressed: () => update(
+                                    () => _insertAtCursor(html, '{{$field}}'),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Prévia formatada',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: RichTextPreview(html: html.text),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          used.isEmpty
+                              ? 'Nenhum {{campo}} usado.'
+                              : 'Campos usados: ${used.join(', ')}',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, html.text),
+                child: const Text('Salvar modelo'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    html.dispose();
+    if (result == null) return;
+    await _guard(() async {
+      await service.saveDocumentTemplate(item.id, result);
+      _message('Modelo do documento salvo.');
+    });
+  }
+
+  Widget _documentTemplateCard(WebProcess item) {
+    final fields = templateFields(item.documentTemplate);
+    final missing = service.missingFields(item.id, fields: fields);
+    final previewRow = item.records
+        .where((r) => r.id == _previewRecordId)
+        .firstOrNull;
+    final preview = previewRow == null
+        ? item.documentTemplate
+        : service.documentPreview(item.id, recordId: previewRow.id);
+    final usedBy = item.steps.where((s) => s.usesDocumentTemplate).length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Modelo do documento',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                OutlinedButton.icon(
+                  onPressed: service.busy ? null : () => _templateDialog(item),
+                  icon: const Icon(Icons.edit_note),
+                  label: Text(
+                    item.documentTemplate.isEmpty
+                        ? 'Criar modelo'
+                        : 'Editar modelo',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Texto formatado com {{campos}} do lote, usado pela ação "${WebAction.fillEditor.label}" quando a etapa não tem HTML próprio${usedBy == 0 ? '' : ' (usado por $usedBy etapa${usedBy == 1 ? '' : 's'})'}.',
+            ),
+            if (item.documentTemplate.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Nenhum modelo cadastrado.'),
+              )
+            else ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final field in fields)
+                    Chip(
+                      label: Text('{{$field}}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+              if (missing.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.errorContainer.withValues(alpha: .6),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Registros sem campos do modelo (a execução não começa enquanto faltar campo):\n${missing.take(6).map((m) => '• ${m.record.label}: ${m.fields.join(', ')}').join('\n')}${missing.length > 6 ? '\n• e mais ${missing.length - 6} registro(s)' : ''}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Text('Prévia com: '),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: DropdownButton<String?>(
+                      value: previewRow?.id,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Campos do modelo'),
+                        ),
+                        for (final row in item.records)
+                          DropdownMenuItem<String?>(
+                            value: row.id,
+                            child: Text(
+                              row.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (id) => setState(() => _previewRecordId = id),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 460),
+                child: SingleChildScrollView(
+                  child: RichTextPreview(html: preview),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _editRecord(WebProcess item, [WebRecord? row]) async {
@@ -793,14 +1094,15 @@ class _WebProcessPageState extends State<WebProcessPage> {
     }
     if (!await _confirm(
       'Executar ${item.name}?',
-      'Serão executadas ${item.steps.length} etapas para $count registro(s) em:\n${item.url}\n\n${item.steps.asMap().entries.map((e) => '${e.key + 1}. ${e.value.name.isEmpty ? e.value.action.label : e.value.name}').join('\n')}',
+      'Serão executadas ${item.steps.length} etapas para $count registro(s) em:\n${item.url}\n\n${item.steps.asMap().entries.map((e) => '${e.key + 1}. ${e.value.name.isEmpty ? e.value.action.label : e.value.name}').join('\n')}${item.fillsDocument ? '\n\nO documento é preenchido no editor e fica aguardando a sua revisão. A automação nunca assina.' : ''}',
     )) {
       return;
     }
     await _guard(() async {
       final result = await service.run(item.id, recordIds: ids);
+      final awaiting = result['awaiting'] as int? ?? 0;
       _message(
-        'Concluídos: ${result['success']} · Falhas: ${result['failed']}',
+        'Concluídos: ${result['success']}${awaiting > 0 ? ' · Aguardando revisão/assinatura: $awaiting' : ''} · Falhas: ${result['failed']}',
       );
     });
   }
@@ -867,11 +1169,26 @@ class _WebProcessPageState extends State<WebProcessPage> {
         ),
       ),
       const SizedBox(height: 16),
+      _documentTemplateCard(item),
+      const SizedBox(height: 16),
       const Text(
         '1. Configure as etapas na ordem desejada.\n2. Importe ou cadastre os dados do lote.\n3. Confira e execute os registros pendentes.',
       ),
     ],
   );
+
+  String _stepOptions(WebStep step) => [
+    if (step.window == 'nova') ' · nova aba',
+    if (step.window == 'original') ' · aba original',
+    if (step.action == WebAction.fillEditor)
+      step.save ? ' · salva no editor' : ' · sem salvar',
+  ].join();
+
+  String _stepValue(WebStep step) {
+    if (step.usesDocumentTemplate) return '\nModelo do documento do processo';
+    if (step.value.isEmpty) return '';
+    return '\n${step.value.replaceAll(RegExp(r'\s+'), ' ')}';
+  }
 
   Widget _steps(WebProcess item) => Column(
     children: [
@@ -915,9 +1232,11 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         step.name.isEmpty ? step.action.label : step.name,
                       ),
                       subtitle: Text(
-                        '${step.action.label}${step.selector.isEmpty ? '' : ' · ${step.selector}'}${step.value.isEmpty ? '' : '\n${step.value}'}',
+                        '${step.action.label}${step.selector.isEmpty ? '' : ' · ${step.selector}'}${_stepOptions(step)}${_stepValue(step)}',
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
                       ),
-                      isThreeLine: step.value.isNotEmpty,
+                      isThreeLine: _stepValue(step).isNotEmpty,
                       trailing: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1079,6 +1398,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                     'review' => Colors.orange.withValues(
                                       alpha: .16,
                                     ),
+                                    'awaiting' => Colors.blue.withValues(
+                                      alpha: .16,
+                                    ),
                                     _ => null,
                                   },
                                 ),
@@ -1120,12 +1442,25 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                       )) {
                                     await service.resetRecord(item.id, row.id);
                                   }
+                                  if (action == 'complete') {
+                                    await service.completeRecord(
+                                      item.id,
+                                      row.id,
+                                    );
+                                  }
                                 }),
                                 itemBuilder: (context) => [
                                   const PopupMenuItem(
                                     value: 'edit',
                                     child: Text('Editar registro'),
                                   ),
+                                  if (row.awaiting)
+                                    const PopupMenuItem(
+                                      value: 'complete',
+                                      child: Text(
+                                        'Marcar como concluído (revisado e assinado)',
+                                      ),
+                                    ),
                                   if (!row.pending)
                                     const PopupMenuItem(
                                       value: 'reset',

@@ -11,13 +11,94 @@ enum WebAction {
   read('Ler texto'),
   upload('Anexar arquivo'),
   navigate('Abrir endereço'),
-  pause('Pausar');
+  pause('Pausar'),
+  fillEditor('Preencher texto formatado');
 
   const WebAction(this.label);
   final String label;
-  bool get needsSelector => this != navigate && this != pause;
+
+  /// A etapa age sobre um componente HTML (mesmo que o seletor seja opcional).
+  bool get usesSelector => this != navigate && this != pause;
+
+  /// O seletor é obrigatório. Em [fillEditor] ele é opcional: sem seletor, o
+  /// editor editável da página é detectado automaticamente.
+  bool get needsSelector => usesSelector && this != fillEditor;
   bool get usesValue => !const [wait, read, check, uncheck].contains(this);
 }
+
+/// Ajustes aceitos em `transform` e nos filtros `{{campo|ajuste}}`.
+const webValueTransforms = {'none', 'digits', 'trim', 'upper', 'lower'};
+
+/// Aba/janela em que a etapa é executada.
+/// `''`: a mesma da etapa anterior; `nova`: a aba aberta pelo site durante
+/// este registro (por exemplo, o editor que abre depois de Salvar);
+/// `original`: a aba inicial do processo.
+const webStepWindows = ['', 'nova', 'original'];
+
+final _placeholder = RegExp(r'\{\{\s*([^{}]+?)\s*\}\}');
+
+(String, List<String>) _parsePlaceholder(String inner) {
+  final parts = inner.split('|').map((p) => p.trim()).toList();
+  return (parts.first, parts.skip(1).where((p) => p.isNotEmpty).toList());
+}
+
+/// Campos `{{campo}}` (ou `{{campo|ajuste}}`) usados em [text], sem repetição.
+List<String> templateFields(String text) => {
+  for (final match in _placeholder.allMatches(text))
+    _parsePlaceholder(match[1]!).$1,
+}.toList();
+
+/// Ajustes `{{campo|ajuste}}` usados em [text].
+Set<String> templateFilters(String text) => {
+  for (final match in _placeholder.allMatches(text))
+    ..._parsePlaceholder(match[1]!).$2,
+};
+
+String applyWebTransform(String value, String transform) => switch (transform) {
+  'digits' => value.replaceAll(RegExp(r'\D'), ''),
+  'trim' => value.trim(),
+  'upper' => value.toUpperCase(),
+  'lower' => value.toLowerCase(),
+  _ => value,
+};
+
+/// Escapa um valor do lote para ser inserido como texto dentro de HTML.
+/// Quebras de linha viram `<br>`.
+String escapeHtmlText(String value) => value
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#39;')
+    .replaceAll('\r\n', '\n')
+    .replaceAll('\n', '<br>');
+
+/// Substitui `{{campo}}` pelos valores de [row]. Cada valor recebe
+/// [transform] e depois os ajustes do próprio campo (`{{campo|upper}}`).
+/// Com [html], o valor é escapado antes de entrar no modelo. Sem
+/// [onMissing], campo inexistente gera `campo_ausente`.
+String fillWebTemplate(
+  String text,
+  Map<String, String> row, {
+  String transform = 'none',
+  bool html = false,
+  String Function(String field)? onMissing,
+}) => text.replaceAllMapped(_placeholder, (match) {
+  final (field, filters) = _parsePlaceholder(match[1]!);
+  final raw = row[field];
+  if (raw == null) {
+    if (onMissing != null) return onMissing(field);
+    throw CommandException(
+      'campo_ausente',
+      'O lote não contém o campo "$field".',
+    );
+  }
+  var value = applyWebTransform(raw, transform);
+  for (final filter in filters) {
+    value = applyWebTransform(value, filter);
+  }
+  return html ? escapeHtmlText(value) : value;
+});
 
 class WebStep {
   const WebStep({
@@ -29,12 +110,25 @@ class WebStep {
     this.transform = 'none',
     this.framePath = const [],
     this.timeoutSeconds = 30,
+    this.window = '',
+    this.save = false,
   });
 
   final String id, name, selector, value, transform;
   final WebAction action;
   final List<int> framePath;
   final int timeoutSeconds;
+
+  /// Uma de [webStepWindows].
+  final String window;
+
+  /// Somente em [WebAction.fillEditor]: clicar em Salvar do editor e aguardar
+  /// a confirmação. Por padrão o usuário revisa e salva.
+  final bool save;
+
+  /// A etapa usa o modelo do documento do processo (valor vazio).
+  bool get usesDocumentTemplate =>
+      action == WebAction.fillEditor && value.trim().isEmpty;
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -45,6 +139,8 @@ class WebStep {
     'transform': transform,
     'framePath': framePath,
     'timeoutSeconds': timeoutSeconds,
+    'window': window,
+    'save': save,
   };
 
   factory WebStep.fromJson(Map<String, dynamic> json) {
@@ -66,30 +162,27 @@ class WebStep {
       transform: json['transform'] as String? ?? 'none',
       framePath: (json['framePath'] as List? ?? []).cast<int>(),
       timeoutSeconds: json['timeoutSeconds'] as int? ?? 30,
+      window: json['window'] as String? ?? '',
+      save: json['save'] as bool? ?? false,
     );
   }
 
-  String resolve(Map<String, String> row) {
+  /// Valor final da etapa para [row]. Em [WebAction.fillEditor] o resultado
+  /// é HTML: o modelo da etapa (ou [documentTemplate], se a etapa não tiver
+  /// valor) com os valores do lote escapados e ajustados um a um.
+  String resolve(Map<String, String> row, {String documentTemplate = ''}) {
     if (!action.usesValue) return '';
-    var result = value.replaceAllMapped(RegExp(r'\{\{\s*([^{}]+?)\s*\}\}'), (
-      match,
-    ) {
-      final field = match[1]!.trim();
-      if (!row.containsKey(field)) {
-        throw CommandException(
-          'campo_ausente',
-          'O lote não contém o campo "$field".',
+    if (action == WebAction.fillEditor) {
+      final template = usesDocumentTemplate ? documentTemplate : value;
+      if (template.trim().isEmpty) {
+        throw const CommandException(
+          'modelo_vazio',
+          'Cadastre o modelo do documento no processo ou informe o HTML na etapa.',
         );
       }
-      return row[field]!;
-    });
-    result = switch (transform) {
-      'digits' => result.replaceAll(RegExp(r'\D'), ''),
-      'trim' => result.trim(),
-      'upper' => result.toUpperCase(),
-      'lower' => result.toLowerCase(),
-      _ => result,
-    };
+      return fillWebTemplate(template, row, transform: transform, html: true);
+    }
+    var result = applyWebTransform(fillWebTemplate(value, row), transform);
     if (action == WebAction.navigate) validateWebUrl(result);
     if (action == WebAction.pause) {
       final seconds = double.tryParse(result.replaceAll(',', '.'));
@@ -123,11 +216,16 @@ class WebRecord {
       values.values.firstOrNull ??
       id;
   bool get pending => status == 'pending';
+
+  /// Situação intermediária de quem preencheu um documento: falta a revisão
+  /// (e a assinatura) da pessoa no site. Não é executado de novo.
+  bool get awaiting => status == 'awaiting';
   String get statusLabel => switch (status) {
     'running' => 'Em execução',
     'success' => 'Concluído',
     'failed' => 'Falhou',
     'review' => 'Conferir resultado',
+    'awaiting' => 'Aguardando revisão/assinatura',
     _ => 'Pendente',
   };
   WebRecord result(
@@ -193,6 +291,7 @@ class WebProcess {
     this.captureArtifacts = true,
     this.delayMinMs = 1500,
     this.delayMaxMs = 2800,
+    this.documentTemplate = '',
   });
   final String id, name, url, successText, outputDirectory;
   final List<WebStep> steps;
@@ -200,14 +299,35 @@ class WebProcess {
   final bool captureArtifacts;
   final int delayMinMs, delayMaxMs;
 
+  /// Modelo HTML do documento com `{{campos}}` do lote, usado pelas etapas
+  /// [WebAction.fillEditor] que não têm valor próprio.
+  final String documentTemplate;
+
   List<String> get fields => {
     for (final row in records) ...row.values.keys,
     for (final step in steps.where((s) => s.action.usesValue))
-      for (final match in RegExp(
-        r'\{\{\s*([^{}]+?)\s*\}\}',
-      ).allMatches(step.value))
-        match[1]!.trim(),
+      ...templateFields(step.value),
+    ...templateFields(documentTemplate),
   }.toList();
+
+  /// Campos que a execução vai pedir a cada registro.
+  List<String> get requiredFields => {
+    for (final step in steps.where((s) => s.action.usesValue))
+      ...templateFields(
+        step.usesDocumentTemplate ? documentTemplate : step.value,
+      ),
+  }.toList();
+
+  /// Campos de [requiredFields] (ou de [fieldsToCheck]) ausentes em [row].
+  List<String> missingFields(
+    WebRecord row, {
+    Iterable<String>? fieldsToCheck,
+  }) => [
+    for (final field in fieldsToCheck ?? requiredFields)
+      if (!row.values.containsKey(field)) field,
+  ];
+
+  bool get fillsDocument => steps.any((s) => s.action == WebAction.fillEditor);
 
   WebProcess copyWith({List<WebStep>? steps, List<WebRecord>? records}) =>
       WebProcess(
@@ -221,6 +341,7 @@ class WebProcess {
         captureArtifacts: captureArtifacts,
         delayMinMs: delayMinMs,
         delayMaxMs: delayMaxMs,
+        documentTemplate: documentTemplate,
       );
 
   Map<String, dynamic> toJson() => {
@@ -232,6 +353,7 @@ class WebProcess {
     'captureArtifacts': captureArtifacts,
     'delayMinMs': delayMinMs,
     'delayMaxMs': delayMaxMs,
+    'documentTemplate': documentTemplate,
     'steps': steps.map((s) => s.toJson()).toList(),
     'records': records.map((r) => r.toJson()).toList(),
   };
@@ -241,6 +363,7 @@ class WebProcess {
     url: json['url'] as String? ?? '',
     successText: json['successText'] as String? ?? '',
     outputDirectory: json['outputDirectory'] as String? ?? '',
+    documentTemplate: json['documentTemplate'] as String? ?? '',
     captureArtifacts: json['captureArtifacts'] as bool? ?? true,
     delayMinMs: json['delayMinMs'] as int? ?? 1500,
     delayMaxMs: json['delayMaxMs'] as int? ?? 2800,
@@ -285,18 +408,25 @@ class WebProcess {
           'Confira o tempo limite e o quadro da etapa.',
         );
       }
-      if (!const [
-        'none',
-        'digits',
-        'trim',
-        'upper',
-        'lower',
-      ].contains(step.transform)) {
+      if (!webValueTransforms.contains(step.transform) ||
+          !webValueTransforms.containsAll(templateFilters(step.value))) {
         throw const CommandException(
           'transformacao_invalida',
           'Transformação de valor não reconhecida.',
         );
       }
+      if (!webStepWindows.contains(step.window)) {
+        throw const CommandException(
+          'janela_invalida',
+          'Use window vazio (mesma aba), "nova" ou "original".',
+        );
+      }
+    }
+    if (!webValueTransforms.containsAll(templateFilters(documentTemplate))) {
+      throw const CommandException(
+        'transformacao_invalida',
+        'O modelo do documento usa um ajuste {{campo|ajuste}} não reconhecido. Use digits, trim, upper ou lower.',
+      );
     }
     if (forExecution && steps.isEmpty) {
       throw const CommandException(

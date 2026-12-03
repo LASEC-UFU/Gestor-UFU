@@ -23,32 +23,63 @@ const webStepSchema = {
         'upload',
         'navigate',
         'pause',
+        'fillEditor',
       ],
     },
     'selector': {
       'type': 'string',
-      'description': 'ID, #id ou seletor CSS do componente HTML.',
+      'description':
+          'ID, #id ou seletor CSS do componente HTML. Em fillEditor é opcional: vazio detecta a área .ck-editor__editable editável.',
     },
     'value': {
       'type': 'string',
       'description':
-          'Texto fixo ou {{campo}} do lote. Em click, texto exato do botão se houver vários; em pause, segundos.',
+          'Texto fixo ou {{campo}} do lote; {{campo|upper}} ajusta só aquele campo. Em click, texto exato do botão se houver vários; em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo.',
     },
     'transform': {
       'type': 'string',
       'enum': ['none', 'digits', 'trim', 'upper', 'lower'],
+      'description':
+          'Ajuste do valor. Em fillEditor vale para cada campo do lote, não para o HTML.',
     },
     'framePath': {
       'type': 'array',
       'items': {'type': 'integer'},
     },
     'timeoutSeconds': {'type': 'integer', 'minimum': 1, 'maximum': 120},
+    'window': {
+      'type': 'string',
+      'enum': ['', 'nova', 'original'],
+      'description':
+          'Aba da etapa: vazio = a mesma da etapa anterior; nova = aguarda a aba/janela aberta pelo site neste registro (ex.: editor do SEI após Salvar); original = volta à aba inicial.',
+    },
+    'save': {
+      'type': 'boolean',
+      'description':
+          'Só em fillEditor: clicar em Salvar do editor e aguardar a confirmação. Padrão false (a pessoa revisa e salva). Nunca assina.',
+    },
   },
   'required': ['action'],
 };
 
 List<String>? _ids(CommandInput input) =>
     (input['recordIds'] as List?)?.cast<String>();
+
+List<Map<String, Object?>> _missing(
+  WebProcessService service,
+  String id,
+  String template,
+) => [
+  for (final item in service.missingFields(
+    id,
+    fields: templateFields(template),
+  ))
+    {
+      'recordId': item.record.id,
+      'label': item.record.label,
+      'fields': item.fields,
+    },
+];
 
 List<ModuleCommand> webProcessCommands(WebProcessService service) {
   ModuleCommand command(
@@ -112,6 +143,11 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
             'name': {'type': 'string'},
             'url': {'type': 'string'},
             'steps': {'type': 'array', 'items': webStepSchema},
+            'documentTemplate': {
+              'type': 'string',
+              'description':
+                  'Modelo HTML do documento com {{campos}} do lote, usado por fillEditor sem value.',
+            },
             'successText': {'type': 'string'},
             'outputDirectory': {'type': 'string'},
             'captureArtifacts': {'type': 'boolean'},
@@ -248,6 +284,81 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
       required: ['processId'],
       mutates: true,
     ),
+    command(
+      'salvarModeloDocumento',
+      'Gravar o modelo HTML do documento preenchido por fillEditor',
+      (input) async {
+        final id = input.requireString('processId');
+        final html = input['documentTemplate'];
+        if (html is! String) {
+          throw const CommandException(
+            'entrada_invalida',
+            'Informe documentTemplate.',
+          );
+        }
+        final item = await service.saveDocumentTemplate(id, html);
+        return CommandResult.ok(
+          message: 'Modelo do documento salvo.',
+          data: {
+            'fields': templateFields(item.documentTemplate),
+            'missing': _missing(service, id, item.documentTemplate),
+          },
+        );
+      },
+      properties: {
+        'processId': pid,
+        'documentTemplate': {
+          'type': 'string',
+          'description':
+              'HTML com parágrafos <p class="..."> e <strong>; {{campo}} ou {{campo|upper}} do lote.',
+        },
+      },
+      required: ['processId', 'documentTemplate'],
+      mutates: true,
+    ),
+    command(
+      'previaModelo',
+      'Ver o modelo do documento preenchido com um registro e os campos ausentes',
+      (input) async {
+        final id = input.requireString('processId');
+        final item = service.project(id);
+        return CommandResult.ok(
+          data: {
+            'fields': templateFields(item.documentTemplate),
+            'html': service.documentPreview(
+              id,
+              recordId: input.optionalString('recordId'),
+            ),
+            'missing': _missing(service, id, item.documentTemplate),
+          },
+        );
+      },
+      properties: {
+        'processId': pid,
+        'recordId': {
+          'type': 'string',
+          'description': 'Registro do lote. Sem ele, retorna o modelo cru.',
+        },
+      },
+      required: ['processId'],
+    ),
+    command(
+      'concluirRegistro',
+      'Marcar como concluído um registro aguardando revisão/assinatura',
+      (input) async {
+        await service.completeRecord(
+          input.requireString('processId'),
+          input.requireString('recordId'),
+        );
+        return const CommandResult.ok(message: 'Registro concluído.');
+      },
+      properties: {
+        'processId': pid,
+        'recordId': {'type': 'string'},
+      },
+      required: ['processId', 'recordId'],
+      mutates: true,
+    ),
     command('modeloPalmelo', 'Criar processo a partir do modelo Palmelo', (
       input,
     ) async {
@@ -366,7 +477,7 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
       id: 'acoesWeb.executarProcesso',
       title: 'Executar processo web',
       description:
-          'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Requer confirmação.',
+          'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em "Aguardando revisão/assinatura"; a automação nunca assina. Requer confirmação.',
       approval: CommandApproval.required,
       mutates: true,
       inputSchema: const {

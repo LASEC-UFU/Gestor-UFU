@@ -7,15 +7,33 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_browser_driver.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_commands.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/rich_text_check.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
 
 class FakeWebBrowser extends WebBrowserDriver {
   final actions = <(String, String)>[];
+  final captures = <(String, bool)>[];
   int opens = 0;
+  int records = 0;
+  int ended = 0;
   void Function(WebStep)? onStep;
   String? failStep;
+
+  @override
+  Future<void> beginRecord() async => records++;
+
+  @override
+  Future<void> endRecord() async => ended++;
+
+  @override
+  Future<bool> switchWindow(String window, Duration timeout) async {
+    if (window.isEmpty) return false;
+    actions.add(('window', window));
+    return true;
+  }
+
   @override
   Future<void> open(WebProcess process) async {
     opens++;
@@ -43,8 +61,15 @@ class FakeWebBrowser extends WebBrowserDriver {
   }
 
   @override
-  Future<void> capture(String directory, String name) async {
-    await File('$directory/$name.html').writeAsString('<html>Teste</html>');
+  Future<void> capture(
+    String directory,
+    String name, {
+    bool currentOnly = false,
+  }) async {
+    captures.add((name, currentOnly));
+    await File(
+      '$directory/$name${currentOnly ? '_aba2' : ''}.html',
+    ).writeAsString('<html>Teste</html>');
   }
 
   @override
@@ -463,5 +488,266 @@ void main() {
     );
     expect(browser.actions, isEmpty);
     expect(browser.opens, 0);
+  });
+
+  group('texto formatado no editor', () {
+    const template =
+        '<p class="Texto_Justificado_Recuo_Primeira_Linha">Eu, {{orientador}}, requeiro.</p>\n'
+        '<p class="Texto_Alinhado_Esquerda">&nbsp;</p>\n'
+        '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> {{nome_completo}}</p>\n'
+        '<p class="Texto_Centralizado"><strong>{{titulo|upper}}</strong></p>';
+
+    Future<WebProcess> createDocument({bool save = false, String? value}) =>
+        service.saveProcess({
+          'name': 'Documento',
+          'url': 'https://example.com/sei',
+          'outputDirectory': directory.path,
+          'delayMinMs': 0,
+          'delayMaxMs': 0,
+          'documentTemplate': template,
+          'steps': [
+            {'id': 'salvar', 'action': 'click', 'selector': '#btnSalvar'},
+            {
+              'id': 'texto',
+              'action': 'fillEditor',
+              'window': 'nova',
+              'save': save,
+              'value': ?value,
+            },
+          ],
+        });
+
+    test(
+      'preenche o modelo com valores escapados, ajuste por campo, nova aba e situação intermediária',
+      () async {
+        final item = await createDocument();
+        await service.saveRecord(item.id, {
+          'orientador': 'Prof. A & B',
+          'nome_completo': 'Ana <Teste>',
+          'titulo': 'controle ótimo',
+        });
+        final result = await service.run(item.id);
+        expect(result['awaiting'], 1);
+        expect(result['success'], 0);
+        expect(browser.actions, [
+          ('navigate', 'https://example.com/sei'),
+          ('click', ''),
+          ('window', 'nova'),
+          (
+            'fillEditor',
+            '<p class="Texto_Justificado_Recuo_Primeira_Linha">Eu, Prof. A &amp; B, requeiro.</p>\n'
+                '<p class="Texto_Alinhado_Esquerda">&nbsp;</p>\n'
+                '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> Ana &lt;Teste&gt;</p>\n'
+                '<p class="Texto_Centralizado"><strong>CONTROLE ÓTIMO</strong></p>',
+          ),
+        ]);
+        final row = service.project(item.id).records.single;
+        expect(row.status, 'awaiting');
+        expect(row.statusLabel, 'Aguardando revisão/assinatura');
+        expect(row.message, contains('sem salvar nem assinar'));
+        expect(row.pending, isFalse);
+        // Evidências: aba original antes, nova aba ao entrar nela, e depois.
+        expect(browser.captures, [
+          ('antes', false),
+          ('antes', true),
+          ('depois', false),
+        ]);
+        expect(
+          await File('${row.outputPath}/antes_aba2.html').exists(),
+          isTrue,
+        );
+        expect(browser.records, 1);
+        expect(browser.ended, 1);
+        await expectLater(
+          service.run(item.id),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'sem_pendentes',
+            ),
+          ),
+        );
+        await runCommand('concluirRegistro', {
+          'processId': item.id,
+          'recordId': row.id,
+        });
+        expect(service.project(item.id).records.single.status, 'success');
+      },
+    );
+
+    test(
+      'campo do modelo ausente em um registro impede a execução e diz qual',
+      () async {
+        final item = await createDocument();
+        await service.saveRecord(item.id, {
+          'orientador': 'Prof. A',
+          'nome_completo': 'Pessoa completa',
+          'titulo': 'Título',
+        });
+        await service.saveRecord(item.id, {
+          'orientador': 'Prof. B',
+          'nome_completo': 'Pessoa sem título',
+        });
+        final missing = service.missingFields(item.id);
+        expect(missing.single.record.label, 'Pessoa sem título');
+        expect(missing.single.fields, ['titulo']);
+        await expectLater(
+          service.run(item.id),
+          throwsA(
+            isA<CommandException>()
+                .having((e) => e.code, 'code', 'campo_ausente')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(contains('Pessoa sem título'), contains('titulo')),
+                ),
+          ),
+        );
+        expect(browser.opens, 0);
+        expect(browser.actions, isEmpty);
+        expect(
+          service.project(item.id).records.every((r) => r.pending),
+          isTrue,
+        );
+      },
+    );
+
+    test('etapa sem HTML exige o modelo do documento', () async {
+      final item = await createDocument();
+      await service.saveDocumentTemplate(item.id, '');
+      await expectLater(
+        service.run(item.id),
+        throwsA(
+          isA<CommandException>().having((e) => e.code, 'code', 'modelo_vazio'),
+        ),
+      );
+      expect(browser.opens, 0);
+    });
+
+    test('HTML próprio da etapa substitui o modelo do processo', () async {
+      final item = await createDocument(
+        save: true,
+        value: '<p>{{nome_completo|trim|upper}}</p>',
+      );
+      expect(item.requiredFields, ['nome_completo']);
+      await service.saveRecord(item.id, {'nome_completo': '  ana  '});
+      await service.run(item.id);
+      expect(browser.actions.last, ('fillEditor', '<p>ANA</p>'));
+      expect(
+        service.project(item.id).records.single.message,
+        contains('preenchido e salvo'),
+      );
+    });
+
+    test('ajuste e aba inválidos são recusados ao salvar', () async {
+      final item = await createDocument();
+      await expectLater(
+        service.saveDocumentTemplate(item.id, '<p>{{nome|maiusculas}}</p>'),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.code,
+            'code',
+            'transformacao_invalida',
+          ),
+        ),
+      );
+      await expectLater(
+        runCommand('adicionarEtapa', {
+          'processId': item.id,
+          'step': {'action': 'fillEditor', 'window': 'outra'},
+        }),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.code,
+            'code',
+            'janela_invalida',
+          ),
+        ),
+      );
+      expect(service.project(item.id).documentTemplate, template);
+    });
+
+    test(
+      'IA grava o modelo, vê a prévia escapada e os registros sem campo',
+      () async {
+        final item = await createDocument();
+        await service.saveRecord(item.id, {
+          'orientador': 'X & Y',
+          'nome_completo': 'Ana',
+        });
+        final saved = await runCommand('salvarModeloDocumento', {
+          'processId': item.id,
+          'documentTemplate': '<p><strong>{{orientador}}</strong> {{sala}}</p>',
+        });
+        expect(saved.data['fields'], ['orientador', 'sala']);
+        expect((saved.data['missing'] as List).single['fields'], ['sala']);
+        final recordId = service.project(item.id).records.single.id;
+        final preview = await runCommand('previaModelo', {
+          'processId': item.id,
+          'recordId': recordId,
+        });
+        expect(
+          preview.data['html'],
+          '<p><strong>X &amp; Y</strong> {{sala}}</p>',
+        );
+      },
+    );
+
+    test(
+      'export/import leva o modelo do documento e as opções de aba',
+      () async {
+        final item = await createDocument(save: true);
+        final path = await service.exportProcess(
+          item.id,
+          '${directory.path}/documento.json',
+        );
+        final imported = await service.importProcess(path);
+        expect(imported.documentTemplate, template);
+        expect(imported.steps.last.window, 'nova');
+        expect(imported.steps.last.save, isTrue);
+        expect(imported.steps.last.action, WebAction.fillEditor);
+      },
+    );
+  });
+
+  group('conferência do texto formatado', () {
+    const expected =
+        '<p class="A">Texto <strong>forte</strong>&nbsp;&nbsp;fim</p>\n<p class="B">&nbsp;</p>';
+
+    test('aceita a normalização de espaços do editor', () {
+      expect(
+        richTextDifference(
+          expected,
+          '<p class="A">Texto <strong>forte</strong>&nbsp; fim</p><p class="B">&nbsp;</p>',
+        ),
+        isNull,
+      );
+    });
+
+    test('acusa classe, negrito, parágrafos e texto diferentes', () {
+      expect(
+        richTextDifference(
+          expected,
+          '<p>Texto <strong>forte</strong> fim</p><p class="B">&nbsp;</p>',
+        ),
+        contains('sem a formatação A'),
+      );
+      expect(
+        richTextDifference(
+          expected,
+          '<p class="A">Texto forte fim</p><p class="B">&nbsp;</p>',
+        ),
+        contains('negrito'),
+      );
+      expect(
+        richTextDifference(expected, '<p class="A">Texto forte fim</p>'),
+        contains('parágrafos'),
+      );
+      expect(
+        richTextDifference(expected, '<p class="A">Outro</p>'),
+        contains('texto'),
+      );
+    });
   });
 }

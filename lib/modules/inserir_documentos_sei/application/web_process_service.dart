@@ -136,6 +136,70 @@ class WebProcessService extends ChangeNotifier {
   Future<void> saveSteps(String id, List<WebStep> steps) =>
       saveProcess({'id': id, 'steps': steps.map((s) => s.toJson()).toList()});
 
+  /// Grava o modelo HTML do documento do processo (`{{campo}}` do lote).
+  Future<WebProcess> saveDocumentTemplate(String id, String html) {
+    project(id);
+    return saveProcess({'id': id, 'documentTemplate': html});
+  }
+
+  /// Registros do lote aos quais faltam campos de [fields] (padrão: os que a
+  /// execução vai pedir).
+  List<({WebRecord record, List<String> fields})> missingFields(
+    String id, {
+    Iterable<String>? fields,
+  }) {
+    final item = project(id);
+    return [
+      for (final row in item.records)
+        if (item.missingFields(row, fieldsToCheck: fields) case final missing
+            when missing.isNotEmpty)
+          (record: row, fields: missing),
+    ];
+  }
+
+  /// HTML do modelo do documento preenchido com o registro [recordId] (ou o
+  /// modelo cru, sem registro), como a ação Preencher texto formatado o
+  /// enviaria ao editor. Campos ausentes ficam como `{{campo}}`.
+  String documentPreview(String id, {String? recordId}) {
+    final item = project(id);
+    if (recordId == null) return item.documentTemplate;
+    final row =
+        item.records.where((r) => r.id == recordId).firstOrNull ??
+        (throw const CommandException(
+          'registro_nao_encontrado',
+          'Registro não encontrado.',
+        ));
+    return fillWebTemplate(
+      item.documentTemplate,
+      row.values,
+      html: true,
+      onMissing: (field) => '{{$field}}',
+    );
+  }
+
+  /// Registro revisado (e assinado) pela pessoa: sai de "Aguardando
+  /// revisão/assinatura" e passa a concluído.
+  Future<void> completeRecord(String id, String recordId) async {
+    _idle();
+    final item = project(id);
+    final row = item.records.where((r) => r.id == recordId).firstOrNull;
+    if (row == null) {
+      throw const CommandException(
+        'registro_nao_encontrado',
+        'Registro não encontrado.',
+      );
+    }
+    await _rowResult(
+      id,
+      row.result(
+        'success',
+        'Concluído após revisão no site.',
+        outputPath: row.outputPath,
+        extracted: row.extracted,
+      ),
+    );
+  }
+
   Future<void> saveRecord(
     String processId,
     Map<String, String> values, {
@@ -331,9 +395,22 @@ class WebProcessService extends ChangeNotifier {
       );
     }
     // Validação completa antes de abrir o navegador ou alterar a página.
+    final missing = [
+      for (final row in rows)
+        if (item.missingFields(row) case final fields when fields.isNotEmpty)
+          item.records.isEmpty
+              ? 'o processo usa ${fields.map((f) => '{{$f}}').join(', ')}, mas não há lote'
+              : '"${row.label}": ${fields.join(', ')}',
+    ];
+    if (missing.isNotEmpty) {
+      throw CommandException(
+        'campo_ausente',
+        'Faltam campos no lote. ${missing.take(10).join('; ')}${missing.length > 10 ? '; e mais ${missing.length - 10} registro(s)' : ''}. Nada foi executado.',
+      );
+    }
     for (final row in rows) {
       for (final step in item.steps) {
-        step.resolve(row.values);
+        step.resolve(row.values, documentTemplate: item.documentTemplate);
       }
     }
     if (item.records.isEmpty) {
@@ -347,6 +424,7 @@ class WebProcessService extends ChangeNotifier {
     log.clear();
     notifyListeners();
     var success = 0;
+    var awaiting = 0;
     var failed = 0;
     var stopped = false;
     var directory = '';
@@ -374,7 +452,10 @@ class WebProcessService extends ChangeNotifier {
           row.result('running', 'Iniciando', outputPath: output),
         );
         final extracted = <String, String>{};
+        var filledDocument = false;
+        var savedDocument = false;
         try {
+          await driver.beginRecord();
           await driver.navigate(item.url);
           if (item.captureArtifacts) await driver.capture(output, 'antes');
           for (var s = 0; s < item.steps.length; s++) {
@@ -385,9 +466,26 @@ class WebProcessService extends ChangeNotifier {
               'Registro ${i + 1}/${rows.length} · Etapa ${s + 1}/${item.steps.length} · ${step.name.isEmpty ? step.action.label : step.name}',
               context,
             );
-            final read = await driver.perform(step, step.resolve(row.values));
+            final switched = await driver.switchWindow(
+              step.window,
+              Duration(seconds: step.timeoutSeconds),
+            );
+            if (switched && step.window == 'nova') {
+              _stage('Etapas seguintes na nova aba do site.', context);
+              if (item.captureArtifacts) {
+                await driver.capture(output, 'antes', currentOnly: true);
+              }
+            }
+            final read = await driver.perform(
+              step,
+              step.resolve(row.values, documentTemplate: item.documentTemplate),
+            );
             if (read != null) {
               extracted[step.name.isEmpty ? step.id : step.name] = read;
+            }
+            if (step.action == WebAction.fillEditor) {
+              filledDocument = true;
+              savedDocument = step.save;
             }
           }
           _check(context);
@@ -403,18 +501,28 @@ class WebProcessService extends ChangeNotifier {
             );
           }
           if (item.captureArtifacts) await driver.capture(output, 'depois');
+          // Documento preenchido nunca é assinado pela automação: fica
+          // aguardando a revisão (e a assinatura) da pessoa no site.
           await _rowResult(
             id,
             row.result(
-              'success',
-              item.successText.isEmpty
+              filledDocument ? 'awaiting' : 'success',
+              filledDocument
+                  ? savedDocument
+                        ? 'Documento preenchido e salvo, sem assinatura. Revise e assine no site.'
+                        : 'Documento preenchido, sem salvar nem assinar. Revise, salve e assine no site.'
+                  : item.successText.isEmpty
                   ? 'Etapas concluídas.'
                   : 'Conclusão confirmada na página.',
               outputPath: output,
               extracted: extracted,
             ),
           );
-          success++;
+          if (filledDocument) {
+            awaiting++;
+          } else {
+            success++;
+          }
         } catch (error) {
           final cancelled =
               _cancelled || (context?.cancellationRequested ?? false);
@@ -439,6 +547,12 @@ class WebProcessService extends ChangeNotifier {
             stopped = true;
             break;
           }
+        } finally {
+          // O próximo registro recomeça na aba original; as abas abertas
+          // pelo site (por exemplo, o editor) ficam abertas para revisão.
+          try {
+            await driver.endRecord();
+          } catch (_) {}
         }
         progress = (i + 1) / rows.length;
         notifyListeners();
@@ -463,6 +577,7 @@ class WebProcessService extends ChangeNotifier {
             const JsonEncoder.withIndent('  ').convert({
               'processId': id,
               'success': success,
+              'awaiting': awaiting,
               'failed': failed,
               'cancelled': stopped,
               'records': project(id).records
@@ -477,12 +592,13 @@ class WebProcessService extends ChangeNotifier {
         busy = false;
         activeProjectId = null;
         stage =
-            'Concluídos: $success · Falhas: $failed${stopped ? ' · Interrompido' : ''}';
+            'Concluídos: $success${awaiting > 0 ? ' · Aguardando revisão/assinatura: $awaiting' : ''} · Falhas: $failed${stopped ? ' · Interrompido' : ''}';
         notifyListeners();
       }
     }
     return {
       'success': success,
+      'awaiting': awaiting,
       'failed': failed,
       'cancelled': stopped,
       'outputPath': directory,

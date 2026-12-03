@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gestor_ufu/app/installed_modules.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/rich_text_preview.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/web_process_page.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
@@ -86,4 +87,99 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     service.dispose();
   });
+
+  testWidgets(
+    'modelo do documento: prévia, campos ausentes, edição e registro aguardando revisão',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      ModuleRegistry.instance.clear();
+      installModules();
+      addTearDown(ModuleRegistry.instance.clear);
+      tester.view.physicalSize = const Size(1440, 1400);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = WebProcessService(
+        KeyValueStore(),
+        driver: FakeWebBrowser(),
+      );
+      await tester.runAsync(() async {
+        final item = await service.saveProcess({
+          'name': 'Requerimento',
+          'url': 'https://example.com/sei',
+          'documentTemplate':
+              '<p class="Texto_Centralizado"><strong>{{nome}}</strong></p><p>{{sala}}</p>',
+          'steps': [
+            {'id': 'texto', 'action': 'fillEditor', 'window': 'nova'},
+          ],
+        });
+        await service.saveRecord(item.id, {'nome': 'Pessoa A'});
+        final row = service.project(item.id).records.single;
+        await KeyValueStore().writeJson(WebProcessService.key, [
+          {
+            ...service.project(item.id).toJson(),
+            'records': [
+              {...row.toJson(), 'status': 'awaiting'},
+            ],
+          },
+        ]);
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => ThemeController(isLight: true),
+          child: MaterialApp(home: WebProcessPage(service: service)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Modelo do documento'), findsOneWidget);
+      expect(find.text('{{sala}}'), findsWidgets);
+      expect(
+        find.textContaining('Registros sem campos do modelo'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('Pessoa A: sala'), findsOneWidget);
+      expect(find.byType(RichTextPreview), findsOneWidget);
+
+      await tester.tap(find.text('Editar modelo'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.widgetWithText(TextField, 'HTML do modelo'),
+        '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> {{nome}}</p>',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Campos usados: nome'), findsOneWidget);
+      await tester.tap(find.text('Salvar modelo'));
+      await tester.pumpAndSettle();
+      expect(
+        service.projects.single.documentTemplate,
+        '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> {{nome}}</p>',
+      );
+      expect(
+        find.textContaining('Registros sem campos do modelo'),
+        findsNothing,
+      );
+
+      await tester.tap(find.text('Etapas'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('nova aba · sem salvar'), findsOneWidget);
+      expect(
+        find.textContaining('Modelo do documento do processo'),
+        findsOneWidget,
+      );
+
+      await tester.tap(find.text('Dados do lote'));
+      await tester.pumpAndSettle();
+      expect(find.text('Aguardando revisão/assinatura'), findsOneWidget);
+      await tester.tap(find.byType(PopupMenuButton<String>).last);
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.text('Marcar como concluído (revisado e assinado)'),
+      );
+      await tester.pumpAndSettle();
+      expect(service.projects.single.records.single.status, 'success');
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
 }

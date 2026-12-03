@@ -13,6 +13,71 @@ import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/services/browser_service.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
 
+/// Página parecida com o processo do SEI: o botão Salvar abre o editor do
+/// documento numa nova janela, como o SEI faz depois de Gerar Documento.
+const _seiPage = '''<!doctype html><html><body>
+<p id="arvore">Requerimento</p>
+<button id="btnSalvar" onclick="window.open('/editor?d=' + Date.now(), 'editor_' + Date.now())">Salvar</button>
+</body></html>''';
+
+/// Editor CKEditor 5 multi-root como o do SEI: quatro raízes txaEditor_N, só
+/// o corpo editável, estilos de parágrafo, plugin Salvar (isDirty/isSaving)
+/// e um botão Assinar na barra, antes do Salvar.
+const _editorPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="barra"></div>
+<div id="txaEditor_1532"><p>Cabeçalho fixo</p></div>
+<div id="txaEditor_1533"><p>Título fixo</p></div>
+<div id="txaEditor_1535"><p>Corpo do modelo</p></div>
+<div id="txaEditor_1537"><p>Rodapé fixo</p></div>
+<script src="/ckeditor5.umd.js"></script>
+<script>
+const C = window.CKEDITOR;
+class Salvar extends C.Plugin {
+  static get pluginName() { return 'Salvar'; }
+  init() {
+    const editor = this.editor;
+    this.set('isDirty', false);
+    this.set('isSaving', false);
+    editor.model.document.on('change:data', () => { this.isDirty = true; });
+    editor.ui.componentFactory.add('salvar', () => {
+      const b = new C.ButtonView();
+      b.set({label: 'Salvar', withText: true});
+      b.bind('isEnabled').to(this, 'isDirty');
+      b.on('execute', async () => {
+        this.isSaving = true;
+        await fetch('/salvar', {method: 'POST', body: editor.getData({rootName: 'txaEditor_1535'})});
+        setTimeout(() => { this.isSaving = false; this.isDirty = false; }, 300);
+      });
+      return b;
+    });
+    editor.ui.componentFactory.add('assinar', () => {
+      const b = new C.ButtonView();
+      b.set({label: 'Assinar', withText: true});
+      b.on('execute', () => { window.assinou = true; });
+      return b;
+    });
+  }
+}
+const roots = {};
+for (const id of ['txaEditor_1532', 'txaEditor_1533', 'txaEditor_1535', 'txaEditor_1537']) roots[id] = document.getElementById(id);
+C.MultiRootEditor.create(roots, {
+  licenseKey: 'GPL',
+  plugins: [C.Essentials, C.Paragraph, C.Bold, C.GeneralHtmlSupport, C.Style, Salvar],
+  toolbar: ['assinar', 'salvar', 'bold'],
+  htmlSupport: {allow: [{name: 'p', classes: true}]},
+  style: {definitions: [
+    {name: 'Justificado', element: 'p', classes: ['Texto_Justificado_Recuo_Primeira_Linha']},
+    {name: 'Esquerda', element: 'p', classes: ['Texto_Alinhado_Esquerda']},
+    {name: 'Centralizado', element: 'p', classes: ['Texto_Centralizado']},
+  ]},
+}).then(editor => {
+  document.getElementById('barra').appendChild(editor.ui.view.toolbar.element);
+  for (const id of ['txaEditor_1532', 'txaEditor_1533', 'txaEditor_1537']) editor.disableRoot(id);
+  window.editor = editor;
+});
+</script></body></html>''';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late HttpServer server;
@@ -20,7 +85,9 @@ void main() {
   late Page page;
   late Directory directory;
   late String url;
+  late String base;
   final posted = <Map<String, String>>[];
+  final savedDocuments = <String>[];
   var available = false;
 
   setUpAll(() async {
@@ -30,14 +97,32 @@ void main() {
       'gestor_web_browser_test_',
     );
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
-    url = 'http://127.0.0.1:${server.port}/form';
+    base = 'http://127.0.0.1:${server.port}';
+    url = '$base/form';
+    final ckeditor = await File(
+      'assets/parecer_editor/ckeditor5.umd.js',
+    ).readAsBytes();
     server.listen((request) async {
       request.response.headers.contentType = ContentType(
         'text',
         'html',
         charset: 'utf-8',
       );
-      if (request.method == 'POST' && request.uri.path == '/enviado') {
+      if (request.uri.path == '/ckeditor5.umd.js') {
+        request.response.headers.contentType = ContentType(
+          'application',
+          'javascript',
+          charset: 'utf-8',
+        );
+        request.response.add(ckeditor);
+      } else if (request.uri.path == '/sei') {
+        request.response.write(_seiPage);
+      } else if (request.uri.path == '/editor') {
+        request.response.write(_editorPage);
+      } else if (request.method == 'POST' && request.uri.path == '/salvar') {
+        savedDocuments.add(await utf8.decoder.bind(request).join());
+        request.response.write('ok');
+      } else if (request.method == 'POST' && request.uri.path == '/enviado') {
         final body = await utf8.decoder.bind(request).join();
         final values = Uri.splitQueryString(body);
         posted.add(values);
@@ -139,7 +224,154 @@ void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     posted.clear();
+    savedDocuments.clear();
     if (available) await page.goto(url);
+  });
+
+  group('texto formatado no editor multi-root em nova janela', () {
+    const template =
+        '<p class="Texto_Justificado_Recuo_Primeira_Linha">Eu, Prof.(a) Dr(a) {{orientador}}, venho requerer a constituição de banca.</p>\n'
+        '<p class="Texto_Alinhado_Esquerda">&nbsp;</p>\n'
+        '<p class="Texto_Alinhado_Esquerda"><strong>Nome do discente:</strong> {{nome_completo}}&nbsp;&nbsp;&nbsp;&nbsp;<strong>Matrícula:</strong> {{matricula}}</p>\n'
+        '<p class="Texto_Alinhado_Esquerda"><strong>Título do Projeto:</strong> {{titulo|upper}}</p>\n'
+        '<p class="Texto_Centralizado"><strong>Prof. Dr. {{orientador}}</strong></p>';
+    const values = {
+      'orientador': 'Ana & Bia',
+      'nome_completo': 'Carlos <Teste>',
+      'matricula': '12345',
+      'titulo': 'controle ótimo de processos',
+    };
+
+    Future<(WebProcessService, WebProcess)> create({
+      required bool save,
+      String selector = '',
+    }) async {
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      final service = WebProcessService(KeyValueStore(), driver: driver);
+      final process = await service.saveProcess({
+        'name': 'Documento local',
+        'url': '$base/sei',
+        'outputDirectory': directory.path,
+        'delayMinMs': 0,
+        'delayMaxMs': 0,
+        'documentTemplate': template,
+        'steps': [
+          {'id': 'salvar', 'action': 'click', 'selector': '#btnSalvar'},
+          {
+            'id': 'texto',
+            'action': 'fillEditor',
+            'selector': selector,
+            'window': 'nova',
+            'save': save,
+          },
+        ],
+      });
+      await service.saveRecord(process.id, values);
+      return (service, process);
+    }
+
+    Future<Page> lastEditor() async => (await browser.pages).lastWhere(
+      (p) => (p.url ?? '').contains('/editor'),
+    );
+
+    Future<String> root(Page editor, String name) => editor.evaluate<String>(
+      '(name) => window.editor.getData({rootName: name})',
+      args: [name],
+    );
+
+    test(
+      'preenche só o corpo, mantém formatação, salva sem assinar e registra as duas abas',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final (service, process) = await create(save: true);
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['awaiting'], 1, reason: row.message);
+        expect(row.status, 'awaiting');
+        expect(row.message, contains('salvo'));
+        final saved = savedDocuments.single;
+        expect(saved, contains('Prof.(a) Dr(a) Ana &amp; Bia'));
+        expect(saved, contains('Carlos &lt;Teste&gt;'));
+        expect(saved, contains('CONTROLE ÓTIMO DE PROCESSOS'));
+        expect(
+          saved,
+          contains(
+            '<p class="Texto_Alinhado_Esquerda"><strong>Nome do discente:</strong>',
+          ),
+        );
+        expect(
+          saved,
+          contains(
+            '<p class="Texto_Centralizado"><strong>Prof. Dr. Ana &amp; Bia</strong></p>',
+          ),
+        );
+        expect(saved, contains('Texto_Justificado_Recuo_Primeira_Linha'));
+        final editor = await lastEditor();
+        expect(await root(editor, 'txaEditor_1532'), '<p>Cabeçalho fixo</p>');
+        expect(await root(editor, 'txaEditor_1537'), '<p>Rodapé fixo</p>');
+        expect(
+          await editor.evaluate<bool>('() => window.assinou === true'),
+          isFalse,
+        );
+        for (final file in [
+          'antes.png',
+          'antes_aba2.png',
+          'depois.png',
+          'depois_aba2.html',
+          'depois_aba2.url',
+        ]) {
+          expect(
+            await File('${row.outputPath}/$file').exists(),
+            isTrue,
+            reason: file,
+          );
+        }
+        expect(
+          await File('${row.outputPath}/depois_aba2.url').readAsString(),
+          contains('/editor'),
+        );
+        expect(
+          await File('${row.outputPath}/depois.url').readAsString(),
+          contains('/sei'),
+        );
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'sem salvar, deixa o texto no editor novo e não toca no editor anterior',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final before = (await browser.pages).length;
+        final (service, process) = await create(
+          save: false,
+          selector: 'txaEditor_1535',
+        );
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['awaiting'], 1, reason: row.message);
+        expect(row.message, contains('sem salvar'));
+        expect(savedDocuments, isEmpty);
+        final pages = await browser.pages;
+        expect(pages.length, before + 1);
+        final body = await root(await lastEditor(), 'txaEditor_1535');
+        expect(body, contains('Carlos &lt;Teste&gt;'));
+        expect(body, contains('class="Texto_Centralizado"'));
+        // A aba original continua sendo a do processo para o próximo registro.
+        expect(page.url, contains('/sei'));
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
   });
 
   test(
@@ -260,92 +492,78 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test(
-    'seleção em iframe e anexo oculto funcionam sem enviar dados',
-    () async {
-      if (!available) {
-        markTestSkipped('Edge/Chrome não instalado.');
-        return;
-      }
-      final driver = PuppeteerWebBrowserDriver(
-        pageFactory: (_) => Future.value(page),
-      );
-      await driver.open(
-        WebProcess(id: 'iframe', name: 'Quadro local', url: url),
-      );
-      final frame = page.frames.firstWhere((f) => f.parentFrame != null);
-      final picking = driver.pick(() => false);
-      await frame.waitForSelector('[data-gestor-web-picker="instructions"]');
-      await frame.click('#interno');
-      final element = await picking;
-      expect(element.selector, '#interno');
-      expect(element.framePath, [0]);
-      await driver.perform(
-        WebStep(
-          id: 'fill',
-          action: WebAction.fill,
-          selector: element.selector,
-          framePath: element.framePath,
-        ),
-        'Texto no quadro',
-      );
-      expect(
-        await frame.evaluate<String>(
-          '() => document.querySelector("#interno").value',
-        ),
-        'Texto no quadro',
-      );
-      final file = File('${directory.path}/anexo.txt');
-      await file.writeAsString('Arquivo de teste');
-      await driver.perform(
-        const WebStep(
-          id: 'upload',
-          action: WebAction.upload,
-          selector: '#anexo',
-        ),
-        file.path,
-      );
-      expect(
-        await page.evaluate<String>(
-          '() => document.querySelector("#anexo").files[0].name',
-        ),
-        'anexo.txt',
-      );
-      expect(posted, isEmpty);
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+  test('seleção em iframe e anexo oculto funcionam sem enviar dados', () async {
+    if (!available) {
+      markTestSkipped('Edge/Chrome não instalado.');
+      return;
+    }
+    final driver = PuppeteerWebBrowserDriver(
+      pageFactory: (_) => Future.value(page),
+    );
+    await driver.open(WebProcess(id: 'iframe', name: 'Quadro local', url: url));
+    final frame = page.frames.firstWhere((f) => f.parentFrame != null);
+    final picking = driver.pick(() => false);
+    await frame.waitForSelector('[data-gestor-web-picker="instructions"]');
+    await frame.click('#interno');
+    final element = await picking;
+    expect(element.selector, '#interno');
+    expect(element.framePath, [0]);
+    await driver.perform(
+      WebStep(
+        id: 'fill',
+        action: WebAction.fill,
+        selector: element.selector,
+        framePath: element.framePath,
+      ),
+      'Texto no quadro',
+    );
+    expect(
+      await frame.evaluate<String>(
+        '() => document.querySelector("#interno").value',
+      ),
+      'Texto no quadro',
+    );
+    final file = File('${directory.path}/anexo.txt');
+    await file.writeAsString('Arquivo de teste');
+    await driver.perform(
+      const WebStep(id: 'upload', action: WebAction.upload, selector: '#anexo'),
+      file.path,
+    );
+    expect(
+      await page.evaluate<String>(
+        '() => document.querySelector("#anexo").files[0].name',
+      ),
+      'anexo.txt',
+    );
+    expect(posted, isEmpty);
+  }, timeout: const Timeout(Duration(minutes: 2)));
 
-  test(
-    'Esc cancela a escolha de elemento e remove o seletor visual',
-    () async {
-      if (!available) {
-        markTestSkipped('Edge/Chrome não instalado.');
-        return;
-      }
-      final driver = PuppeteerWebBrowserDriver(
-        pageFactory: (_) => Future.value(page),
-      );
-      await driver.open(
-        WebProcess(id: 'cancel', name: 'Seleção local', url: url),
-      );
-      final picking = driver.pick(() => false);
-      final expectation = expectLater(
-        picking,
-        throwsA(
-          isA<CommandException>().having((e) => e.code, 'code', 'cancelado'),
-        ),
-      );
-      await page.waitForSelector('[data-gestor-web-picker="instructions"]');
-      await page.evaluate(
-        '() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}))',
-      );
-      await expectation;
-      expect(
-        await page.$OrNull('[data-gestor-web-picker="instructions"]'),
-        isNull,
-      );
-    },
-    timeout: const Timeout(Duration(minutes: 2)),
-  );
+  test('Esc cancela a escolha de elemento e remove o seletor visual', () async {
+    if (!available) {
+      markTestSkipped('Edge/Chrome não instalado.');
+      return;
+    }
+    final driver = PuppeteerWebBrowserDriver(
+      pageFactory: (_) => Future.value(page),
+    );
+    await driver.open(
+      WebProcess(id: 'cancel', name: 'Seleção local', url: url),
+    );
+    final picking = driver.pick(() => false);
+    final expectation = expectLater(
+      picking,
+      throwsA(
+        isA<CommandException>().having((e) => e.code, 'code', 'cancelado'),
+      ),
+    );
+    await page.waitForSelector('[data-gestor-web-picker="instructions"]');
+    await page.evaluate(
+      '() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}))',
+    );
+    await expectation;
+    expect(
+      await page.$OrNull('[data-gestor-web-picker="instructions"]'),
+      isNull,
+    );
+  }, timeout: const Timeout(Duration(minutes: 2)));
 }
