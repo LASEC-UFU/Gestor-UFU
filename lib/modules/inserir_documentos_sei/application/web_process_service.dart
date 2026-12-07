@@ -82,8 +82,9 @@ class WebProcessService extends ChangeNotifier {
           },
         )
         .toList();
-    final item = WebProcess.fromJson({...data, 'steps': steps});
+    var item = WebProcess.fromJson({...data, 'steps': steps});
     item.validate();
+    item = _fillSavedFields(old, item);
     if (old == null) {
       _projects.add(item);
     } else {
@@ -91,6 +92,49 @@ class WebProcessService extends ChangeNotifier {
     }
     await _persist();
     return item;
+  }
+
+  /// Ao definir saveAs numa etapa read, os registros que já leram esse valor
+  /// (em [WebRecord.extracted], de execuções anteriores) recebem o campo.
+  /// Campos já preenchidos não mudam.
+  WebProcess _fillSavedFields(WebProcess? old, WebProcess item) {
+    final changed = [
+      for (var i = 0; i < item.steps.length; i++)
+        if (item.steps[i].action == WebAction.read &&
+            item.steps[i].saveAs.isNotEmpty &&
+            old?.steps
+                    .where((s) => s.id == item.steps[i].id)
+                    .firstOrNull
+                    ?.saveAs !=
+                item.steps[i].saveAs)
+          i,
+    ];
+    if (changed.isEmpty) return item;
+    return item.copyWith(
+      records: [
+        for (final row in item.records)
+          row.copyWith(
+            values: {
+              ...row.values,
+              for (final i in changed)
+                if (isBlankWebValue(row.values[item.steps[i].saveAs]))
+                  if (_extractedValue(row, item.steps[i]) case final value?)
+                    item.steps[i].saveAs: applyWebTransform(
+                      value,
+                      item.steps[i].transform,
+                    ).trim(),
+            },
+          ),
+      ],
+    );
+  }
+
+  static String? _extractedValue(WebRecord row, WebStep step) {
+    for (final key in {step.extractKey, step.id, step.name}) {
+      final value = row.extracted[key];
+      if (key.isNotEmpty && !isBlankWebValue(value)) return value;
+    }
+    return null;
   }
 
   Future<WebProcess> addPalmeloTemplate() async {
@@ -113,12 +157,18 @@ class WebProcessService extends ChangeNotifier {
     json['name'] = name?.trim().isNotEmpty == true
         ? name!.trim()
         : '${original.name} - cópia';
+    // Os campos gravados pela execução (saveAs) são resultados, não dados:
+    // a cópia não os herda.
     json['records'] = includeData
         ? original.records
               .map(
                 (row) => WebRecord(
                   id: _uuid.v4(),
-                  values: Map.of(row.values),
+                  values: {
+                    for (final entry in row.values.entries)
+                      if (!original.savedFields.contains(entry.key))
+                        entry.key: entry.value,
+                  },
                 ).toJson(),
               )
               .toList()
@@ -208,12 +258,20 @@ class WebProcessService extends ChangeNotifier {
     _idle();
     final item = project(processId);
     final records = [...item.records];
-    final record = WebRecord(id: recordId ?? _uuid.v4(), values: values);
-    final index = records.indexWhere((r) => r.id == record.id);
+    final index = records.indexWhere((r) => r.id == recordId);
     if (index < 0) {
-      records.add(record);
+      records.add(WebRecord(id: recordId ?? _uuid.v4(), values: values));
     } else {
-      records[index] = record;
+      // Editar volta a pendente, mas mantém o progresso e os valores lidos:
+      // a proteção contra duplicidade continua sabendo o que já foi criado.
+      records[index] = records[index].copyWith(
+        values: values,
+        status: 'pending',
+        message: '',
+        outputPath: '',
+        completedAt: '',
+        restartConfirmed: false,
+      );
     }
     _replace(item.copyWith(records: records));
     await _persist();
@@ -252,15 +310,47 @@ class WebProcessService extends ChangeNotifier {
     await _persist();
   }
 
-  Future<void> resetRecord(String id, String recordId) async {
+  WebRecord _record(WebProcess item, String recordId) =>
+      item.records.where((r) => r.id == recordId).firstOrNull ??
+      (throw const CommandException(
+        'registro_nao_encontrado',
+        'Registro não encontrado.',
+      ));
+
+  /// Etapas de criação que reexecutar [recordId] desde o início repetiria.
+  List<WebDuplicateRisk> restartRisks(String id, String recordId) {
+    final item = project(id);
+    return item.duplicateRisks(_record(item, recordId), item.runPlan());
+  }
+
+  /// Reabre o registro para executar de novo desde a etapa 1. Se ele já
+  /// passou por uma etapa que cria cadastro no site, exige [allowDuplicate]
+  /// (senão `duplicidade`, com a etapa sugerida para retomar).
+  Future<void> resetRecord(
+    String id,
+    String recordId, {
+    bool allowDuplicate = false,
+  }) async {
     _idle();
     final item = project(id);
+    final row = _record(item, recordId);
+    final risks = item.duplicateRisks(row, item.runPlan());
+    if (risks.isNotEmpty && !allowDuplicate) {
+      throw CommandException(
+        'duplicidade',
+        '${item.duplicateMessage(risks.first)} O registro não foi reaberto.',
+      );
+    }
     final records = [
-      for (final row in item.records)
-        if (row.id == recordId)
-          WebRecord(id: row.id, values: row.values)
+      for (final r in item.records)
+        if (r.id == recordId)
+          WebRecord(
+            id: r.id,
+            values: r.values,
+            restartConfirmed: risks.isNotEmpty,
+          )
         else
-          row,
+          r,
     ];
     _replace(item.copyWith(records: records));
     await _persist();
@@ -319,6 +409,51 @@ class WebProcessService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Diagnóstico no navegador do processo, sem clicar: o que casa com
+  /// [selector]/[target] em cada quadro (e, sem nada, os parecidos).
+  Future<Map<String, Object?>> locate(
+    String id, {
+    String selector = '',
+    String target = '',
+    List<Object> framePath = const [],
+    WebAction action = WebAction.click,
+  }) async {
+    _idle();
+    if (selector.trim().isEmpty && target.trim().isEmpty) {
+      throw const CommandException(
+        'entrada_invalida',
+        'Informe selector, target ou os dois.',
+      );
+    }
+    await driver.open(project(id));
+    return driver.locate(
+      selector: selector,
+      target: target,
+      framePath: framePath,
+      action: action,
+    );
+  }
+
+  /// Salva o HTML da página e de cada quadro e a captura de tela atuais do
+  /// navegador do processo.
+  Future<({String directory, List<String> files})> capturePage(
+    String id, {
+    String? path,
+  }) async {
+    _idle();
+    final item = project(id);
+    await driver.open(item);
+    final directory = path?.trim().isNotEmpty == true
+        ? path!.trim()
+        : p.join(
+            item.outputDirectory.isEmpty
+                ? await GestorPaths.outputDir('AcoesWeb')
+                : item.outputDirectory,
+            'captura_${DateTime.now().millisecondsSinceEpoch}',
+          );
+    return (directory: directory, files: await driver.capturePage(directory));
+  }
+
   Future<PickedWebElement> pickElement(String id) async {
     _idle();
     busy = true;
@@ -360,6 +495,82 @@ class WebProcessService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Grava o ajuste descoberto pelo localizador: como sugestão na etapa ou,
+  /// com [WebProcess.autoApplyFixes], já aplicado (com os valores anteriores
+  /// para desfazer). Devolve a etapa a usar dali em diante.
+  Future<WebStep> _recordFix(String id, WebStep step, WebStepFix fix) async {
+    final item = project(id);
+    final current = item.steps.where((s) => s.id == step.id).firstOrNull;
+    if (current == null) return step;
+    final previous = current.fix;
+    if (!item.autoApplyFixes &&
+        previous != null &&
+        previous.sameLocation(fix)) {
+      return step;
+    }
+    final WebStep updated;
+    if (item.autoApplyFixes) {
+      // Desfazer volta ao que a pessoa configurou, mesmo após vários ajustes.
+      final original = previous != null && previous.applied
+          ? WebStep.fromJson({
+              ...current.toJson(),
+              'selector': previous.previousSelector,
+              'framePath': previous.previousFramePath,
+            })
+          : current;
+      updated = current.copyWith(
+        selector: fix.selector,
+        framePath: fix.framePath,
+        fix: fix.appliedFrom(original),
+      );
+    } else {
+      updated = current.copyWith(fix: fix);
+    }
+    _replace(
+      item.copyWith(
+        steps: [for (final s in item.steps) s.id == step.id ? updated : s],
+      ),
+    );
+    await _persist();
+    return item.autoApplyFixes ? updated : step;
+  }
+
+  /// Aceita ou descarta o ajuste da etapa. Sugestão: aceitar grava o novo
+  /// seletor/quadro. Já aplicado: descartar desfaz (volta ao anterior).
+  Future<WebStep> resolveFix(
+    String id,
+    String stepId, {
+    required bool accept,
+  }) async {
+    _idle();
+    final item = project(id);
+    final step = item.steps.where((s) => s.id == stepId).firstOrNull;
+    final fix = step?.fix;
+    if (step == null || fix == null) {
+      throw const CommandException(
+        'ajuste_ausente',
+        'Esta etapa não tem ajuste pendente.',
+      );
+    }
+    final updated = switch ((fix.applied, accept)) {
+      (false, true) => step.copyWith(
+        selector: fix.selector,
+        framePath: fix.framePath,
+        clearFix: true,
+      ),
+      (true, false) => step.copyWith(
+        selector: fix.previousSelector,
+        framePath: fix.previousFramePath,
+        clearFix: true,
+      ),
+      _ => step.copyWith(clearFix: true),
+    };
+    await saveSteps(id, [
+      for (final s in item.steps) s.id == stepId ? updated : s,
+    ]);
+    return updated;
+  }
+
   Future<void> _rowResult(String id, WebRecord record) async {
     final item = project(id);
     _replace(
@@ -372,32 +583,94 @@ class WebProcessService extends ChangeNotifier {
     await _persist();
   }
 
+  int _stepIndexOrThrow(WebProcess item, String stepId) {
+    final index = item.stepIndex(stepId);
+    if (index < 0) {
+      throw CommandException(
+        'etapa_nao_encontrada',
+        'Etapa "$stepId" não encontrada no processo.',
+      );
+    }
+    return index;
+  }
+
+  /// Registros que uma execução escolhe: sem [recordIds], os pendentes; com
+  /// eles, os pendentes da lista ou, ao começar numa etapa ([partial]),
+  /// todos os da lista (retomar é uma escolha explícita).
+  List<WebRecord> runRecords(
+    String id, {
+    List<String>? recordIds,
+    bool partial = false,
+  }) => [
+    for (final row in project(id).records)
+      if (recordIds == null
+          ? row.pending
+          : recordIds.contains(row.id) && (partial || row.pending))
+        row,
+  ];
+
+  /// Executa as etapas para os registros escolhidos ([runRecords]).
+  ///
+  /// [startStepId]: começa nesta etapa (as anteriores não rodam, exceto as
+  /// de reposicionamento, [WebStep.runOnResume]). [resume]: cada registro
+  /// começa no seu [WebProcess.resumeIndex]. [endStepId]: para depois desta
+  /// etapa. Repetir uma etapa que cria cadastro pela qual o registro já
+  /// passou exige [allowDuplicate] (senão `duplicidade`, nada é executado).
   Future<Map<String, Object?>> run(
     String id, {
     List<String>? recordIds,
+    String? startStepId,
+    String? endStepId,
+    bool resume = false,
+    bool allowDuplicate = false,
     CommandExecutionContext? context,
   }) async {
     _idle();
     final item = project(id);
     item.validate(forExecution: true);
-    var rows = item.records
-        .where(
-          (r) => r.pending && (recordIds == null || recordIds.contains(r.id)),
-        )
-        .toList();
-    if (item.records.isEmpty && recordIds == null) {
+    final start = startStepId == null
+        ? null
+        : _stepIndexOrThrow(item, startStepId);
+    final end = endStepId == null
+        ? item.steps.length - 1
+        : _stepIndexOrThrow(item, endStepId);
+    final partial = start != null || resume;
+    var rows = runRecords(id, recordIds: recordIds, partial: partial);
+    if (item.records.isEmpty && recordIds == null && !resume) {
       rows = [WebRecord(id: _uuid.v4(), values: const {})];
     }
     if (rows.isEmpty) {
-      throw const CommandException(
+      throw CommandException(
         'sem_pendentes',
-        'Não há registros pendentes. Para repetir, marque o registro como pendente.',
+        partial
+            ? 'Nenhum dos registros escolhidos foi encontrado.'
+            : 'Não há registros pendentes. Para repetir, marque o registro como pendente ou retome a partir de uma etapa.',
       );
     }
     // Validação completa antes de abrir o navegador ou alterar a página.
+    final starts = <String, int>{};
+    for (final row in rows) {
+      final first = start ?? (resume ? item.resumeIndex(row) : 0);
+      if (first == null) {
+        throw CommandException(
+          'sem_progresso',
+          '"${row.label}" não tem etapa onde retomar (nenhuma etapa concluída ou falha gravada). Escolha a etapa inicial.',
+        );
+      }
+      if (first > end) {
+        throw CommandException(
+          'etapa_invalida',
+          '"${row.label}": a etapa inicial (${first + 1}) vem depois da etapa final (${end + 1}).',
+        );
+      }
+      starts[row.id] = first;
+    }
+    List<int> plan(WebRecord row) =>
+        item.runPlan(start: starts[row.id]!, end: end);
     final missing = [
       for (final row in rows)
-        if (item.missingFields(row) case final fields when fields.isNotEmpty)
+        if (item.missingFieldsForRun(row, plan(row)) case final fields
+            when fields.isNotEmpty)
           item.records.isEmpty
               ? 'o processo usa ${fields.map((f) => '{{$f}}').join(', ')}, mas não há lote'
               : '"${row.label}": ${fields.join(', ')}',
@@ -409,8 +682,19 @@ class WebProcessService extends ChangeNotifier {
       );
     }
     for (final row in rows) {
-      for (final step in item.steps) {
-        step.resolve(row.values, documentTemplate: item.documentTemplate);
+      item.checkRunValues(row, plan(row));
+    }
+    if (!allowDuplicate) {
+      final risks = [
+        for (final row in rows)
+          if (!(starts[row.id] == 0 && row.restartConfirmed))
+            ...item.duplicateRisks(row, plan(row)),
+      ];
+      if (risks.isNotEmpty) {
+        throw CommandException(
+          'duplicidade',
+          '${risks.take(5).map(item.duplicateMessage).join(' ')} Nada foi executado.',
+        );
       }
     }
     if (item.records.isEmpty) {
@@ -426,7 +710,10 @@ class WebProcessService extends ChangeNotifier {
     var success = 0;
     var awaiting = 0;
     var failed = 0;
+    var paused = 0;
     var stopped = false;
+    // Etapas corrigidas pelo localizador durante esta execução.
+    final adjusted = <String, WebStep>{};
     var directory = '';
     try {
       final base = item.outputDirectory.isEmpty
@@ -447,49 +734,112 @@ class WebProcessService extends ChangeNotifier {
           'registro_${(i + 1).toString().padLeft(3, '0')}',
         );
         await Directory(output).create(recursive: true);
-        await _rowResult(
-          id,
-          row.result('running', 'Iniciando', outputPath: output),
+        final first = starts[row.id]!;
+        final steps = plan(row);
+        final total = item.steps.length;
+        // Ao retomar, os valores lidos antes continuam valendo.
+        final values = {...row.values};
+        final extracted = first > 0 ? {...row.extracted} : <String, String>{};
+        var current = row.copyWith(
+          status: 'running',
+          message: first > 0
+              ? 'Retomando na etapa ${first + 1}/$total'
+              : 'Iniciando',
+          outputPath: output,
+          completedAt: DateTime.now().toIso8601String(),
+          extracted: extracted,
+          lastCompletedStepId: first > 0 ? null : '',
+          lastCompletedStepIndex: first > 0 ? null : -1,
+          failedStepId: '',
+          failedStepIndex: -1,
+          restartConfirmed: false,
         );
-        final extracted = <String, String>{};
+        await _rowResult(id, current);
         var filledDocument = false;
         var savedDocument = false;
+        // Etapa onde retomar se algo falhar agora; `null` depois da última.
+        int? failedAt = first;
+        // Etapa de reposicionamento em execução (antes da etapa inicial).
+        int? repositioning;
         try {
           await driver.beginRecord();
           await driver.navigate(item.url);
           if (item.captureArtifacts) await driver.capture(output, 'antes');
-          for (var s = 0; s < item.steps.length; s++) {
+          for (var n = 0; n < steps.length; n++) {
+            final s = steps[n];
+            final step = adjusted[item.steps[s].id] ?? item.steps[s];
+            repositioning = s < first ? s : null;
+            failedAt = s < first ? first : s;
             _check(context);
-            final step = item.steps[s];
-            progress = (i + s / item.steps.length) / rows.length;
-            _stage(
-              'Registro ${i + 1}/${rows.length} · Etapa ${s + 1}/${item.steps.length} · ${step.name.isEmpty ? step.action.label : step.name}',
-              context,
-            );
-            final switched = await driver.switchWindow(
-              step.window,
-              Duration(seconds: step.timeoutSeconds),
-            );
-            if (switched && step.window == 'nova') {
-              _stage('Etapas seguintes na nova aba do site.', context);
-              if (item.captureArtifacts) {
-                await driver.capture(output, 'antes', currentOnly: true);
+            progress = (i + n / steps.length) / rows.length;
+            final title =
+                'Registro ${i + 1}/${rows.length} · Etapa ${s + 1}/$total${repositioning != null ? ' (reposicionamento)' : ''} · ${step.label}';
+            if (step.skippedFor(values)) {
+              _stage(
+                '$title · pulada: o campo ${step.skipIfField} já está preenchido.',
+                context,
+              );
+            } else {
+              _stage(title, context);
+              final switched = await driver.switchWindow(
+                step.window,
+                Duration(seconds: step.timeoutSeconds),
+              );
+              if (switched && step.window == 'nova') {
+                _stage('Etapas seguintes na nova aba do site.', context);
+                if (item.captureArtifacts) {
+                  await driver.capture(output, 'antes', currentOnly: true);
+                }
+              }
+              final String? read;
+              try {
+                read = await driver.perform(
+                  step,
+                  step.resolve(values, documentTemplate: item.documentTemplate),
+                );
+              } finally {
+                for (final note in driver.takeNotes()) {
+                  _stage('Etapa ${s + 1}: $note.', context);
+                }
+              }
+              final fix = driver.takeFix();
+              if (fix != null) {
+                adjusted[step.id] = await _recordFix(id, step, fix);
+                _stage(
+                  'Etapa ${s + 1}: ${item.autoApplyFixes ? 'ajustada automaticamente' : 'ajuste sugerido na aba Etapas'} (${fix.reason}).',
+                  context,
+                );
+              }
+              if (read != null) {
+                extracted[step.extractKey] = read;
+                if (step.saveAs.isNotEmpty) {
+                  values[step.saveAs] = applyWebTransform(
+                    read,
+                    step.transform,
+                  ).trim();
+                }
+              }
+              if (step.action == WebAction.fillEditor) {
+                filledDocument = true;
+                savedDocument = step.save;
               }
             }
-            final read = await driver.perform(
-              step,
-              step.resolve(row.values, documentTemplate: item.documentTemplate),
+            // Progresso gravado a cada etapa: uma falha ou o fechamento do
+            // aplicativo não apagam o que já foi feito no site.
+            current = current.copyWith(
+              values: Map.of(values),
+              extracted: Map.of(extracted),
+              lastCompletedStepId: s < first ? null : step.id,
+              lastCompletedStepIndex: s < first ? null : s,
+              message: 'Etapa ${s + 1}/$total concluída',
             );
-            if (read != null) {
-              extracted[step.name.isEmpty ? step.id : step.name] = read;
-            }
-            if (step.action == WebAction.fillEditor) {
-              filledDocument = true;
-              savedDocument = step.save;
-            }
+            await _rowResult(id, current);
           }
+          repositioning = null;
+          failedAt = null;
           _check(context);
-          if (item.successText.isNotEmpty) {
+          final finished = end == total - 1;
+          if (finished && item.successText.isNotEmpty) {
             await driver.perform(
               WebStep(
                 id: 'confirmar',
@@ -505,9 +855,15 @@ class WebProcessService extends ChangeNotifier {
           // aguardando a revisão (e a assinatura) da pessoa no site.
           await _rowResult(
             id,
-            row.result(
-              filledDocument ? 'awaiting' : 'success',
-              filledDocument
+            current.result(
+              !finished
+                  ? 'review'
+                  : filledDocument
+                  ? 'awaiting'
+                  : 'success',
+              !finished
+                  ? 'Execução parada depois da ${item.stepTitle(end)}, como pedido. Para continuar, retome a partir da etapa ${end + 2}.'
+                  : filledDocument
                   ? savedDocument
                         ? 'Documento preenchido e salvo, sem assinatura. Revise e assine no site.'
                         : 'Documento preenchido, sem salvar nem assinar. Revise, salve e assine no site.'
@@ -518,7 +874,9 @@ class WebProcessService extends ChangeNotifier {
               extracted: extracted,
             ),
           );
-          if (filledDocument) {
+          if (!finished) {
+            paused++;
+          } else if (filledDocument) {
             awaiting++;
           } else {
             success++;
@@ -526,20 +884,30 @@ class WebProcessService extends ChangeNotifier {
         } catch (error) {
           final cancelled =
               _cancelled || (context?.cancellationRequested ?? false);
-          final message = error is CommandException
+          var message = error is CommandException
               ? error.message
               : error.toString();
+          if (repositioning != null) {
+            message =
+                'Reposicionamento (${item.stepTitle(repositioning)}): $message';
+          }
           try {
             if (item.captureArtifacts) await driver.capture(output, 'erro');
           } catch (_) {}
           await _rowResult(
             id,
-            row.result(
-              cancelled ? 'review' : 'failed',
-              message,
-              outputPath: output,
-              extracted: extracted,
-            ),
+            current
+                .result(
+                  cancelled ? 'review' : 'failed',
+                  message,
+                  outputPath: output,
+                  extracted: extracted,
+                )
+                .copyWith(
+                  values: Map.of(values),
+                  failedStepId: failedAt == null ? '' : item.steps[failedAt].id,
+                  failedStepIndex: failedAt ?? -1,
+                ),
           );
           _stage(message, context);
           failed++;
@@ -579,6 +947,7 @@ class WebProcessService extends ChangeNotifier {
               'success': success,
               'awaiting': awaiting,
               'failed': failed,
+              'partial': paused,
               'cancelled': stopped,
               'records': project(id).records
                   .where((r) => rows.any((row) => row.id == r.id))
@@ -591,8 +960,13 @@ class WebProcessService extends ChangeNotifier {
       } finally {
         busy = false;
         activeProjectId = null;
-        stage =
-            'Concluídos: $success${awaiting > 0 ? ' · Aguardando revisão/assinatura: $awaiting' : ''} · Falhas: $failed${stopped ? ' · Interrompido' : ''}';
+        stage = runSummary({
+          'success': success,
+          'awaiting': awaiting,
+          'failed': failed,
+          'partial': paused,
+          'cancelled': stopped,
+        });
         notifyListeners();
       }
     }
@@ -600,8 +974,20 @@ class WebProcessService extends ChangeNotifier {
       'success': success,
       'awaiting': awaiting,
       'failed': failed,
+      'partial': paused,
       'cancelled': stopped,
       'outputPath': directory,
     };
+  }
+
+  /// Resumo de uma execução para a interface.
+  static String runSummary(Map<String, Object?> result) {
+    final awaiting = result['awaiting'] as int? ?? 0;
+    final partial = result['partial'] as int? ?? 0;
+    return 'Concluídos: ${result['success']}'
+        '${awaiting > 0 ? ' · Aguardando revisão/assinatura: $awaiting' : ''}'
+        '${partial > 0 ? ' · Parados na etapa final escolhida: $partial' : ''}'
+        ' · Falhas: ${result['failed']}'
+        '${result['cancelled'] == true ? ' · Interrompido' : ''}';
   }
 }

@@ -21,6 +21,22 @@ class FakeWebBrowser extends WebBrowserDriver {
   void Function(WebStep)? onStep;
   String? failStep;
 
+  /// Valor devolvido por etapas read, por ID (padrão: 'Texto lido').
+  final reads = <String, String>{};
+
+  /// Ajuste que a etapa (por ID) devolve depois de executar, como o
+  /// localizador quando acha o componente por outro caminho. A função recebe
+  /// a etapa executada: `null` quando ela já está no lugar certo.
+  final fixes = <String, WebStepFix? Function(WebStep)>{};
+  WebStepFix? _fix;
+
+  @override
+  WebStepFix? takeFix() {
+    final fix = _fix;
+    _fix = null;
+    return fix;
+  }
+
   @override
   Future<void> beginRecord() async => records++;
 
@@ -51,13 +67,16 @@ class FakeWebBrowser extends WebBrowserDriver {
   Future<String?> perform(WebStep step, String value) async {
     actions.add((step.action.name, value));
     onStep?.call(step);
+    _fix = fixes[step.id]?.call(step);
     if (step.id == failStep) {
       throw const CommandException(
         'elemento_ausente',
         'Componente não encontrado.',
       );
     }
-    return step.action == WebAction.read ? 'Texto lido' : null;
+    return step.action == WebAction.read
+        ? reads[step.id] ?? 'Texto lido'
+        : null;
   }
 
   @override
@@ -823,6 +842,537 @@ void main() {
               contains('vazio'),
             ),
           ),
+        );
+      },
+    );
+  });
+
+  group('retomar a partir de uma etapa', () {
+    const numero = '23117.088208/2026-88';
+
+    // Como o TCC SEI: cria o processo, lê o número, reposiciona pelo número
+    // (só necessário ao retomar), inclui e salva o documento.
+    Future<WebProcess> createTcc({
+      bool saveAs = true,
+      String skipIfField = '',
+    }) => create(
+      steps: [
+        {'id': 'tipo', 'action': 'fill', 'selector': '#tipo', 'value': 'TCC'},
+        {
+          'id': 'processo_salvar',
+          'name': 'Salvar processo',
+          'action': 'click',
+          'selector': '#salvar',
+          'createsRecord': true,
+          'skipIfField': skipIfField,
+        },
+        {
+          'id': 'ler_numero_processo',
+          'action': 'read',
+          'selector': '#numero',
+          'saveAs': saveAs ? '{{processo_sei}}' : '',
+        },
+        {
+          'id': 'pesquisa',
+          'action': 'fill',
+          'selector': '#txtPesquisaRapida',
+          'value': '{{processo_sei}}',
+          'runOnResume': true,
+        },
+        {
+          'id': 'pesquisa_enter',
+          'action': 'key',
+          'value': 'Enter',
+          'runOnResume': true,
+        },
+        {
+          'id': 'incluir_documento',
+          'name': 'Incluir Documento',
+          'action': 'click',
+          'selector': '#incluir',
+        },
+        {
+          'id': 'documento_salvar',
+          'action': 'click',
+          'selector': '#salvarDocumento',
+          'createsRecord': true,
+        },
+        {
+          'id': 'texto',
+          'action': 'fill',
+          'selector': '#texto',
+          'value': '{{nome_completo}}',
+        },
+      ],
+    );
+
+    test(
+      'falha depois de criar: progresso a cada etapa, valor lido no registro e retomada sem duplicar',
+      () async {
+        final item = await createTcc();
+        expect(item.steps[2].saveAs, 'processo_sei');
+        await service.saveRecord(item.id, {'nome_completo': 'Keslley'});
+        final rowId = service.project(item.id).records.single.id;
+        browser.reads['ler_numero_processo'] = numero;
+        browser.failStep = 'incluir_documento';
+        WebRecord? during;
+        browser.onStep = (step) {
+          if (step.id == 'incluir_documento') {
+            during = service.project(item.id).records.single;
+          }
+        };
+        // {{processo_sei}} vem da leitura: não falta no início.
+        expect((await service.run(item.id))['failed'], 1);
+        expect(during!.status, 'running');
+        expect(during!.lastCompletedStepId, 'pesquisa_enter');
+        var row = service.project(item.id).records.single;
+        expect(row.status, 'failed');
+        expect(row.failedStepId, 'incluir_documento');
+        expect(row.failedStepIndex, 5);
+        expect(row.lastCompletedStepIndex, 4);
+        expect(row.values['processo_sei'], numero);
+        expect(row.extracted['ler_numero_processo'], numero);
+        expect(
+          service.project(item.id).statusText(row),
+          'Falhou na etapa 6/8 · Incluir Documento',
+        );
+
+        // Reabrir desde o início avisa e sugere retomar na etapa 6.
+        await expectLater(
+          runCommand('reabrirRegistro', {
+            'processId': item.id,
+            'recordId': rowId,
+          }),
+          throwsA(
+            isA<CommandException>()
+                .having((e) => e.code, 'code', 'duplicidade')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains(numero),
+                    contains('Salvar processo'),
+                    contains('criar outro'),
+                    contains('retomar a partir da etapa 6/8'),
+                  ),
+                ),
+          ),
+        );
+        expect(service.project(item.id).records.single.status, 'failed');
+        await expectLater(
+          service.run(item.id, recordIds: [rowId], startStepId: 'tipo'),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'duplicidade',
+            ),
+          ),
+        );
+
+        final listed =
+            (await runCommand('listar', {})).data['processes'] as List;
+        final listedRow = (listed.single['records'] as List).single as Map;
+        expect(listedRow['failedStep'], {
+          'id': 'incluir_documento',
+          'number': 6,
+          'name': 'Incluir Documento',
+        });
+        expect(listedRow['lastCompletedStep']['number'], 5);
+        expect(listedRow['resumeStep']['id'], 'incluir_documento');
+        expect(
+          (listedRow['createdOnSite'] as List).single['step']['id'],
+          'processo_salvar',
+        );
+
+        // Retomar de onde parou: reposiciona pelo número e segue, sem
+        // clicar de novo em Salvar processo.
+        browser.actions.clear();
+        browser.failStep = null;
+        final opens = browser.opens;
+        final result = await runCommand('retomarRegistro', {
+          'processId': item.id,
+          'recordId': rowId,
+        });
+        expect(result.data['success'], 1);
+        expect(browser.opens, opens + 1);
+        expect(browser.actions, [
+          ('navigate', 'https://example.com/form'),
+          ('fill', numero),
+          ('key', 'Enter'),
+          ('click', ''),
+          ('click', ''),
+          ('fill', 'Keslley'),
+          ('waitText', 'Resposta registrada'),
+        ]);
+        row = service.project(item.id).records.single;
+        expect(row.status, 'success');
+        expect(row.lastCompletedStepId, 'texto');
+        expect(row.failedStepId, isEmpty);
+        expect(row.extracted['ler_numero_processo'], numero);
+        expect(
+          commands['acoesWeb.retomarRegistro']!.approval,
+          CommandApproval.required,
+        );
+
+        // Confirmar a duplicidade reabre e executa tudo de novo.
+        await service.resetRecord(item.id, rowId, allowDuplicate: true);
+        row = service.project(item.id).records.single;
+        expect(row.pending, isTrue);
+        expect(row.restartConfirmed, isTrue);
+        browser.actions.clear();
+        browser.reads['ler_numero_processo'] = '23117.000001/2026-01';
+        expect((await service.run(item.id))['success'], 1);
+        expect(browser.actions.where((a) => a.$1 == 'click'), hasLength(3));
+        row = service.project(item.id).records.single;
+        expect(row.restartConfirmed, isFalse);
+        expect(row.values['processo_sei'], '23117.000001/2026-01');
+      },
+    );
+
+    test(
+      'registro antigo sem progresso: saveAs preenche o campo a partir do extracted e a retomada começa depois da leitura',
+      () async {
+        final item = await createTcc(saveAs: false);
+        await KeyValueStore().writeJson(WebProcessService.key, [
+          {
+            ...item.toJson(),
+            'records': [
+              {
+                'id': 'yugo',
+                'values': {'nome_completo': 'Yugo'},
+                'status': 'failed',
+                'message': 'Componente não encontrado.',
+                'extracted': {'ler_numero_processo': '23117.088209/2026-22'},
+              },
+              {
+                'id': 'novo',
+                'values': {'nome_completo': 'Registro novo'},
+              },
+            ],
+          },
+        ]);
+        await service.load();
+        final update = await runCommand('atualizarEtapa', {
+          'processId': item.id,
+          'stepId': 'ler_numero_processo',
+          'step': {'saveAs': 'processo_sei'},
+        });
+        expect(update.data['filled'], [
+          {
+            'recordId': 'yugo',
+            'label': 'Yugo',
+            'field': 'processo_sei',
+            'value': '23117.088209/2026-22',
+          },
+        ]);
+        var process = service.project(item.id);
+        final yugo = process.records.first;
+        expect(yugo.values['processo_sei'], '23117.088209/2026-22');
+        expect(process.records.last.values.containsKey('processo_sei'), false);
+        expect(process.statusText(yugo), 'Falhou');
+        expect(process.resumeIndex(yugo), 3);
+        expect(
+          process.duplicateMessage(
+            process.duplicateRisks(yugo, process.runPlan()).single,
+          ),
+          contains('processo_sei: 23117.088209/2026-22'),
+        );
+
+        // Começa na etapa 6 e para depois da 7: o registro fica
+        // interrompido e retoma na 8.
+        final partial = await runCommand('executarProcesso', {
+          'processId': item.id,
+          'recordIds': ['yugo'],
+          'startStepNumber': 6,
+          'endStepId': 'documento_salvar',
+        });
+        expect(partial.data['partial'], 1);
+        expect(browser.actions, [
+          ('navigate', 'https://example.com/form'),
+          ('fill', '23117.088209/2026-22'),
+          ('key', 'Enter'),
+          ('click', ''),
+          ('click', ''),
+        ]);
+        process = service.project(item.id);
+        expect(process.records.first.status, 'review');
+        expect(
+          process.statusText(process.records.first),
+          'Interrompido na etapa 8/8 · Preencher campo',
+        );
+        expect(process.records.last.pending, isTrue);
+
+        browser.actions.clear();
+        await runCommand('retomarRegistro', {
+          'processId': item.id,
+          'recordId': 'yugo',
+        });
+        expect(browser.actions.map((a) => a.$1), [
+          'navigate',
+          'fill',
+          'key',
+          'fill',
+          'waitText',
+        ]);
+        expect(service.project(item.id).records.first.status, 'success');
+
+        // O registro novo continua rodando do início normalmente.
+        browser.actions.clear();
+        expect((await service.run(item.id))['success'], 1);
+        expect(browser.actions.where((a) => a.$1 == 'click'), hasLength(3));
+        expect(
+          service.project(item.id).records.last.values['processo_sei'],
+          'Texto lido',
+        );
+      },
+    );
+
+    test('interrupção, skipIfField e campo ausente na retomada', () async {
+      final item = await createTcc(skipIfField: 'processo_sei');
+      await service.saveRecord(item.id, {
+        'nome_completo': 'Com processo',
+        'processo_sei': numero,
+      });
+      await service.saveRecord(item.id, {'nome_completo': 'Sem processo'});
+      final ids = service.project(item.id).records.map((r) => r.id).toList();
+
+      // Sem processo, retomar na etapa 6 exige {{processo_sei}}.
+      await expectLater(
+        service.run(
+          item.id,
+          recordIds: [ids.last],
+          startStepId: 'incluir_documento',
+        ),
+        throwsA(
+          isA<CommandException>()
+              .having((e) => e.code, 'code', 'campo_ausente')
+              .having(
+                (e) => e.message,
+                'message',
+                contains('"Sem processo": processo_sei'),
+              ),
+        ),
+      );
+      expect(browser.opens, 0);
+      await expectLater(
+        service.run(item.id, recordIds: [ids.last], resume: true),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.code,
+            'code',
+            'sem_progresso',
+          ),
+        ),
+      );
+
+      browser.onStep = (step) {
+        if (step.id == 'incluir_documento') service.stop();
+      };
+      final result = await service.run(item.id, recordIds: [ids.first]);
+      expect(result['cancelled'], isTrue);
+      // Com processo_sei preenchido, Salvar processo foi pulado.
+      expect(browser.actions.where((a) => a.$1 == 'click'), hasLength(1));
+      var process = service.project(item.id);
+      final first = process.records.first;
+      expect(first.status, 'review');
+      expect(first.failedStepId, 'documento_salvar');
+      expect(process.statusText(first), 'Interrompido na etapa 7/8 · Clicar');
+      expect(process.duplicateRisks(first, process.runPlan()), isEmpty);
+
+      browser.onStep = null;
+      browser.actions.clear();
+      await service.run(item.id, recordIds: [ids.first], resume: true);
+      expect(browser.actions.map((a) => a.$1), [
+        'navigate',
+        'fill',
+        'key',
+        'click',
+        'fill',
+        'waitText',
+      ]);
+      process = service.project(item.id);
+      expect(process.records.first.status, 'success');
+      expect(process.records.last.pending, isTrue);
+    });
+
+    test(
+      'saveAs só vale em read e duplicar processo não copia o valor lido',
+      () async {
+        final item = await createTcc();
+        await expectLater(
+          runCommand('atualizarEtapa', {
+            'processId': item.id,
+            'stepId': 'tipo',
+            'step': {'saveAs': 'x'},
+          }),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'etapa_invalida',
+            ),
+          ),
+        );
+        await service.saveRecord(item.id, {
+          'nome_completo': 'A',
+          'processo_sei': numero,
+        });
+        final copy = await service.duplicateProcess(item.id, includeData: true);
+        expect(copy.records.single.values, {'nome_completo': 'A'});
+        expect(copy.fields, contains('processo_sei'));
+        final schema = webStepSchema['properties'] as Map;
+        expect(
+          schema.keys,
+          containsAll([
+            'saveAs',
+            'runOnResume',
+            'createsRecord',
+            'skipIfField',
+          ]),
+        );
+      },
+    );
+  });
+
+  group('ajuste automático do componente', () {
+    const arvore = ['ifrArvore'];
+    const visualizacao = ['ifrConteudoVisualizacao'];
+
+    // O localizador acha o componente no quadro da visualização enquanto a
+    // etapa aponta para a árvore.
+    WebStepFix? outroQuadro(WebStep step) =>
+        framePathLabel(step.framePath) == framePathLabel(visualizacao)
+        ? null
+        : WebStepFix(
+            selector: step.selector,
+            framePath: visualizacao,
+            reason:
+                'o quadro ifrArvore não tinha o componente; achado no quadro ifrConteudoVisualizacao',
+            at: DateTime.now().toIso8601String(),
+          );
+
+    Future<WebProcess> createIncluir({bool autoApply = false}) async {
+      final item = await create(
+        steps: [
+          {
+            'id': 'incluir',
+            'action': 'click',
+            'selector': '#divArvoreAcoes a[href*="documento_escolher_tipo"]',
+            'target': 'Incluir Documento',
+            'framePath': arvore,
+          },
+        ],
+      );
+      expect(item.steps.single.target, 'Incluir Documento');
+      expect(item.steps.single.framePath, arvore);
+      await service.saveRecord(item.id, {'nome_completo': 'Keslley'});
+      await service.saveRecord(item.id, {'nome_completo': 'Yugo'});
+      return autoApply
+          ? service.saveProcess({'id': item.id, 'autoApplyFixes': true})
+          : item;
+    }
+
+    test(
+      'padrão: fica como sugestão, uma única vez, e só muda a etapa ao aceitar',
+      () async {
+        final item = await createIncluir();
+        final seen = <String>[];
+        browser.fixes['incluir'] = (step) {
+          seen.add(framePathLabel(step.framePath));
+          return outroQuadro(step);
+        };
+        final result = await service.run(item.id);
+        expect(result['success'], 2);
+        // Sem aplicar: os dois registros usaram a etapa como estava.
+        expect(seen, ['ifrArvore', 'ifrArvore']);
+        var step = service.project(item.id).steps.single;
+        expect(step.framePath, arvore);
+        expect(step.fix!.applied, isFalse);
+        expect(step.fix!.framePath, visualizacao);
+        expect(step.fix!.reason, contains('ifrConteudoVisualizacao'));
+        expect(step.toJson()['fix'], isA<Map>());
+        expect(WebStep.fromJson(step.toJson()).fix!.framePath, visualizacao);
+
+        final accepted = await runCommand('ajusteEtapa', {
+          'processId': item.id,
+          'stepId': 'incluir',
+          'accept': true,
+        });
+        expect(accepted.ok, isTrue);
+        step = service.project(item.id).steps.single;
+        expect(step.framePath, visualizacao);
+        expect(step.fix, isNull);
+        await expectLater(
+          service.resolveFix(item.id, 'incluir', accept: true),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'ajuste_ausente',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'aplicar automaticamente: corrige na hora, o próximo registro já usa o ajuste e desfazer volta ao original',
+      () async {
+        final item = await createIncluir(autoApply: true);
+        expect(item.autoApplyFixes, isTrue);
+        final seen = <String>[];
+        browser.fixes['incluir'] = (step) {
+          seen.add(framePathLabel(step.framePath));
+          return outroQuadro(step);
+        };
+        final result = await service.run(item.id);
+        expect(result['success'], 2);
+        expect(seen, ['ifrArvore', 'ifrConteudoVisualizacao']);
+        var step = service.project(item.id).steps.single;
+        expect(step.framePath, visualizacao);
+        expect(step.fix!.applied, isTrue);
+        expect(step.fix!.previousFramePath, arvore);
+        expect(
+          step.fix!.previousSelector,
+          '#divArvoreAcoes a[href*="documento_escolher_tipo"]',
+        );
+
+        // Desfazer: a etapa volta ao que a pessoa configurou.
+        await service.resolveFix(item.id, 'incluir', accept: false);
+        step = service.project(item.id).steps.single;
+        expect(step.framePath, arvore);
+        expect(step.fix, isNull);
+      },
+    );
+
+    test(
+      'etapa só com o nome visível é válida; sem nenhum dos dois não',
+      () async {
+        final item = await create(
+          steps: [
+            {
+              'id': 'publico',
+              'action': 'check',
+              'target': 'Público',
+              'framePath': ['ifrConteudoVisualizacao', 1],
+            },
+          ],
+        );
+        expect(item.steps.single.selector, isEmpty);
+        expect(item.steps.single.framePath, ['ifrConteudoVisualizacao', 1]);
+        expect(
+          framePathLabel(item.steps.single.framePath),
+          'ifrConteudoVisualizacao → quadro 2',
+        );
+        expect(parseFramePath(['0', ' ifrArvore ', 2.0]), [0, 'ifrArvore', 2]);
+        await expectLater(
+          create(
+            steps: [
+              {'id': 'publico', 'action': 'check'},
+            ],
+          ),
+          throwsA(isA<CommandException>()),
         );
       },
     );

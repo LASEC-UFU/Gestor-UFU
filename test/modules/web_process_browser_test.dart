@@ -132,6 +132,55 @@ autoCompletar('txtInteressadoProcedimento', 'hdnIdInteressadoProcedimento', 'div
 autoCompletar('txtUnidade', 'hdnIdUnidade', 'divInfraAjaxtxtUnidade', 'selUnidades');
 </script></body></html>''';
 
+/// Processo aberto no SEI (procedimento_trabalhar): árvore e visualização em
+/// quadros com nome. Salvar mostra a tela "Aguarde" (#divInfraAvisoFundo)
+/// e recria o quadro da visualização, que demora a carregar; o aviso some
+/// depois do quadro novo aparecer.
+const _procedimentoPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="divInfraAvisoFundo" style="display:none;position:fixed;left:0;top:0;width:100%;height:100%;background:rgba(0,0,0,.3);z-index:10"><div>Aguarde...</div></div>
+<button id="btnSalvar" onclick="salvar()">Salvar</button>
+<iframe id="ifrArvore" name="ifrArvore" src="/arvore_lista" width="250" height="300"></iframe>
+<div id="divConteudo"><iframe id="ifrConteudoVisualizacao" name="ifrConteudoVisualizacao" src="/acoes" width="600" height="300"></iframe></div>
+<script>
+function salvar() {
+  document.getElementById('divInfraAvisoFundo').style.display = 'block';
+  setTimeout(() => {
+    document.getElementById('ifrConteudoVisualizacao').remove();
+    setTimeout(() => {
+      const f = document.createElement('iframe');
+      f.id = f.name = 'ifrConteudoVisualizacao'; f.src = '/acoes?lento=1'; f.width = 600; f.height = 300;
+      document.getElementById('divConteudo').appendChild(f);
+      setTimeout(() => document.getElementById('divInfraAvisoFundo').style.display = 'none', 700);
+    }, 600);
+  }, 100);
+}
+</script></body></html>''';
+
+/// Árvore do processo: também tem links, nenhum é o de Incluir Documento.
+const _arvorePage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<a id="anchor1" href="#" title="Requerimento 123">Requerimento</a>
+<a id="anchor2" href="#" title="Abrir todas as pastas">Abrir</a>
+</body></html>''';
+
+/// Barra de ícones da visualização (#divArvoreAcoes): links só com imagem
+/// (nome no title/alt) e os rádios do nível de acesso escondidos pelo
+/// estilo, como no SEI, com o rótulo visível no lugar.
+const _gif =
+    'data:image/gif;base64,R0lGODlhAQABAIAAAP///wAAACH5BAEAAAAALAAAAAABAAEAAAICRAEAOw==';
+const _acoesPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<div id="divArvoreAcoes">
+<a href="#" onclick="top.enviou = true; return false;"><img src="$_gif" width="24" height="24" title="Enviar Processo" alt="Enviar Processo"></a>
+<a href="controlador.php?acao=documento_escolher_tipo&amp;id_procedimento=1" onclick="top.incluiu = (top.incluiu || 0) + 1; top.comAviso = top.document.getElementById('divInfraAvisoFundo').style.display !== 'none'; return false;"><img src="$_gif" width="24" height="24" title="Incluir Documento" alt="Incluir Documento"></a>
+</div>
+<div id="divNivelAcesso">
+<input type="radio" name="rdoNivelAcesso" id="optRestrito" value="1" style="opacity:0;position:absolute;width:0;height:0"><label for="optRestrito" class="infraLabelRadio">Restrito</label>
+<input type="radio" name="rdoNivelAcesso" id="optPublico" value="0" style="display:none"><label for="optPublico" class="infraLabelRadio">Público</label>
+</div>
+</body></html>''';
+
 /// Sugestões do autocompletar: a primeira só começa como a desejada.
 const _contatos = {
   '101':
@@ -206,6 +255,15 @@ void main() {
                 },
           ]),
         );
+      } else if (request.uri.path == '/procedimento') {
+        request.response.write(_procedimentoPage);
+      } else if (request.uri.path == '/arvore_lista') {
+        request.response.write(_arvorePage);
+      } else if (request.uri.path == '/acoes') {
+        if (request.uri.queryParameters['lento'] == '1') {
+          await Future<void>.delayed(const Duration(milliseconds: 400));
+        }
+        request.response.write(_acoesPage);
       } else if (request.uri.path == '/editor') {
         request.response.write(_editorPage);
       } else if (request.method == 'POST' && request.uri.path == '/salvar') {
@@ -617,6 +675,295 @@ void main() {
           ),
           // "texto antigo" (12) + Backspace (1) + "Automação" (9).
           ['Automação', 22],
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  });
+
+  group('localizador robusto (SEI)', () {
+    const incluir = '#divArvoreAcoes a[href*="documento_escolher_tipo"]';
+
+    Future<Frame> visualizacao() async {
+      for (var i = 0; i < 100; i++) {
+        for (final frame in page.frames) {
+          if (frame.isDetached || frame.parentFrame == null) continue;
+          try {
+            if (await frame.evaluate<bool>(
+                  '() => window.frameElement.id === "ifrConteudoVisualizacao" && !!document.getElementById("optPublico")',
+                ) ==
+                true) {
+              return frame;
+            }
+          } catch (_) {}
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      fail('O quadro da visualização não carregou.');
+    }
+
+    Future<(WebProcessService, WebProcess)> create(
+      List<Map<String, Object?>> steps,
+    ) async {
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      final service = WebProcessService(KeyValueStore(), driver: driver);
+      final process = await service.saveProcess({
+        'name': 'Processo SEI local',
+        'url': '$base/procedimento',
+        'outputDirectory': directory.path,
+        'delayMinMs': 0,
+        'delayMaxMs': 0,
+        'steps': steps,
+      });
+      await service.saveRecord(process.id, {'nome': 'Pessoa de teste'});
+      return (service, process);
+    }
+
+    test(
+      'Incluir Documento pelo nome depois de Salvar recriar o quadro, sem clicar sob o Aguarde; Público e Restrito ocultos',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final (service, process) = await create([
+          {'id': 'salvar', 'action': 'click', 'selector': '#btnSalvar'},
+          {
+            'id': 'incluir',
+            'action': 'click',
+            'selector': incluir,
+            'target': 'Incluir Documento',
+            'framePath': ['ifrConteudoVisualizacao'],
+            'timeoutSeconds': 15,
+          },
+          {
+            'id': 'publico',
+            'action': 'check',
+            'selector': '#optPublico',
+            'framePath': ['ifrConteudoVisualizacao'],
+          },
+        ]);
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['success'], 1, reason: row.message);
+        expect(
+          await page.evaluate<List>('() => [window.incluiu, window.comAviso]'),
+          [1, false],
+        );
+        final frame = await visualizacao();
+        expect(
+          await frame.evaluate<bool>(
+            '() => document.getElementById("optPublico").checked',
+          ),
+          isTrue,
+        );
+        // Achado no quadro da etapa, pelo seletor e pelo nome: nada a ajustar.
+        expect(
+          service.project(process.id).steps.map((s) => s.fix),
+          everyElement(isNull),
+        );
+
+        // Só pelo nome visível, sem seletor: o rádio oculto pelo rótulo.
+        final driver = PuppeteerWebBrowserDriver(
+          pageFactory: (_) => Future.value(page),
+        );
+        await driver.open(
+          WebProcess(id: 'nome', name: 'Nome', url: '$base/procedimento'),
+        );
+        await driver.perform(
+          const WebStep(
+            id: 'restrito',
+            action: WebAction.check,
+            target: 'restrito',
+            framePath: ['ifrConteudoVisualizacao'],
+          ),
+          '',
+        );
+        expect(
+          await (await visualizacao()).evaluate<List>(
+            '() => ["optRestrito", "optPublico"].map(id => document.getElementById(id).checked)',
+          ),
+          [true, false],
+        );
+        expect(driver.takeNotes().join(' '), contains('rótulo'));
+        expect(driver.takeFix(), isNull);
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'quadro errado e seletor errado: acha o componente e sugere o ajuste',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final (service, process) = await create([
+          {
+            'id': 'quadro_errado',
+            'action': 'click',
+            'selector': incluir,
+            'framePath': ['ifrArvore'],
+            'timeoutSeconds': 5,
+          },
+          {
+            'id': 'seletor_errado',
+            'action': 'click',
+            'selector': '#divArvoreAcoes a[href*="documento_incluir"]',
+            'target': 'Incluir Documento',
+            'framePath': ['ifrConteudoVisualizacao'],
+            'timeoutSeconds': 5,
+          },
+        ]);
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['success'], 1, reason: row.message);
+        expect(await page.evaluate<int>('() => window.incluiu'), 2);
+        var steps = service.project(process.id).steps;
+        final frameFix = steps[0].fix!;
+        expect(frameFix.applied, isFalse);
+        expect(frameFix.selector, incluir);
+        expect(frameFix.framePath, ['ifrConteudoVisualizacao']);
+        expect(frameFix.reason, contains('ifrArvore'));
+        // Sugestão: a etapa continua como estava até ser aceita.
+        expect(steps[0].framePath, ['ifrArvore']);
+        final selectorFix = steps[1].fix!;
+        expect(selectorFix.selector, '#divArvoreAcoes > a:nth-of-type(2)');
+        expect(selectorFix.framePath, ['ifrConteudoVisualizacao']);
+        expect(selectorFix.reason, contains('Incluir Documento'));
+
+        await service.resolveFix(process.id, 'quadro_errado', accept: true);
+        await service.resolveFix(process.id, 'seletor_errado', accept: false);
+        steps = service.project(process.id).steps;
+        expect(steps[0].framePath, ['ifrConteudoVisualizacao']);
+        expect(steps[0].fix, isNull);
+        expect(
+          steps[1].selector,
+          '#divArvoreAcoes a[href*="documento_incluir"]',
+        );
+        expect(steps[1].fix, isNull);
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'sem o componente: HTML de cada quadro e lista de parecidos na pasta do registro',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final (service, process) = await create([
+          {
+            'id': 'inexistente',
+            'action': 'click',
+            'selector': '#btnIncluirDocumentoNovo',
+            'target': 'Incluir Documentos Novos',
+            'framePath': ['ifrConteudoVisualizacao'],
+            'timeoutSeconds': 2,
+          },
+        ]);
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['failed'], 1, reason: row.message);
+        expect(row.message, contains('Parecidos'));
+        expect(row.message, contains('"Incluir Documento"'));
+        for (final file in [
+          'erro.html',
+          'erro_frame_ifrArvore.html',
+          'erro_frame_ifrConteudoVisualizacao.html',
+          'erro_candidatos.json',
+        ]) {
+          expect(
+            await File('${row.outputPath}/$file').exists(),
+            isTrue,
+            reason: file,
+          );
+        }
+        expect(
+          await File(
+            '${row.outputPath}/erro_frame_ifrConteudoVisualizacao.html',
+          ).readAsString(),
+          contains('documento_escolher_tipo'),
+        );
+        final failure =
+            jsonDecode(
+                  await File(
+                    '${row.outputPath}/erro_candidatos.json',
+                  ).readAsString(),
+                )
+                as Map<String, dynamic>;
+        expect(failure['target'], 'Incluir Documentos Novos');
+        final first = (failure['candidatos'] as List).first as Map;
+        expect(first['name'], 'Incluir Documento');
+        expect(first['framePath'], ['ifrConteudoVisualizacao']);
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'localizar sem clicar, capturar a página e escolher componente em quadro com nome',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final driver = PuppeteerWebBrowserDriver(
+          pageFactory: (_) => Future.value(page),
+        );
+        await driver.open(
+          WebProcess(
+            id: 'diag',
+            name: 'Diagnóstico',
+            url: '$base/procedimento',
+          ),
+        );
+        await driver.navigate("$base/procedimento");
+        await visualizacao();
+        final located = await driver.locate(
+          target: 'Público',
+          action: WebAction.check,
+          framePath: const ['ifrArvore'],
+        );
+        final found = (located['found'] as List).cast<Map>();
+        expect(found.map((f) => f['selector']), ['#optPublico']);
+        expect(found.single['framePath'], ['ifrConteudoVisualizacao']);
+        expect(found.single['quadroDaEtapa'], isFalse);
+        expect(located['framePathFound'], isTrue);
+        final missing = await driver.locate(selector: '#naoExiste');
+        expect(missing['found'], isEmpty);
+        expect(missing.containsKey('candidates'), isTrue);
+        expect(
+          await page.evaluate<Object?>('() => window.incluiu ?? null'),
+          isNull,
+        );
+
+        final files = await driver.capturePage('${directory.path}/captura');
+        expect(
+          files.map((f) => f.split(RegExp(r'[\\/]')).last),
+          containsAll([
+            'pagina.html',
+            'pagina.png',
+            'pagina_frame_ifrArvore.html',
+            'pagina_frame_ifrConteudoVisualizacao.html',
+          ]),
+        );
+
+        final frame = await visualizacao();
+        final picking = driver.pick(() => false);
+        await frame.waitForSelector('[data-gestor-web-picker="instructions"]');
+        await frame.click('$incluir img');
+        final element = await picking;
+        expect(element.framePath, ['ifrConteudoVisualizacao']);
+        expect(element.target, 'Incluir Documento');
+        expect(
+          await page.evaluate<Object?>('() => window.incluiu ?? null'),
+          isNull,
         );
       },
       timeout: const Timeout(Duration(minutes: 2)),

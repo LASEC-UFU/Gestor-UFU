@@ -31,7 +31,12 @@ const webStepSchema = {
     'selector': {
       'type': 'string',
       'description':
-          'ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor (vazio detecta a área .ck-editor__editable editável) e em key (vazio: componente em foco).',
+          'ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target.',
+    },
+    'target': {
+      'type': 'string',
+      'description':
+          'Nome que a pessoa vê no componente, ex.: "Incluir Documento", "Salvar", "Público". Procurado em title, aria-label, alt da imagem dentro de link/botão, texto visível, rótulo (label for), placeholder, value de botão e dicas (data-original-title/data-title), sem diferenciar acentos e maiúsculas (exato antes de "contém"). Usado quando o seletor falha ou está vazio; com os dois, vale o elemento que satisfaz ambos.',
     },
     'value': {
       'type': 'string',
@@ -46,7 +51,9 @@ const webStepSchema = {
     },
     'framePath': {
       'type': 'array',
-      'items': {'type': 'integer'},
+      'description':
+          'Quadros internos até o componente, pelo id/name do iframe (ex.: ["ifrConteudoVisualizacao"] ou ["ifrConteudoVisualizacao", "ifrVisualizacao"]); números são índices (formato antigo, aceito). É preferência: sem o componente ali, todos os quadros são procurados.',
+      'items': {'type': 'string'},
     },
     'timeoutSeconds': {'type': 'integer', 'minimum': 1, 'maximum': 120},
     'window': {
@@ -60,9 +67,93 @@ const webStepSchema = {
       'description':
           'Só em fillEditor: clicar em Salvar do editor e aguardar a confirmação. Padrão false (a pessoa revisa e salva). Nunca assina.',
     },
+    'saveAs': {
+      'type': 'string',
+      'description':
+          'Só em read: nome do campo do registro que recebe o valor lido (com transform), ex.: processo_sei. Vira {{processo_sei}} nas etapas seguintes, fica no lote (listar/exportarDados) e é usado ao retomar. Ao definir, os registros que já leram esse valor (extracted) recebem o campo.',
+    },
+    'runOnResume': {
+      'type': 'boolean',
+      'description':
+          'Reposicionamento: ao retomar a partir de uma etapa posterior, esta etapa roda antes dela (ex.: abrir o processo pelo número). Na execução normal roda na sua posição. Padrão false.',
+    },
+    'createsRecord': {
+      'type': 'boolean',
+      'description':
+          'A etapa cria um cadastro no site (ex.: Salvar processo, Salvar documento). Executar de novo um registro que já passou por ela exige allowDuplicate. Padrão false.',
+    },
+    'skipIfField': {
+      'type': 'string',
+      'description':
+          'Pula a etapa quando este campo do registro está preenchido (ex.: processo_sei na etapa que cria o processo).',
+    },
   },
   'required': ['action'],
 };
+
+Map<String, Object?>? _stepRef(WebProcess item, int? index) =>
+    index == null || index < 0 || index >= item.steps.length
+    ? null
+    : {
+        'id': item.steps[index].id,
+        'number': index + 1,
+        'name': item.steps[index].label,
+      };
+
+/// Registro como em listar: dados gravados, situação com a etapa, última
+/// etapa concluída, falha, onde retomar e cadastros já criados no site.
+Map<String, Object?> _recordJson(WebProcess item, WebRecord row) {
+  final completed = item.completedIndex(row);
+  return {
+    ...row.toJson(),
+    'statusText': item.statusText(row),
+    'lastCompletedStep': _stepRef(item, completed),
+    'failedStep': _stepRef(item, item.failedIndex(row)),
+    'resumeStep': _stepRef(item, item.resumeIndex(row)),
+    'createdOnSite': [
+      for (final risk in item.duplicateRisks(row, item.runPlan()))
+        {'step': _stepRef(item, risk.stepIndex), 'evidence': risk.evidence},
+    ],
+  };
+}
+
+/// Campos saveAs preenchidos agora com valores já lidos (extracted).
+List<Map<String, Object?>> _filled(WebProcess? before, WebProcess after) => [
+  for (final row in after.records)
+    for (final field in after.savedFields)
+      if (!isBlankWebValue(row.values[field]) &&
+          isBlankWebValue(
+            before?.records
+                .where((r) => r.id == row.id)
+                .firstOrNull
+                ?.values[field],
+          ))
+        {
+          'recordId': row.id,
+          'label': row.label,
+          'field': field,
+          'value': row.values[field],
+        },
+];
+
+/// Índice da etapa por `<prefix>StepId` ou `<prefix>StepNumber` (1 = a
+/// primeira, como na interface), ou `null`.
+String? _stepInput(WebProcess item, CommandInput input, String prefix) {
+  final id = input.optionalString('${prefix}StepId');
+  if (id != null && id.isNotEmpty) return id;
+  final number = input['${prefix}StepNumber'];
+  if (number == null) return null;
+  if (number is! num ||
+      number != number.toInt() ||
+      number < 1 ||
+      number > item.steps.length) {
+    throw CommandException(
+      'etapa_nao_encontrada',
+      '${prefix}StepNumber deve ser um número de 1 a ${item.steps.length}.',
+    );
+  }
+  return item.steps[number.toInt() - 1].id;
+}
 
 List<String>? _ids(CommandInput input) =>
     (input['recordIds'] as List?)?.cast<String>();
@@ -111,13 +202,52 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
     },
   );
   const pid = {'type': 'string', 'description': 'ID de acoesWeb.listar.'};
+  // Comandos que executam etapas no site: exigem confirmação e informam o
+  // progresso quando chamados remotamente.
+  ModuleCommand runCommand(
+    String action,
+    String title,
+    String description,
+    Map<String, Object?> properties,
+    Future<Map<String, Object?>> Function(
+      CommandInput,
+      CommandExecutionContext?,
+    )
+    run, {
+    List<String> required = const [],
+  }) => ModuleCommand(
+    id: 'acoesWeb.$action',
+    title: title,
+    description: description,
+    approval: CommandApproval.required,
+    mutates: true,
+    inputSchema: {
+      'type': 'object',
+      'properties': {'processId': pid, ...properties},
+      'required': ['processId', ...required],
+    },
+    run: (input, origin) async {
+      await service.load();
+      return CommandResult.ok(data: await run(input, null));
+    },
+    runRemote: (input, origin, context) async {
+      await service.load();
+      return CommandResult.ok(data: await run(input, context));
+    },
+  );
   return [
     command(
       'listar',
       'Listar processos de automação web',
       (input) async => CommandResult.ok(
         data: {
-          'processes': service.projects.map((p) => p.toJson()).toList(),
+          'processes': [
+            for (final p in service.projects)
+              {
+                ...p.toJson(),
+                'records': [for (final r in p.records) _recordJson(p, r)],
+              },
+          ],
           'busy': service.busy,
           'stage': service.stage,
         },
@@ -131,10 +261,13 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
         if (json is! Map) {
           throw const CommandException('entrada_invalida', 'Informe process.');
         }
+        final before = service.projects
+            .where((p) => p.id == json['id'])
+            .firstOrNull;
         final item = await service.saveProcess(Map<String, dynamic>.from(json));
         return CommandResult.ok(
           message: 'Processo salvo.',
-          data: {'processId': item.id},
+          data: {'processId': item.id, 'filled': _filled(before, item)},
         );
       },
       properties: {
@@ -153,6 +286,11 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
             'successText': {'type': 'string'},
             'outputDirectory': {'type': 'string'},
             'captureArtifacts': {'type': 'boolean'},
+            'autoApplyFixes': {
+              'type': 'boolean',
+              'description':
+                  'true: quando o componente é achado por outro caminho (outro quadro, target), a etapa é corrigida na hora (com desfazer). Padrão false: fica como sugestão (step.fix) para aceitar ou descartar com ajusteEtapa.',
+            },
             'delayMinMs': {'type': 'integer'},
             'delayMaxMs': {'type': 'integer'},
           },
@@ -173,7 +311,10 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
         await service.saveSteps(item.id, [...item.steps, step]);
         return CommandResult.ok(
           message: 'Etapa adicionada.',
-          data: {'stepId': step.id},
+          data: {
+            'stepId': step.id,
+            'filled': _filled(item, service.project(item.id)),
+          },
         );
       },
       properties: {'processId': pid, 'step': webStepSchema},
@@ -201,7 +342,10 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
         await service.saveSteps(item.id, [
           for (final s in item.steps) s.id == id ? step : s,
         ]);
-        return const CommandResult.ok(message: 'Etapa atualizada.');
+        return CommandResult.ok(
+          message: 'Etapa atualizada.',
+          data: {'filled': _filled(item, service.project(item.id))},
+        );
       },
       properties: {
         'processId': pid,
@@ -430,11 +574,12 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
     ),
     command(
       'reabrirRegistro',
-      'Marcar registro como pendente para executar novamente',
+      'Marcar registro como pendente para executar novamente desde a etapa 1',
       (input) async {
         await service.resetRecord(
           input.requireString('processId'),
           input.requireString('recordId'),
+          allowDuplicate: input.flag('allowDuplicate'),
         );
         return const CommandResult.ok(
           message: 'Registro marcado como pendente.',
@@ -443,10 +588,98 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
       properties: {
         'processId': pid,
         'recordId': {'type': 'string'},
+        'allowDuplicate': {
+          'type': 'boolean',
+          'description':
+              'Se o registro já passou por uma etapa createsRecord, reabrir falha com duplicidade (e sugere a etapa para retomar). true confirma executar tudo de novo e criar outro cadastro. Prefira retomarRegistro.',
+        },
       },
       required: ['processId', 'recordId'],
       mutates: true,
       approval: true,
+    ),
+    command(
+      'localizar',
+      'Localizar um componente no navegador do processo, sem clicar',
+      (input) async {
+        final action = WebAction.values
+            .where((a) => a.name == input.optionalString('action'))
+            .firstOrNull;
+        return CommandResult.ok(
+          data: await service.locate(
+            input.requireString('processId'),
+            selector: input.optionalString('selector') ?? '',
+            target: input.optionalString('target') ?? '',
+            framePath: parseFramePath(input['framePath']),
+            action: action ?? WebAction.click,
+          ),
+        );
+      },
+      properties: {
+        'processId': pid,
+        'selector': {'type': 'string'},
+        'target': {
+          'type': 'string',
+          'description': 'Nome visível, como em target das etapas.',
+        },
+        'framePath': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
+        'action': {
+          'type': 'string',
+          'description':
+              'Ação da etapa (muda o que conta como achado: click aceita rótulo de controle oculto, fill exige campo editável). Padrão click.',
+        },
+      },
+      required: ['processId'],
+    ),
+    command(
+      'capturarPagina',
+      'Salvar HTML de todos os quadros e a captura de tela da página atual',
+      (input) async {
+        final result = await service.capturePage(
+          input.requireString('processId'),
+          path: input.optionalString('path'),
+        );
+        return CommandResult.ok(
+          data: {'directory': result.directory, 'files': result.files},
+        );
+      },
+      properties: {
+        'processId': pid,
+        'path': {
+          'type': 'string',
+          'description': 'Pasta de destino (padrão: AcoesWeb/captura_<hora>).',
+        },
+      },
+      required: ['processId'],
+    ),
+    command(
+      'ajusteEtapa',
+      'Aceitar ou descartar o ajuste automático de uma etapa',
+      (input) async {
+        final step = await service.resolveFix(
+          input.requireString('processId'),
+          input.requireString('stepId'),
+          accept: input.flag('accept'),
+        );
+        return CommandResult.ok(
+          message: 'Ajuste resolvido.',
+          data: {'step': step.toJson()},
+        );
+      },
+      properties: {
+        'processId': pid,
+        'stepId': {'type': 'string'},
+        'accept': {
+          'type': 'boolean',
+          'description':
+              'true aceita (sugestão: grava o novo selector/framePath). false descarta a sugestão ou desfaz o ajuste já aplicado.',
+        },
+      },
+      required: ['processId', 'stepId', 'accept'],
+      mutates: true,
     ),
     command(
       'abrirSite',
@@ -475,43 +708,89 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
       required: ['processId'],
       remote: false,
     ),
-    ModuleCommand(
-      id: 'acoesWeb.executarProcesso',
-      title: 'Executar processo web',
-      description:
-          'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em "Aguardando revisão/assinatura"; a automação nunca assina. Requer confirmação.',
-      approval: CommandApproval.required,
-      mutates: true,
-      inputSchema: const {
-        'type': 'object',
-        'properties': {
-          'processId': pid,
-          'recordIds': {
-            'type': 'array',
-            'items': {'type': 'string'},
-          },
+    runCommand(
+      'executarProcesso',
+      'Executar processo web',
+      'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em "Aguardando revisão/assinatura"; a automação nunca assina. startStepId/startStepNumber começa numa etapa (as anteriores não rodam, exceto as runOnResume) e então recordIds pode incluir registros falhos ou interrompidos; endStepId/endStepNumber para depois de uma etapa. Repetir uma etapa createsRecord pela qual o registro já passou falha com duplicidade, a menos que allowDuplicate. Requer confirmação.',
+      {
+        'recordIds': {
+          'type': 'array',
+          'items': {'type': 'string'},
         },
-        'required': ['processId'],
+        'startStepId': {
+          'type': 'string',
+          'description': 'Etapa inicial (ID de listar).',
+        },
+        'startStepNumber': {
+          'type': 'integer',
+          'minimum': 1,
+          'description':
+              'Etapa inicial pelo número mostrado na interface (1 = primeira).',
+        },
+        'endStepId': {
+          'type': 'string',
+          'description': 'Última etapa a executar.',
+        },
+        'endStepNumber': {'type': 'integer', 'minimum': 1},
+        'allowDuplicate': {
+          'type': 'boolean',
+          'description':
+              'Confirma repetir etapas createsRecord já executadas (cria outro cadastro no site). Padrão false.',
+        },
       },
-      run: (input, origin) async {
-        await service.load();
-        return CommandResult.ok(
-          data: await service.run(
-            input.requireString('processId'),
-            recordIds: _ids(input),
-          ),
+      (input, context) {
+        final item = service.project(input.requireString('processId'));
+        return service.run(
+          item.id,
+          recordIds: _ids(input),
+          startStepId: _stepInput(item, input, 'start'),
+          endStepId: _stepInput(item, input, 'end'),
+          allowDuplicate: input.flag('allowDuplicate'),
+          context: context,
         );
       },
-      runRemote: (input, origin, context) async {
-        await service.load();
-        return CommandResult.ok(
-          data: await service.run(
-            input.requireString('processId'),
-            recordIds: _ids(input),
-            context: context,
-          ),
+    ),
+    runCommand(
+      'retomarRegistro',
+      'Retomar registro a partir de uma etapa',
+      'Executa um registro a partir de fromStepId/fromStepNumber ou, sem eles, de onde parou (etapa que falhou ou a seguinte à última concluída; em execuções antigas, a seguinte à última etapa read com valor). As etapas anteriores não rodam, exceto as runOnResume (reposicionamento), e nada criado antes é refeito. Vale para registros falhos, interrompidos ou pendentes. Requer confirmação.',
+      {
+        'recordId': {'type': 'string'},
+        'fromStepId': {'type': 'string'},
+        'fromStepNumber': {
+          'type': 'integer',
+          'minimum': 1,
+          'description': 'Número da etapa na interface (1 = primeira).',
+        },
+        'endStepId': {'type': 'string'},
+        'endStepNumber': {'type': 'integer', 'minimum': 1},
+        'allowDuplicate': {
+          'type': 'boolean',
+          'description':
+              'Confirma repetir uma etapa createsRecord já executada. Padrão false.',
+        },
+      },
+      (input, context) {
+        final item = service.project(input.requireString('processId'));
+        final recordId = input.requireString('recordId');
+        if (!item.records.any((r) => r.id == recordId)) {
+          throw const CommandException(
+            'registro_nao_encontrado',
+            'Registro não encontrado.',
+          );
+        }
+        final from = _stepInput(item, input, 'from');
+        return service.run(
+          item.id,
+          recordIds: [recordId],
+          startStepId: from,
+          resume: from == null,
+          endStepId: _stepInput(item, input, 'end'),
+          allowDuplicate: input.flag('allowDuplicate'),
+          context: context,
         );
       },
+      required: ['recordId'],
     ),
     command('parar', 'Parar a execução após a etapa atual', (input) async {
       service.stop();

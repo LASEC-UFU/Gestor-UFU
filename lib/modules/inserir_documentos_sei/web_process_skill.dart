@@ -8,8 +8,8 @@ const webProcessSkill = ModuleSkill(
 ## Processo configurável
 Novo processo: nome, URL http/https, texto que confirma a conclusão (opcional),
 intervalo entre registros e pasta de resultados. Cada etapa tem action,
-selector (ID, #id ou CSS), value (texto ou {{campo}} do lote), nome, tempo limite
-e window (aba). A interface permite selecionar o componente no navegador e
+selector (ID, #id ou CSS), target (nome visível, ver Localizador), value (texto
+ou {{campo}} do lote), nome, tempo limite e window (aba). A interface permite selecionar o componente no navegador e
 reordenar etapas. Usar processo como modelo permite escolher qualquer processo
 já cadastrado, dar outro nome e, opcionalmente, copiar seu lote como novos
 registros pendentes. O ID interno do módulo continua inserir-documentos-sei
@@ -23,14 +23,51 @@ ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown,
 Space) no selector ou, sem selector, no componente em foco;
 select: escolhe opção por valor ou rótulo; check/uncheck: marca/desmarca;
 wait: aguarda componente visível; waitText: aguarda texto em selector;
-read: extrai texto no resultado; upload: anexa o arquivo de value;
+read: extrai texto no resultado (saveAs grava num campo do registro, ver
+Retomar); upload: anexa o arquivo de value;
 navigate: abre URL em value; pause: espera os segundos de value (até 60);
 fillEditor: preenche texto formatado num editor CKEditor 5 (ver abaixo).
 transform: none, digits, trim, upper, lower. {{campo|upper}} aplica o ajuste só
 àquele campo (aceita os mesmos ajustes, encadeáveis: {{campo|trim|upper}}).
-framePath é a sequência de índices dos quadros internos, capturada
-automaticamente pela seleção visual; type, key e click respeitam framePath e
-window como as outras ações.
+framePath é a sequência de quadros internos até o componente, pelo id/name do
+iframe (ex.: ["ifrConteudoVisualizacao"]); números são índices (formato
+antigo, aceito). A seleção visual grava os nomes e o target.
+
+## Localizador (todas as ações com componente)
+O componente é procurado de novo a cada 250 ms até timeoutSeconds, com os
+quadros resolvidos na hora (o SEI recria a árvore e a visualização depois de
+salvar). Primeiro no quadro de framePath; passado um tempo de tolerância (40%
+do tempo limite, entre 1,5 e 8 s) ou se esse quadro não existe, em todos os
+quadros da página, inclusive aninhados. framePath é preferência, não
+obrigação. Espera documentos carregando e telas de "Aguarde" (#divInfraAvisoFundo,
+.blockOverlay, aria-busy ou overlay de loading/carregando cobrindo a página)
+até 60% do tempo, para não clicar sob o aviso.
+target: nome que a pessoa vê ("Incluir Documento", "Salvar", "Público").
+Comparado, nesta ordem de preferência, com title, aria-label, alt/title da
+imagem dentro de link/botão, texto visível, rótulo (label for), placeholder,
+value de botão e dicas (data-original-title/data-title), sem diferenciar
+acentos, maiúsculas e espaços; igual vale mais que "contém". Com selector e
+target, vale o elemento que satisfaz os dois; se só um achar, usa esse (nome
+exato prevalece sobre um seletor que aponta para outro elemento). selector
+pode ficar vazio quando há target. Para ícones do SEI, use os dois: selector
+#divArvoreAcoes a[href*="documento_escolher_tipo"], target "Incluir Documento"
+e framePath ["ifrConteudoVisualizacao"].
+Rádio/checkbox escondidos pelo estilo (SEI #optPublico): click/check clicam o
+label[for] ou o ancestral clicável visível; check/uncheck conferem o estado e,
+se não mudou, tentam o rótulo (marcacao_nao_aplicada se ainda não mudou).
+Ajuste automático: achado em outro quadro, ou pelo target quando o selector
+falhou, a etapa ganha fix {selector, framePath, reason, at, applied}. Padrão:
+sugestão (a etapa não muda); com autoApplyFixes true no processo, a etapa é
+corrigida na hora e os próximos registros já usam o ajuste. A aba Etapas mostra
+Aceitar/Descartar (ou Desfazer); pela IA, acoesWeb.ajusteEtapa {processId,
+stepId, accept}. O log da execução diz como o componente foi achado
+("localizado por target ...").
+Sem o componente, a mensagem lista os parecidos e a pasta do registro guarda o
+HTML de cada quadro (erro_frame_<nome>.html) e erro_candidatos.json. Para
+investigar sem executar: acoesWeb.localizar {processId, selector?, target?,
+framePath?, action?} diz em que quadro cada elemento está (sem clicar) e, sem
+nenhum, os parecidos; acoesWeb.capturarPagina {processId, path?} salva HTML de
+todos os quadros e a captura de tela da página aberta.
 
 ## Autocompletar (campos de busca com sugestões)
 Campos que buscam sugestões no servidor enquanto a pessoa digita (no SEI,
@@ -49,6 +86,45 @@ mesmo texto (li > a), clica no mais interno. Seletor sugerido no SEI:
 #divInfraAjaxtxtInteressadoProcedimento div". Alternativa por teclado: wait no
 item da lista, key ArrowDown e key Enter. Depois, um waitText no componente que
 recebe a escolha (ex.: #selInteressadosProcedimento) confere o resultado.
+
+## Retomar, reabrir e duplicidade
+Cada registro guarda o progresso a cada etapa concluída: lastCompletedStepId,
+lastCompletedStepIndex (começa em 0), failedStepId/failedStepIndex (etapa que
+falhou ou foi interrompida). listar devolve também, por registro, statusText
+("Falhou na etapa 14/24 · Incluir Documento", "Interrompido na etapa ..."),
+lastCompletedStep, failedStep e resumeStep ({id, number, name}; number começa
+em 1, como na interface) e createdOnSite (etapas createsRecord pelas quais o
+registro já passou, com a prova: valor lido depois delas ou etapa concluída).
+read com saveAs (ex.: ler_numero_processo com saveAs processo_sei) grava o valor
+em values.processo_sei, além de extracted; o campo vira {{processo_sei}} nas
+etapas seguintes, aparece no lote e vai para exportarDados/listar, de onde pode
+ser copiado para o lote de outro processo (ex.: TCC SEI · 2). Ao definir saveAs,
+os registros que já tinham lido o valor (extracted) recebem o campo na hora;
+salvarProcesso/adicionarEtapa/atualizarEtapa devolvem esses campos em filled.
+Retomar (retomarRegistro, ou executarProcesso com startStepId): as etapas
+anteriores não rodam, nada criado antes é refeito e os valores lidos antes
+continuam valendo. Sem fromStepId, retoma de onde parou: a etapa que falhou ou
+a seguinte à última concluída (em execuções antigas, sem progresso gravado, a
+seguinte à última etapa read com valor). Etapas com runOnResume
+(reposicionamento) rodam antes da etapa inicial ao retomar, para levar o
+navegador à tela certa; na execução normal rodam na sua posição, então devem ser
+inofensivas ali. Exemplo SEI, logo depois da leitura do número: fill
+#txtPesquisaRapida com {{processo_sei}}, key Enter e waitText do número na
+árvore (framePath [0]), as três com runOnResume. Se uma delas falhar, o registro
+continua retomável na mesma etapa inicial. endStepId para depois de uma etapa
+(o registro fica "Interrompido" e retoma na seguinte).
+createsRecord marca etapas que criam cadastro no site (no TCC: processo_salvar e
+documento_salvar). Repetir uma delas para um registro que já passou por ela
+(progresso, valor lido depois dela ou campo saveAs preenchido) falha com
+duplicidade antes de abrir o navegador, dizendo o que já foi criado e a etapa
+sugerida para retomar; allowDuplicate=true confirma criar outro. skipIfField
+pula a etapa quando o campo está preenchido (ex.: skipIfField processo_sei na
+etapa que cria o processo).
+Quando usar: o registro falhou ou parou depois de criar algo no site → retomar
+(de onde parou ou da etapa escolhida). Nada foi criado, ou a pessoa quer de fato
+outro cadastro → reabrirRegistro (volta a pendente e roda desde a etapa 1;
+com cadastro já criado exige allowDuplicate). Editar um registro (salvarRegistro)
+volta a pendente mas mantém progresso e valores lidos, e a proteção continua.
 
 ## Abas e janelas (window)
 Vazio: a etapa roda na mesma aba da anterior. "nova": aguarda a aba/janela que
@@ -94,6 +170,9 @@ successText,...}; omitir id cria um processo, informar id atualiza. steps pode
 ser uma sequência completa (cada etapa aceita window e, em fillEditor, save).
 acoesWeb.adicionarEtapa, atualizarEtapa, reordenarEtapas (stepIds), removerEtapa
 permitem montar a sequência aos poucos. Use processId de listar e os IDs das etapas.
+Cada etapa aceita também target, saveAs (read), runOnResume, createsRecord e
+skipIfField. Prefira target em ícones e botões (o nome que a pessoa vê) e
+framePath pelo nome do iframe.
 acoesWeb.salvarModeloDocumento grava só o documentTemplate e devolve os campos
 usados e os registros sem algum deles. acoesWeb.previaModelo devolve o HTML do
 modelo preenchido com recordId (escapado, como vai ao editor) e os ausentes.
@@ -112,10 +191,15 @@ abrirSite abre navegador dedicado por processo; o usuário faz login nele.
 selecionarElemento aguarda um clique no componente, sem realizar esse clique
 no site (Esc cancela). executarProcesso exige confirmação e executa somente
 registros pendentes, na ordem das etapas. recordIds restringe os registros.
+startStepId (ou startStepNumber, 1 = primeira) começa numa etapa e endStepId
+(ou endStepNumber) para depois de outra; com etapa inicial, recordIds pode
+trazer registros falhos ou interrompidos. retomarRegistro {processId, recordId,
+fromStepId?} retoma um registro (também exige confirmação).
 Sem lote, há uma execução única. Sem successText, sucesso significa etapas
 concluídas, sem afirmar que o site confirmou o cadastro.
 parar interrompe após a etapa atual. Uma execução interrompida exige conferência.
-Para repetir um registro, reabrirRegistro (com confirmação) o torna pendente.
+Para repetir um registro desde o início, reabrirRegistro (com confirmação) o
+torna pendente; se ele já criou algo no site, prefira retomarRegistro.
 Não repita automaticamente registros concluídos, aguardando revisão ou envios
 sem confirmação.
 Os arquivos antes/depois/erro (.html/.png/.url) de cada aba usada ficam na pasta
@@ -127,11 +211,13 @@ As sessões de login ficam no perfil local do navegador, fora do banco e dos exp
 ## Banco e erros
 inserir_documentos_sei.projects.v1 guarda processos, etapas, modelos e lotes.
 Não colocar senhas ou cookies em valores fixos: o login é feito no navegador.
-Erros: processo_nao_encontrado, sem_etapas, sem_pendentes, campo_ausente,
+Erros: processo_nao_encontrado, sem_etapas, sem_pendentes, sem_progresso,
+duplicidade, etapa_nao_encontrada, campo_ausente,
 modelo_vazio, url_invalida, seletor_vazio, etapa_invalida, janela_invalida,
 janela_ausente, transformacao_invalida, tecla_invalida, em_execucao,
 dados_invalidos, elemento_ausente, seletor_invalido, preenchimento_incompleto,
-opcao_ausente, quadro_ausente, editor_ausente, editor_ambiguo,
+opcao_ausente, quadro_ausente, marcacao_nao_aplicada, ajuste_ausente,
+indisponivel, editor_ausente, editor_ambiguo,
 editor_somente_leitura, formatacao_divergente, salvar_indisponivel,
 salvamento_nao_confirmado, registro_nao_encontrado, cancelado.
 ''',

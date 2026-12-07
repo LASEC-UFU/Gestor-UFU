@@ -54,10 +54,20 @@ void main() {
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextFormField).at(0), 'Preencher nome');
     await tester.enterText(find.byType(TextFormField).at(1), '#nome');
-    await tester.enterText(find.byType(TextFormField).at(2), '{{nome}}');
+    expect(
+      find.widgetWithText(
+        TextFormField,
+        'Nome visível do componente (opcional)',
+      ),
+      findsOneWidget,
+    );
+    await tester.enterText(find.byType(TextFormField).at(2), 'Nome completo');
+    await tester.enterText(find.byType(TextFormField).at(3), '{{nome}}');
     await tester.tap(find.text('Salvar ação'));
     await tester.pumpAndSettle();
     expect(service.projects.single.steps.single.selector, '#nome');
+    expect(service.projects.single.steps.single.target, 'Nome completo');
+    expect(find.textContaining('"Nome completo"'), findsOneWidget);
     expect(service.projects.single.steps.single.value, '{{nome}}');
     await tester.tap(find.text('Dados do lote'));
     await tester.pumpAndSettle();
@@ -139,6 +149,112 @@ void main() {
       expect(step.action, WebAction.key);
       expect(step.value, 'ArrowDown');
       expect(step.selector, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
+
+  testWidgets(
+    'registro que falhou depois de criar: situação com a etapa, retomar e aviso ao reabrir',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      ModuleRegistry.instance.clear();
+      installModules();
+      addTearDown(ModuleRegistry.instance.clear);
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = WebProcessService(
+        KeyValueStore(),
+        driver: FakeWebBrowser(),
+      );
+      await tester.runAsync(() async {
+        final item = await service.saveProcess({
+          'name': 'TCC',
+          'url': 'https://example.com/sei',
+          'steps': [
+            {
+              'id': 'salvar',
+              'name': 'Salvar processo',
+              'action': 'click',
+              'selector': '#salvar',
+              'createsRecord': true,
+            },
+            {
+              'id': 'ler',
+              'action': 'read',
+              'selector': '#numero',
+              'saveAs': 'processo_sei',
+            },
+            {
+              'id': 'incluir',
+              'name': 'Incluir Documento',
+              'action': 'click',
+              'selector': '#incluir',
+            },
+          ],
+        });
+        await KeyValueStore().writeJson(WebProcessService.key, [
+          {
+            ...item.toJson(),
+            'records': [
+              {
+                'id': 'k',
+                'values': {'nome': 'Keslley', 'processo_sei': '23117.1/2026'},
+                'status': 'failed',
+                'lastCompletedStepId': 'ler',
+                'lastCompletedStepIndex': 1,
+                'failedStepId': 'incluir',
+                'failedStepIndex': 2,
+              },
+            ],
+          },
+        ]);
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => ThemeController(isLight: true),
+          child: MaterialApp(home: WebProcessPage(service: service)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Dados do lote'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Falhou na etapa 3/3 · Incluir Documento'),
+        findsOneWidget,
+      );
+      expect(find.text('23117.1/2026'), findsOneWidget);
+      await tester.tap(find.byType(PopupMenuButton<String>).last);
+      await tester.pumpAndSettle();
+      expect(find.text('Retomar de onde parou (etapa 3)'), findsOneWidget);
+      expect(find.text('Retomar a partir da etapa...'), findsOneWidget);
+      await tester.tap(find.text('Reabrir (executar desde a etapa 1)'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Este registro já criou cadastro no site'),
+        findsOneWidget,
+      );
+      expect(find.textContaining('processo_sei: 23117.1/2026'), findsOneWidget);
+      expect(find.text('Retomar a partir da etapa 3'), findsOneWidget);
+      await tester.tap(find.text('Reabrir mesmo assim (criar outro)'));
+      await tester.pumpAndSettle();
+      final row = service.projects.single.records.single;
+      expect(row.pending, isTrue);
+      expect(row.restartConfirmed, isTrue);
+
+      await tester.tap(find.text('Execução'));
+      await tester.pumpAndSettle();
+      expect(find.text('Começar na etapa:'), findsOneWidget);
+      expect(find.text('Parar na etapa:'), findsOneWidget);
+      expect(find.text('Até o fim'), findsOneWidget);
+      await tester.tap(find.text('1. Salvar processo'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('3. Incluir Documento').last);
+      await tester.pumpAndSettle();
+      expect(find.text('3. Incluir Documento'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
       service.dispose();
