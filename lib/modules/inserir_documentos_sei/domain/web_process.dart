@@ -2,7 +2,9 @@ import 'package:gestor_ufu/platform/command/module_command.dart';
 
 enum WebAction {
   fill('Preencher campo'),
+  type('Digitar (teclado)'),
   click('Clicar'),
+  key('Pressionar tecla'),
   select('Selecionar opção'),
   check('Marcar caixa'),
   uncheck('Desmarcar caixa'),
@@ -21,13 +23,47 @@ enum WebAction {
   bool get usesSelector => this != navigate && this != pause;
 
   /// O seletor é obrigatório. Em [fillEditor] ele é opcional: sem seletor, o
-  /// editor editável da página é detectado automaticamente.
-  bool get needsSelector => usesSelector && this != fillEditor;
+  /// editor editável da página é detectado automaticamente. Em [key], sem
+  /// seletor a tecla vai para o componente que estiver em foco.
+  bool get needsSelector => usesSelector && this != fillEditor && this != key;
   bool get usesValue => !const [wait, read, check, uncheck].contains(this);
+
+  /// Escreve texto num campo ([fill] ou [type]).
+  bool get typesText => this == fill || this == type;
 }
 
 /// Ajustes aceitos em `transform` e nos filtros `{{campo|ajuste}}`.
 const webValueTransforms = {'none', 'digits', 'trim', 'upper', 'lower'};
+
+/// Teclas aceitas pela ação [WebAction.key] (nomes de `KeyboardEvent.key`,
+/// exceto `Space`) e o rótulo mostrado na interface.
+const webKeys = {
+  'Enter': 'Enter',
+  'Tab': 'Tab',
+  'Escape': 'Esc',
+  'ArrowDown': 'Seta para baixo',
+  'ArrowUp': 'Seta para cima',
+  'ArrowLeft': 'Seta para a esquerda',
+  'ArrowRight': 'Seta para a direita',
+  'Backspace': 'Backspace (apagar)',
+  'Delete': 'Delete',
+  'Home': 'Home',
+  'End': 'End',
+  'PageUp': 'Page Up',
+  'PageDown': 'Page Down',
+  'Space': 'Espaço',
+};
+
+/// Nome canônico da tecla em [webKeys] (sem diferenciar maiúsculas; `Esc`
+/// vale `Escape`) ou `null`.
+String? webKeyName(String value) {
+  final wanted = value.trim().toLowerCase();
+  if (wanted == 'esc') return 'Escape';
+  return webKeys.keys.where((k) => k.toLowerCase() == wanted).firstOrNull;
+}
+
+/// Valor do lote que conta como ausente: inexistente ou só com espaços.
+bool isBlankWebValue(String? value) => value == null || value.trim().isEmpty;
 
 /// Aba/janela em que a etapa é executada.
 /// `''`: a mesma da etapa anterior; `nova`: a aba aberta pelo site durante
@@ -76,7 +112,7 @@ String escapeHtmlText(String value) => value
 /// Substitui `{{campo}}` pelos valores de [row]. Cada valor recebe
 /// [transform] e depois os ajustes do próprio campo (`{{campo|upper}}`).
 /// Com [html], o valor é escapado antes de entrar no modelo. Sem
-/// [onMissing], campo inexistente gera `campo_ausente`.
+/// [onMissing], campo inexistente ou vazio gera `campo_ausente`.
 String fillWebTemplate(
   String text,
   Map<String, String> row, {
@@ -86,11 +122,13 @@ String fillWebTemplate(
 }) => text.replaceAllMapped(_placeholder, (match) {
   final (field, filters) = _parsePlaceholder(match[1]!);
   final raw = row[field];
-  if (raw == null) {
+  if (raw == null || raw.trim().isEmpty) {
     if (onMissing != null) return onMissing(field);
     throw CommandException(
       'campo_ausente',
-      'O lote não contém o campo "$field".',
+      raw == null
+          ? 'O lote não contém o campo "$field".'
+          : 'O campo "$field" está vazio no lote.',
     );
   }
   var value = applyWebTransform(raw, transform);
@@ -184,6 +222,7 @@ class WebStep {
     }
     var result = applyWebTransform(fillWebTemplate(value, row), transform);
     if (action == WebAction.navigate) validateWebUrl(result);
+    if (action == WebAction.key) return _keyOrThrow(result);
     if (action == WebAction.pause) {
       final seconds = double.tryParse(result.replaceAll(',', '.'));
       if (seconds == null || seconds < 0 || seconds > 60) {
@@ -196,6 +235,13 @@ class WebStep {
     return result;
   }
 }
+
+String _keyOrThrow(String value) =>
+    webKeyName(value) ??
+    (throw CommandException(
+      'tecla_invalida',
+      'Tecla "$value" não reconhecida. Use ${webKeys.keys.join(', ')}.',
+    ));
 
 class WebRecord {
   const WebRecord({
@@ -318,13 +364,14 @@ class WebProcess {
       ),
   }.toList();
 
-  /// Campos de [requiredFields] (ou de [fieldsToCheck]) ausentes em [row].
+  /// Campos de [requiredFields] (ou de [fieldsToCheck]) ausentes ou vazios
+  /// em [row]: um valor vazio geraria um cadastro incompleto no site.
   List<String> missingFields(
     WebRecord row, {
     Iterable<String>? fieldsToCheck,
   }) => [
     for (final field in fieldsToCheck ?? requiredFields)
-      if (!row.values.containsKey(field)) field,
+      if (isBlankWebValue(row.values[field])) field,
   ];
 
   bool get fillsDocument => steps.any((s) => s.action == WebAction.fillEditor);
@@ -420,6 +467,9 @@ class WebProcess {
           'janela_invalida',
           'Use window vazio (mesma aba), "nova" ou "original".',
         );
+      }
+      if (step.action == WebAction.key && templateFields(step.value).isEmpty) {
+        _keyOrThrow(step.value);
       }
     }
     if (!webValueTransforms.containsAll(templateFilters(documentTemplate))) {

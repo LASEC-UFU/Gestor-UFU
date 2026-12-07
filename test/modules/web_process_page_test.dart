@@ -5,6 +5,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gestor_ufu/app/installed_modules.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/rich_text_preview.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/web_process_page.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
@@ -87,6 +88,62 @@ void main() {
     await tester.pumpWidget(const SizedBox.shrink());
     service.dispose();
   });
+
+  testWidgets(
+    'etapa Pressionar tecla escolhe a tecla numa lista, sem seletor',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      ModuleRegistry.instance.clear();
+      installModules();
+      addTearDown(ModuleRegistry.instance.clear);
+      tester.view.physicalSize = const Size(1440, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = WebProcessService(
+        KeyValueStore(),
+        driver: FakeWebBrowser(),
+      );
+      await tester.runAsync(
+        () => service.saveProcess({
+          'name': 'Teclas',
+          'url': 'https://example.com/sei',
+        }),
+      );
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => ThemeController(isLight: true),
+          child: MaterialApp(home: WebProcessPage(service: service)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Etapas'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Adicionar ação'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(WebAction.fill.label));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text(WebAction.key.label).last);
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Componente que recebe a tecla (opcional)'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Enter'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Seta para baixo').last);
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Salvar ação'));
+      await tester.pumpAndSettle();
+      final step = service.projects.single.steps.single;
+      expect(step.action, WebAction.key);
+      expect(step.value, 'ArrowDown');
+      expect(step.selector, isEmpty);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
 
   testWidgets(
     'modelo do documento: prévia, campos ausentes, edição e registro aguardando revisão',

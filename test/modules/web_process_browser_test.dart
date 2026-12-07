@@ -78,6 +78,69 @@ C.MultiRootEditor.create(roots, {
 });
 </script></body></html>''';
 
+/// Formulário parecido com Iniciar Processo do SEI (dentro de um quadro):
+/// campos com autocompletar que, como o InfraAjaxAutoCompletar, só buscam no
+/// servidor em eventos reais de teclado (keyup), com no mínimo 3 caracteres e
+/// um pequeno atraso. A lista aparece em `#divInfraAjax<campo>`, com o termo
+/// em `<b>`; clicar (ou Seta + Enter) leva a escolha à lista de destino.
+const _seiFormPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<input id="txtInteressadoProcedimento" class="infraText infraAutoCompletar" autocomplete="off">
+<input type="hidden" id="hdnIdInteressadoProcedimento">
+<div id="divInfraAjaxtxtInteressadoProcedimento" class="infraAjaxAutoCompletar" style="display:none"></div>
+<select id="selInteressadosProcedimento" size="3" multiple></select>
+<input id="txtUnidade" class="infraText infraAutoCompletar" autocomplete="off">
+<input type="hidden" id="hdnIdUnidade">
+<div id="divInfraAjaxtxtUnidade" class="infraAjaxAutoCompletar" style="display:none"></div>
+<select id="selUnidades" size="3" multiple></select>
+<input id="txtObservacao">
+<script>
+window.teclas = 0; window.teclasObservacao = 0; window.buscas = [];
+document.getElementById('txtObservacao').addEventListener('keyup', ev => { if (ev.isTrusted) window.teclasObservacao++; });
+function autoCompletar(campo, hidden, lista, destino) {
+  const txt = document.getElementById(campo), div = document.getElementById(lista);
+  let timer = null, itens = [], atual = -1;
+  const escolher = item => {
+    document.getElementById(hidden).value = item.id;
+    document.getElementById(destino).add(new Option(item.texto, item.id));
+    txt.value = ''; div.style.display = 'none'; div.innerHTML = '';
+  };
+  const mostrar = dados => {
+    itens = dados; atual = -1;
+    div.innerHTML = '<ul>' + dados.map((d, i) => '<li data-i="' + i + '"><a href="#">' + d.html + '</a></li>').join('') + '</ul>';
+    div.style.display = dados.length ? 'block' : 'none';
+    div.querySelectorAll('li').forEach(li => li.onclick = ev => { ev.preventDefault(); escolher(itens[+li.dataset.i]); });
+  };
+  txt.addEventListener('keydown', ev => {
+    if (!ev.isTrusted) return;
+    if (ev.key === 'ArrowDown') atual = Math.min(atual + 1, itens.length - 1);
+    if (ev.key === 'Enter' && atual >= 0) escolher(itens[atual]);
+  });
+  txt.addEventListener('keyup', ev => {
+    if (!ev.isTrusted || ['ArrowDown', 'Enter', 'Escape'].includes(ev.key)) return;
+    window.teclas++;
+    clearTimeout(timer);
+    const termo = txt.value;
+    if (termo.length < 3) { div.style.display = 'none'; return; }
+    timer = setTimeout(async () => {
+      window.buscas.push(termo);
+      mostrar(await (await fetch('/ajax_contato?palavra=' + encodeURIComponent(termo))).json());
+    }, 300);
+  });
+}
+autoCompletar('txtInteressadoProcedimento', 'hdnIdInteressadoProcedimento', 'divInfraAjaxtxtInteressadoProcedimento', 'selInteressadosProcedimento');
+autoCompletar('txtUnidade', 'hdnIdUnidade', 'divInfraAjaxtxtUnidade', 'selUnidades');
+</script></body></html>''';
+
+/// Sugestões do autocompletar: a primeira só começa como a desejada.
+const _contatos = {
+  '101':
+      'Coordenação do Curso de Graduação em Engenharia de Controle e Automação (COCCA) - Arquivo',
+  '100':
+      'Coordenação do Curso de Graduação em Engenharia de Controle e Automação (COCCA)',
+  '102': 'Secretaria da COCCA',
+};
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late HttpServer server;
@@ -117,6 +180,32 @@ void main() {
         request.response.add(ckeditor);
       } else if (request.uri.path == '/sei') {
         request.response.write(_seiPage);
+      } else if (request.uri.path == '/iniciar') {
+        request.response.write(
+          '<!doctype html><html><body><iframe id="ifrVisualizacao" src="/iniciar_form" width="900" height="600"></iframe></body></html>',
+        );
+      } else if (request.uri.path == '/iniciar_form') {
+        request.response.write(_seiFormPage);
+      } else if (request.uri.path == '/ajax_contato') {
+        // A busca do SEI leva algum tempo: a lista chega depois da digitação.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        final term = request.uri.queryParameters['palavra'] ?? '';
+        final bold = RegExp(RegExp.escape(term), caseSensitive: false);
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode([
+            for (final entry in _contatos.entries)
+              if (bold.hasMatch(entry.value))
+                {
+                  'id': entry.key,
+                  'texto': entry.value,
+                  'html': entry.value.replaceAllMapped(
+                    bold,
+                    (m) => '<b>${m[0]}</b>',
+                  ),
+                },
+          ]),
+        );
       } else if (request.uri.path == '/editor') {
         request.response.write(_editorPage);
       } else if (request.method == 'POST' && request.uri.path == '/salvar') {
@@ -369,6 +458,166 @@ void main() {
         // A aba original continua sendo a do processo para o próximo registro.
         expect(page.url, contains('/sei'));
         service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  });
+
+  group('autocompletar do SEI', () {
+    Future<Frame> form() async {
+      for (var i = 0; i < 100; i++) {
+        final frame = page.mainFrame.childFrames.firstOrNull;
+        if (frame != null &&
+            await frame.evaluate<bool>(
+                  '() => !!document.getElementById("txtUnidade")',
+                ) ==
+                true) {
+          return frame;
+        }
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+      fail('O quadro do formulário não carregou.');
+    }
+
+    test(
+      'digita com teclado real e clica na sugestão exata quando a lista chega',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final driver = PuppeteerWebBrowserDriver(
+          pageFactory: (_) => Future.value(page),
+        );
+        final service = WebProcessService(KeyValueStore(), driver: driver);
+        const lista = '#divInfraAjaxtxtInteressadoProcedimento';
+        final process = await service.saveProcess({
+          'name': 'Iniciar processo local',
+          'url': '$base/iniciar',
+          'outputDirectory': directory.path,
+          'delayMinMs': 0,
+          'delayMaxMs': 0,
+          'steps': [
+            {
+              'id': 'interessado_busca',
+              'action': 'type',
+              'selector': '#txtInteressadoProcedimento',
+              'value': '{{busca}}',
+              'framePath': [0],
+            },
+            {
+              'id': 'interessado_escolher',
+              'action': 'click',
+              'selector': '$lista li, $lista a, $lista div',
+              'value': '{{interessado}}',
+              'framePath': [0],
+            },
+            {
+              'id': 'interessado_conferir',
+              'action': 'waitText',
+              'selector': '#selInteressadosProcedimento',
+              'value': '(COCCA)',
+              'framePath': [0],
+            },
+            // Seletor = a própria lista (ID simples): o item é procurado
+            // dentro dela, nas sugestões do campo digitado.
+            {
+              'id': 'unidade_busca',
+              'action': 'type',
+              'selector': 'txtUnidade',
+              'value': '{{unidade}}',
+              'framePath': [0],
+            },
+            {
+              'id': 'unidade_escolher',
+              'action': 'click',
+              'selector': 'divInfraAjaxtxtUnidade',
+              'value': 'Secretaria da COCCA',
+              'framePath': [0],
+            },
+          ],
+        });
+        await service.saveRecord(process.id, {
+          'nome': 'Pessoa de teste',
+          'busca': 'cocca',
+          'interessado': _contatos['100']!,
+          'unidade': 'COCCA',
+        });
+        final result = await service.run(process.id);
+        expect(
+          result['success'],
+          1,
+          reason: service.project(process.id).records.single.message,
+        );
+        final frame = await form();
+        expect(
+          await frame.evaluate<Map>('''() => ({
+              interessado: document.getElementById('hdnIdInteressadoProcedimento').value,
+              interessados: [...document.getElementById('selInteressadosProcedimento').options].map(o => o.text),
+              unidade: document.getElementById('hdnIdUnidade').value,
+              buscas: window.buscas,
+              teclas: window.teclas,
+            })'''),
+          {
+            'interessado': '100',
+            'interessados': [_contatos['100']],
+            'unidade': '102',
+            'buscas': ['cocca', 'COCCA'],
+            'teclas': 10,
+          },
+        );
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'teclas escolhem a sugestão e acentos geram eventos de teclado',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final driver = PuppeteerWebBrowserDriver(
+          pageFactory: (_) => Future.value(page),
+        );
+        await page.goto('$base/iniciar');
+        await driver.open(
+          WebProcess(id: 'teclas', name: 'Teclas', url: '$base/iniciar'),
+        );
+        final frame = await form();
+        Future<void> run(String action, String selector, String value) =>
+            driver.perform(
+              WebStep.fromJson({
+                'id': action,
+                'action': action,
+                'selector': selector,
+                'value': value,
+                'framePath': [0],
+                'timeoutSeconds': 10,
+              }),
+              value,
+            );
+        await run('type', '#txtUnidade', 'cocca');
+        await run('wait', '#divInfraAjaxtxtUnidade li', '');
+        await run('key', '#txtUnidade', 'ArrowDown');
+        await run('key', '', 'ArrowDown');
+        await run('key', '', 'Enter');
+        expect(
+          await frame.evaluate<String>(
+            '() => document.getElementById("hdnIdUnidade").value',
+          ),
+          '100',
+        );
+        await run('type', '#txtObservacao', 'texto antigo');
+        await run('type', '#txtObservacao', 'Automação');
+        expect(
+          await frame.evaluate<List>(
+            '() => [document.getElementById("txtObservacao").value, window.teclasObservacao]',
+          ),
+          // "texto antigo" (12) + Backspace (1) + "Automação" (9).
+          ['Automação', 22],
+        );
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );

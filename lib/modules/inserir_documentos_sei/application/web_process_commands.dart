@@ -13,7 +13,9 @@ const webStepSchema = {
       'type': 'string',
       'enum': [
         'fill',
+        'type',
         'click',
+        'key',
         'select',
         'check',
         'uncheck',
@@ -29,12 +31,12 @@ const webStepSchema = {
     'selector': {
       'type': 'string',
       'description':
-          'ID, #id ou seletor CSS do componente HTML. Em fillEditor é opcional: vazio detecta a área .ck-editor__editable editável.',
+          'ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor (vazio detecta a área .ck-editor__editable editável) e em key (vazio: componente em foco).',
     },
     'value': {
       'type': 'string',
       'description':
-          'Texto fixo ou {{campo}} do lote; {{campo|upper}} ajusta só aquele campo. Em click, texto exato do botão se houver vários; em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo.',
+          'Texto fixo ou {{campo}} do lote (campo vazio conta como ausente); {{campo|upper}} ajusta só aquele campo. Em type, texto digitado tecla a tecla (keydown/keyup reais, 80 ms entre teclas), para campos de busca com sugestões. Em click, texto visível exato do elemento: aguarda até timeoutSeconds e procura também na lista de sugestões do último campo digitado (aria-controls/aria-owns ou #divInfraAjax<id> do SEI). Em key, a tecla: Enter, Tab, Escape, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown ou Space. Em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo.',
     },
     'transform': {
       'type': 'string',

@@ -54,6 +54,13 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
 
   /// Abas que já existiam no início do registro (ID → endereço).
   final _knownTargets = <String, String>{};
+
+  /// Último campo (com `id`) que recebeu texto por fill/type: um click com
+  /// texto também procura na lista de sugestões dele.
+  ({Frame frame, String id})? _typedField;
+
+  /// Intervalo entre as teclas da ação Digitar, como uma pessoa digitando.
+  static const typingDelay = Duration(milliseconds: 80);
   final _subscriptions = <StreamSubscription<Object?>>[];
   bool _recording = false;
   final _network = <Map<String, Object?>>[];
@@ -96,6 +103,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   Future<void> beginRecord() async {
     final origin = _origin ?? _page;
     _current = origin;
+    _typedField = null;
     _recordPages
       ..clear()
       ..add(origin);
@@ -257,18 +265,26 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     }
   }
 
-  Frame _frame(WebStep step) {
-    var frame = _page.mainFrame;
-    for (final index in step.framePath) {
-      if (index >= frame.childFrames.length) {
+  /// Quadro da etapa. Quadros internos carregam depois da página (o SEI os
+  /// cria e troca o tempo todo): aguarda até o tempo limite da etapa.
+  Future<Frame> _frame(WebStep step, Duration timeout) async {
+    final watch = Stopwatch()..start();
+    while (true) {
+      Frame? frame = _page.mainFrame;
+      for (final index in step.framePath) {
+        final children = frame!.childFrames;
+        frame = index < children.length ? children[index] : null;
+        if (frame == null) break;
+      }
+      if (frame != null) return frame;
+      if (watch.elapsed >= timeout) {
         throw const CommandException(
           'quadro_ausente',
           'O quadro selecionado não existe nesta página. Selecione o componente novamente.',
         );
       }
-      frame = frame.childFrames[index];
+      await Future<void>.delayed(const Duration(milliseconds: 100));
     }
-    return frame;
   }
 
   Future<String> _resolveSelector(
@@ -298,7 +314,15 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     }
   }
 
-  Future<void> _click(Frame frame, ElementHandle element) async {
+  Future<void> _click(Frame frame, ElementHandle element) =>
+      _actAndSettle(frame, element.click);
+
+  /// Executa [action] (clique ou tecla) uma única vez e dá tempo para uma
+  /// navegação que ela dispare; somente essa espera é tolerante a falhas.
+  Future<void> _actAndSettle(
+    Frame frame,
+    Future<void> Function() action,
+  ) async {
     final navigation = frame
         .waitForNavigation(
           timeout: const Duration(seconds: 2),
@@ -306,12 +330,139 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         )
         .then<void>((_) {})
         .catchError((_) {});
-    // O clique ocorre uma única vez; somente a espera pela navegação é tolerante.
-    await element.click();
+    await action();
     await Future.any<void>([
       navigation,
       Future<void>.delayed(const Duration(milliseconds: 450)),
     ]);
+  }
+
+  /// Digita [value] tecla a tecla, com eventos reais de teclado (keydown,
+  /// keypress, input e keyup) e [typingDelay] entre as teclas. Campos de
+  /// busca com sugestões (como o autocompletar do SEI) só consultam o
+  /// servidor nesses eventos. O conteúdo anterior é selecionado e apagado
+  /// com Backspace, como faria uma pessoa.
+  Future<void> _type(ElementHandle element, String value) async {
+    final hadText = await element.evaluate<bool>(r'''el => {
+      el.focus();
+      if (el.isContentEditable) {
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        const selection = getSelection();
+        selection.removeAllRanges();
+        selection.addRange(range);
+        return (el.textContent || '').length > 0;
+      }
+      if (!(el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement)) {
+        throw new Error('O componente não é um campo de texto.');
+      }
+      el.select();
+      return el.value.length > 0;
+    }''');
+    final keyboard = _page.keyboard;
+    if (hadText == true) await keyboard.press(Key.backspace);
+    for (final rune in value.runes) {
+      final char = String.fromCharCode(rune);
+      if (rune < 0x80) {
+        await keyboard.type(char);
+      } else {
+        // Letras acentuadas não têm tecla própria no teclado americano do
+        // puppeteer (que só inseriria o texto, sem keydown/keyup).
+        final input = _page.devTools.input;
+        await input.dispatchKeyEvent(
+          'keyDown',
+          key: char,
+          text: char,
+          unmodifiedText: char,
+        );
+        await input.dispatchKeyEvent('keyUp', key: char);
+      }
+      await Future<void>.delayed(typingDelay);
+    }
+  }
+
+  Future<void> _checkTyped(ElementHandle element, String value) async {
+    final filled = await element.evaluate<bool>(
+      '(el, value) => (el.isContentEditable ? el.textContent : el.value) === value',
+      args: [value],
+    );
+    if (filled != true) {
+      throw const CommandException(
+        'preenchimento_incompleto',
+        'O campo não recebeu o valor completo. O processo foi interrompido antes das próximas etapas.',
+      );
+    }
+  }
+
+  Future<void> _rememberTypedField(Frame frame, ElementHandle element) async {
+    final id = await element.evaluate<String>('el => el.id || ""') ?? '';
+    _typedField = id.isEmpty ? null : (frame: frame, id: id);
+  }
+
+  /// Clica no elemento visível cujo texto (innerText com espaços colapsados)
+  /// é exatamente [text]. Aguarda até o tempo limite: listas de sugestões
+  /// chegam do servidor depois da digitação. Além dos elementos de
+  /// [selector], procura na lista de sugestões do último campo digitado
+  /// neste quadro (aria-controls/aria-owns ou `#divInfraAjax<id>` do SEI).
+  /// Entre elementos aninhados com o mesmo texto, clica no mais interno.
+  Future<void> _clickText(
+    Frame frame,
+    String selector,
+    String text,
+    WebStep step,
+    Duration timeout,
+  ) async {
+    final typed = _typedField;
+    final fieldId = typed != null && identical(typed.frame, frame)
+        ? typed.id
+        : '';
+    final JsHandle handle;
+    try {
+      handle = await frame.waitForFunction(
+        _findByTextJs,
+        args: [selector, text, fieldId],
+        timeout: timeout,
+        polling: Polling.interval(const Duration(milliseconds: 150)),
+      );
+    } on TimeoutException {
+      throw CommandException(
+        'elemento_ausente',
+        'Não encontrei em ${step.timeoutSeconds} s um elemento visível com o texto exato "$text"${fieldId.isEmpty ? '' : ' (procurei também nas sugestões do campo $fieldId)'}. Se a lista vem de uma busca do site, digite antes o termo com a ação "${WebAction.type.label}".',
+      );
+    }
+    final element = handle.asElement;
+    if (element == null) {
+      final state = await handle.jsonValue;
+      await handle.dispose();
+      throw CommandException(
+        'seletor_invalido',
+        state == 'seletor_invalido'
+            ? 'O seletor "$selector" não é um seletor CSS válido.'
+            : 'Componente HTML não encontrado.',
+      );
+    }
+    try {
+      await _click(frame, element);
+    } finally {
+      await element.dispose();
+    }
+  }
+
+  /// Pressiona a tecla [name] (de [webKeys]) no componente da etapa ou, sem
+  /// seletor, no que estiver em foco.
+  Future<void> _pressKey(Frame frame, ElementHandle? element, String name) {
+    final key =
+        _keys[webKeyName(name)] ??
+        (throw CommandException(
+          'tecla_invalida',
+          'Tecla "$name" não reconhecida.',
+        ));
+    return _actAndSettle(
+      frame,
+      element == null
+          ? () => _page.keyboard.press(key)
+          : () => element.press(key),
+    );
   }
 
   @override
@@ -338,8 +489,16 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       await _fillEditor(step, value, timeout);
       return null;
     }
-    final frame = _frame(step);
+    final frame = await _frame(step, timeout);
+    if (step.action == WebAction.key && step.selector.trim().isEmpty) {
+      await _pressKey(frame, null, value);
+      return null;
+    }
     final selector = await _resolveSelector(frame, step.selector, timeout);
+    if (step.action == WebAction.click && value.trim().isNotEmpty) {
+      await _clickText(frame, selector, value, step, timeout);
+      return null;
+    }
     if (step.action == WebAction.waitText) {
       final handle = await frame.waitForFunction(
         '(selector, text) => [...document.querySelectorAll(selector)].some(el => el.getClientRects().length && getComputedStyle(el).visibility !== "hidden" && (el.innerText || el.textContent || "").includes(text))',
@@ -358,11 +517,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         return el.getClientRects().length > 0 && style.visibility !== 'hidden' && style.visibility !== 'collapse' && el.type !== 'hidden'
           && (!editable || (!el.disabled && !el.readOnly && el.getAttribute('aria-disabled') !== 'true'));
       }) || false''',
-      args: [
-        selector,
-        step.action == WebAction.upload,
-        step.action == WebAction.fill,
-      ],
+      args: [selector, step.action == WebAction.upload, step.action.typesText],
       timeout: timeout,
     );
     final element = handle.asElement;
@@ -389,49 +544,17 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
             el.dispatchEvent(new Event('change', {bubbles:true}));
           }''');
           if (value.isNotEmpty) await element.type(value);
-          final filled = await element.evaluate<bool>(
-            '(el, value) => (el.isContentEditable ? el.textContent : el.value) === value',
-            args: [value],
-          );
-          if (filled != true) {
-            throw const CommandException(
-              'preenchimento_incompleto',
-              'O campo não recebeu o valor completo. O processo foi interrompido antes das próximas etapas.',
-            );
-          }
+          await _checkTyped(element, value);
+          await _rememberTypedField(frame, element);
+        case WebAction.type:
+          await _type(element, value);
+          await _checkTyped(element, value);
+          await _rememberTypedField(frame, element);
+        case WebAction.key:
+          await _pressKey(frame, element, value);
         case WebAction.click:
-          if (value.isEmpty) {
-            await _click(frame, element);
-          } else {
-            final buttons = await frame.$$(selector);
-            var found = false;
-            try {
-              for (final button in buttons) {
-                final visible = await button.evaluate<bool>(
-                  'el => el.getClientRects().length > 0 && getComputedStyle(el).visibility !== "hidden"',
-                );
-                if (visible != true) continue;
-                final label = await button.evaluate<String>(
-                  'el => (el.innerText || el.value || el.textContent || "").trim()',
-                );
-                if (label == value.trim()) {
-                  await _click(frame, button);
-                  found = true;
-                  break;
-                }
-              }
-            } finally {
-              for (final button in buttons) {
-                await button.dispose();
-              }
-            }
-            if (!found) {
-              throw CommandException(
-                'elemento_ausente',
-                'Não encontrei o botão com o texto "$value".',
-              );
-            }
-          }
+          // Com texto, a etapa já foi resolvida por _clickText.
+          await _click(frame, element);
         case WebAction.select:
           final option = await element.evaluate<String?>(
             '(el, value) => [...el.options].find(o => o.value === value || o.text.trim() === value)?.value ?? null',
@@ -483,7 +606,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   /// que o editor guardou e, com [WebStep.save], clica em Salvar. Nunca
   /// aciona assinatura.
   Future<void> _fillEditor(WebStep step, String html, Duration timeout) async {
-    final frame = _frame(step);
+    final frame = await _frame(step, timeout);
     // O editor pode ainda estar carregando na aba nova: o ID simples (ou
     // id=...) é resolvido dentro do script, a cada tentativa.
     final selector = step.selector.trim();
@@ -672,6 +795,54 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     _network.clear();
   }
 }
+
+const _keys = {
+  'Enter': Key.enter,
+  'Tab': Key.tab,
+  'Escape': Key.escape,
+  'ArrowDown': Key.arrowDown,
+  'ArrowUp': Key.arrowUp,
+  'ArrowLeft': Key.arrowLeft,
+  'ArrowRight': Key.arrowRight,
+  'Backspace': Key.backspace,
+  'Delete': Key.delete,
+  'Home': Key.home,
+  'End': Key.end,
+  'PageUp': Key.pageUp,
+  'PageDown': Key.pageDown,
+  'Space': Key.space,
+};
+
+/// Elemento visível com o texto exato (innerText, ou value de botões
+/// input, com espaços colapsados). Candidatos: primeiro os elementos da
+/// lista de sugestões do campo [fieldId] (aria-controls, aria-owns ou
+/// `#divInfraAjax<id>`, o autocompletar do SEI), depois os de [selector].
+/// Entre elementos aninhados com o mesmo texto, devolve o mais interno.
+/// `false` enquanto não aparece; `"seletor_invalido"` para CSS inválido.
+const _findByTextJs = r'''(selector, text, fieldId) => {
+  const norm = v => (v || '').replace(/\s+/g, ' ').trim();
+  const visible = el => el.getClientRects().length > 0
+    && getComputedStyle(el).visibility !== 'hidden' && getComputedStyle(el).visibility !== 'collapse';
+  const wanted = norm(text);
+  const lists = [];
+  const field = fieldId ? document.getElementById(fieldId) : null;
+  if (field) {
+    const ids = [field.getAttribute('aria-controls'), field.getAttribute('aria-owns'), 'divInfraAjax' + fieldId];
+    for (const id of ids.join(' ').split(/\s+/)) {
+      const list = id && document.getElementById(id);
+      if (list && !lists.includes(list)) lists.push(list);
+    }
+  }
+  let pool;
+  try {
+    const id = selector.startsWith('id=') ? selector.slice(3) : selector;
+    const byId = document.getElementById(id);
+    pool = byId ? [byId] : [...document.querySelectorAll(selector)];
+  } catch (e) { return 'seletor_invalido'; }
+  const candidates = [...lists.flatMap(list => [...list.querySelectorAll('*')]), ...pool];
+  const matches = candidates.filter(el => visible(el) && norm(el.innerText || el.value || el.textContent) === wanted);
+  return matches.find(el => !matches.some(other => other !== el && el.contains(other))) || false;
+}''';
 
 /// Encontra a raiz do CKEditor 5 a preencher. Com seletor, usa o elemento
 /// indicado (ou a área editável que o contém). Sem seletor, usa a única área

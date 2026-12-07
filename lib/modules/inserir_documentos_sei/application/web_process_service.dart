@@ -405,7 +405,7 @@ class WebProcessService extends ChangeNotifier {
     if (missing.isNotEmpty) {
       throw CommandException(
         'campo_ausente',
-        'Faltam campos no lote. ${missing.take(10).join('; ')}${missing.length > 10 ? '; e mais ${missing.length - 10} registro(s)' : ''}. Nada foi executado.',
+        'Faltam campos (ausentes ou vazios) no lote. ${missing.take(10).join('; ')}${missing.length > 10 ? '; e mais ${missing.length - 10} registro(s)' : ''}. Nada foi executado.',
       );
     }
     for (final row in rows) {

@@ -454,12 +454,19 @@ class _WebProcessPageState extends State<WebProcessPage> {
                       TextFormField(
                         controller: selector,
                         decoration: InputDecoration(
-                          labelText: action == WebAction.fillEditor
-                              ? 'Raiz do editor (opcional)'
-                              : 'ID ou seletor do componente HTML',
-                          hintText: action == WebAction.fillEditor
-                              ? 'Vazio: detecta a área .ck-editor__editable editável'
-                              : 'Ex.: #nome, id=nome ou input[name="nome"]',
+                          labelText: switch (action) {
+                            WebAction.fillEditor => 'Raiz do editor (opcional)',
+                            WebAction.key =>
+                              'Componente que recebe a tecla (opcional)',
+                            _ => 'ID ou seletor do componente HTML',
+                          },
+                          hintText: switch (action) {
+                            WebAction.fillEditor =>
+                              'Vazio: detecta a área .ck-editor__editable editável',
+                            WebAction.key =>
+                              'Vazio: o componente que estiver em foco',
+                            _ => 'Ex.: #nome, id=nome ou input[name="nome"]',
+                          },
                         ),
                         validator: (v) =>
                             action.needsSelector && (v ?? '').trim().isEmpty
@@ -528,33 +535,61 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         ),
                     ],
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: value,
-                      enabled: action.usesValue,
-                      minLines: 1,
-                      maxLines: action == WebAction.fillEditor ? 6 : 1,
-                      style: action == WebAction.fillEditor
-                          ? const TextStyle(
-                              fontFamily: 'Consolas',
-                              fontSize: 12,
-                            )
-                          : null,
-                      decoration: InputDecoration(
-                        labelText: switch (action) {
-                          WebAction.navigate => 'Endereço a abrir',
-                          WebAction.pause => 'Segundos de pausa',
-                          WebAction.click => 'Texto exato do botão (opcional)',
-                          WebAction.upload => 'Caminho do arquivo',
-                          WebAction.fillEditor =>
-                            'Modelo HTML da etapa (opcional)',
-                          _ => 'Valor',
-                        },
-                        helperText: action == WebAction.fillEditor
-                            ? 'Vazio: usa o modelo do documento do processo (aba Configuração).'
-                            : 'Texto fixo ou {{campo}} para usar um valor de cada registro.',
+                    if (action == WebAction.key)
+                      DropdownButtonFormField<String>(
+                        initialValue: webKeyName(value.text) ?? 'Enter',
+                        decoration: const InputDecoration(
+                          labelText: 'Tecla',
+                          helperText:
+                              'Ex.: Seta para baixo e depois Enter para escolher a primeira sugestão de um campo de busca.',
+                        ),
+                        items: [
+                          for (final key in webKeys.entries)
+                            DropdownMenuItem(
+                              value: key.key,
+                              child: Text(key.value),
+                            ),
+                        ],
+                        onChanged: (v) => value.text = v ?? 'Enter',
+                      )
+                    else
+                      TextFormField(
+                        controller: value,
+                        enabled: action.usesValue,
+                        minLines: 1,
+                        maxLines: action == WebAction.fillEditor ? 6 : 1,
+                        style: action == WebAction.fillEditor
+                            ? const TextStyle(
+                                fontFamily: 'Consolas',
+                                fontSize: 12,
+                              )
+                            : null,
+                        decoration: InputDecoration(
+                          labelText: switch (action) {
+                            WebAction.navigate => 'Endereço a abrir',
+                            WebAction.pause => 'Segundos de pausa',
+                            WebAction.click =>
+                              'Texto exato do elemento (opcional)',
+                            WebAction.type => 'Texto a digitar',
+                            WebAction.upload => 'Caminho do arquivo',
+                            WebAction.fillEditor =>
+                              'Modelo HTML da etapa (opcional)',
+                            _ => 'Valor',
+                          },
+                          helperText: switch (action) {
+                            WebAction.fillEditor =>
+                              'Vazio: usa o modelo do documento do processo (aba Configuração).',
+                            WebAction.type =>
+                              'Digita tecla por tecla, como uma pessoa. Use em campos de busca que mostram sugestões. Aceita {{campo}}.',
+                            WebAction.click =>
+                              'Com texto, aguarda até a espera máxima um elemento visível com esse texto, inclusive na lista de sugestões do último campo digitado.',
+                            _ =>
+                              'Texto fixo ou {{campo}} para usar um valor de cada registro.',
+                          },
+                          helperMaxLines: 2,
+                        ),
                       ),
-                    ),
-                    if (item.fields.isNotEmpty)
+                    if (item.fields.isNotEmpty && action != WebAction.key)
                       Wrap(
                         spacing: 6,
                         children: [
@@ -694,7 +729,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           name: name.text.trim(),
                           action: action,
                           selector: selector.text.trim(),
-                          value: value.text,
+                          value: action == WebAction.key
+                              ? webKeyName(value.text) ?? 'Enter'
+                              : value.text,
                           transform: transform,
                           framePath: framePath,
                           timeoutSeconds: int.parse(timeout.text),

@@ -711,6 +711,123 @@ void main() {
     );
   });
 
+  group('digitação, teclas e campos vazios', () {
+    test('o schema das etapas oferece todas as ações', () {
+      final action =
+          (webStepSchema['properties'] as Map)['action'] as Map<String, Object>;
+      expect(action['enum'], WebAction.values.map((a) => a.name).toList());
+    });
+
+    test('type, click por texto e key pela IA chegam ao navegador', () async {
+      final item = await create(steps: []);
+      for (final step in [
+        {
+          'id': 'busca',
+          'action': 'type',
+          'selector': '#txtInteressadoProcedimento',
+          'value': '{{sigla|lower}}',
+          'framePath': [0],
+        },
+        {
+          'id': 'escolher',
+          'action': 'click',
+          'selector': '#divInfraAjaxtxtInteressadoProcedimento li',
+          'value': 'Coordenação ({{sigla}})',
+          'framePath': [0],
+        },
+        {'id': 'fechar', 'action': 'key', 'value': 'esc'},
+      ]) {
+        await runCommand('adicionarEtapa', {
+          'processId': item.id,
+          'step': step,
+        });
+      }
+      await service.saveRecord(item.id, {'sigla': 'COCCA'});
+      final result = await service.run(item.id);
+      expect(
+        result['success'],
+        1,
+        reason: service.project(item.id).records.single.message,
+      );
+      expect(browser.actions, [
+        ('navigate', 'https://example.com/form'),
+        ('type', 'cocca'),
+        ('click', 'Coordenação (COCCA)'),
+        ('key', 'Escape'),
+        ('waitText', 'Resposta registrada'),
+      ]);
+      final steps = service.project(item.id).steps;
+      expect(steps.first.action, WebAction.type);
+      expect(steps.first.framePath, [0]);
+      expect(steps.last.selector, isEmpty);
+    });
+
+    test('tecla desconhecida é recusada ao salvar a etapa', () async {
+      final item = await create();
+      await expectLater(
+        runCommand('adicionarEtapa', {
+          'processId': item.id,
+          'step': {'action': 'key', 'value': 'F13'},
+        }),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.code,
+            'code',
+            'tecla_invalida',
+          ),
+        ),
+      );
+      expect(webKeyName('arrowdown'), 'ArrowDown');
+      expect(webKeyName('Esc'), 'Escape');
+      expect(webKeyName(''), isNull);
+    });
+
+    test(
+      'campo vazio no lote conta como ausente antes de abrir o navegador',
+      () async {
+        final item = await create();
+        await service.saveRecord(item.id, {
+          'nome_completo': 'Pessoa vazia',
+          'whatsapp': '   ',
+        });
+        await service.saveRecord(item.id, {
+          'nome_completo': 'Pessoa completa',
+          'whatsapp': '34 99999-0000',
+        });
+        final missing = service.missingFields(item.id);
+        expect(missing.single.record.label, 'Pessoa vazia');
+        expect(missing.single.fields, ['whatsapp']);
+        await expectLater(
+          service.run(item.id),
+          throwsA(
+            isA<CommandException>()
+                .having((e) => e.code, 'code', 'campo_ausente')
+                .having(
+                  (e) => e.message,
+                  'message',
+                  allOf(
+                    contains('vazios'),
+                    contains('"Pessoa vazia": whatsapp'),
+                  ),
+                ),
+          ),
+        );
+        expect(browser.opens, 0);
+        expect(browser.actions, isEmpty);
+        expect(
+          () => fillWebTemplate('{{x}}', {'x': ''}),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.message,
+              'message',
+              contains('vazio'),
+            ),
+          ),
+        );
+      },
+    );
+  });
+
   group('conferência do texto formatado', () {
     const expected =
         '<p class="A">Texto <strong>forte</strong>&nbsp;&nbsp;fim</p>\n<p class="B">&nbsp;</p>';

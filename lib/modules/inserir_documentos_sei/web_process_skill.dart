@@ -16,7 +16,11 @@ registros pendentes. O ID interno do módulo continua inserir-documentos-sei
 para preservar cadastros.
 
 ## Ações
-fill: limpa e preenche; click: clica (value opcional filtra texto exato do botão);
+fill: limpa e preenche; type: digita tecla a tecla (ver Autocompletar);
+click: clica (value opcional: texto visível exato do elemento, aguardado até o
+tempo limite); key: pressiona uma tecla (value: Enter, Tab, Escape, ArrowDown,
+ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown,
+Space) no selector ou, sem selector, no componente em foco;
 select: escolhe opção por valor ou rótulo; check/uncheck: marca/desmarca;
 wait: aguarda componente visível; waitText: aguarda texto em selector;
 read: extrai texto no resultado; upload: anexa o arquivo de value;
@@ -25,7 +29,26 @@ fillEditor: preenche texto formatado num editor CKEditor 5 (ver abaixo).
 transform: none, digits, trim, upper, lower. {{campo|upper}} aplica o ajuste só
 àquele campo (aceita os mesmos ajustes, encadeáveis: {{campo|trim|upper}}).
 framePath é a sequência de índices dos quadros internos, capturada
-automaticamente pela seleção visual.
+automaticamente pela seleção visual; type, key e click respeitam framePath e
+window como as outras ações.
+
+## Autocompletar (campos de busca com sugestões)
+Campos que buscam sugestões no servidor enquanto a pessoa digita (no SEI,
+class infraAutoCompletar, como #txtInteressadoProcedimento e #txtUnidade) só
+consultam em eventos reais de teclado. Use type (não fill): ele seleciona e
+apaga o conteúdo com Backspace e digita cada caractere com keydown/keypress/
+input/keyup e 80 ms entre teclas; depois confere o valor do campo. Para
+escolher a sugestão, um click com value = texto exato da sugestão: ele aguarda
+até timeoutSeconds a lista chegar e compara o texto visível normalizado
+(innerText, espaços colapsados), não o HTML — "...Automação (<b>COCCA</b>)"
+casa com "...Automação (COCCA)". Além do selector, procura na lista de
+sugestões do último campo digitado no mesmo quadro (aria-controls/aria-owns ou
+#divInfraAjax<id do campo>, a lista do SEI). Entre elementos aninhados com o
+mesmo texto (li > a), clica no mais interno. Seletor sugerido no SEI:
+"#divInfraAjaxtxtInteressadoProcedimento li, #divInfraAjaxtxtInteressadoProcedimento a,
+#divInfraAjaxtxtInteressadoProcedimento div". Alternativa por teclado: wait no
+item da lista, key ArrowDown e key Enter. Depois, um waitText no componente que
+recebe a escolha (ex.: #selInteressadosProcedimento) confere o resultado.
 
 ## Abas e janelas (window)
 Vazio: a etapa roda na mesma aba da anterior. "nova": aguarda a aba/janela que
@@ -61,7 +84,8 @@ documentTemplate (por processo) guarda o HTML com {{campos}}. Na interface:
 Configuração > Modelo do documento, com prévia formatada (com campos ou com um
 registro do lote), lista dos {{campos}} e aviso dos registros sem algum campo.
 A execução não começa se algum registro não tiver um campo usado pelas etapas
-ou pelo modelo (campo_ausente, com o nome do registro e os campos que faltam).
+ou pelo modelo, ou se ele estiver vazio (campo_ausente, com o nome do registro e
+os campos que faltam): um valor vazio geraria um cadastro incompleto no site.
 
 ## Pela IA
 acoesWeb.listar retorna processos, etapas, registros e resultados.
@@ -105,8 +129,9 @@ inserir_documentos_sei.projects.v1 guarda processos, etapas, modelos e lotes.
 Não colocar senhas ou cookies em valores fixos: o login é feito no navegador.
 Erros: processo_nao_encontrado, sem_etapas, sem_pendentes, campo_ausente,
 modelo_vazio, url_invalida, seletor_vazio, etapa_invalida, janela_invalida,
-janela_ausente, transformacao_invalida, em_execucao, dados_invalidos,
-elemento_ausente, opcao_ausente, quadro_ausente, editor_ausente, editor_ambiguo,
+janela_ausente, transformacao_invalida, tecla_invalida, em_execucao,
+dados_invalidos, elemento_ausente, seletor_invalido, preenchimento_incompleto,
+opcao_ausente, quadro_ausente, editor_ausente, editor_ambiguo,
 editor_somente_leitura, formatacao_divergente, salvar_indisponivel,
 salvamento_nao_confirmado, registro_nao_encontrado, cancelado.
 ''',
