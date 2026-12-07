@@ -15,7 +15,7 @@ class AgentTextService implements AiTextService {
   Future<String> descricao() async {
     final settings = await AgentSettings.load();
     final provider = settings.provider;
-    final mode = settings.modeFor(provider);
+    final mode = settings.mode;
     return '${provider.label} '
         '(${mode == AgentAuthMode.apiKey ? 'chave de API' : 'assinatura'})';
   }
@@ -25,10 +25,12 @@ class AgentTextService implements AiTextService {
     required String sistema,
     required String prompt,
   }) async {
+    // Conta selecionada na aba Agente (pode ser uma conta extra).
     final settings = await AgentSettings.load();
     final provider = settings.provider;
-    final mode = settings.modeFor(provider);
-    final model = settings.modelFor(provider, mode);
+    final account = settings.selectedAccount;
+    final mode = settings.mode;
+    final model = settings.modelOf(account.id, provider, mode);
     Future<String> semFerramentas(
       String name,
       Map<String, dynamic> input,
@@ -37,7 +39,7 @@ class AgentTextService implements AiTextService {
     AgentMcpServer? mcp;
     late AgentBackend backend;
     if (mode == AgentAuthMode.apiKey) {
-      final key = await AgentSettings.readApiKey(provider);
+      final key = await AgentSettings.readAccountApiKey(account.id);
       if (key == null) {
         throw AgentException(
           'Informe a chave de API do ${provider.label} na janela do Agente '
@@ -94,6 +96,7 @@ class AgentTextService implements AiTextService {
     backend
       ..access = AgentAccess.gestor
       ..toolFilter = const {}
+      ..profileEnvironment = account.environment
       ..systemPrompt = sistema;
 
     final blocos = <StringBuffer>[StringBuffer()];

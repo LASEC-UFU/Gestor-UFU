@@ -793,6 +793,58 @@ abstract class CliAgentBackend extends AgentBackend {
     return '${provider.cliProductName} ${'${result.stdout}'.trim()} encontrado.';
   }
 
+  /// Sai da conta no CLI (apaga o login que ele guardou na pasta da conta).
+  /// Devolve a mensagem para o usuário; lança [AgentException] se falhar.
+  Future<String> logout() async {
+    final args = provider.logoutArgs;
+    if (args == null) {
+      throw AgentException(
+        'O ${provider.cliProductName} não tem comando de logout.',
+      );
+    }
+    final process = await _start(args);
+    await process.stdin.close();
+    final output = StringBuffer();
+    final listening = _merge(process)
+        .transform(utf8.decoder)
+        .listen(output.write)
+        .asFuture<void>();
+    int code;
+    try {
+      code = await process.exitCode.timeout(const Duration(seconds: 60));
+    } on TimeoutException {
+      process.kill();
+      throw AgentException(
+        'O ${provider.cliProductName} não respondeu ao logout.',
+      );
+    }
+    await listening.catchError((_) {});
+    if (code != 0 && await isLoggedIn()) {
+      final detail = output
+          .toString()
+          .replaceAll(RegExp(r'\x1B\[[0-9;?]*[A-Za-z]'), '')
+          .trim();
+      throw AgentException(
+        'O logout do ${provider.cliProductName} falhou (código $code)'
+        '${detail.isEmpty ? '.' : ': $detail'}',
+      );
+    }
+    return 'Você saiu da conta no ${provider.cliProductName}.';
+  }
+
+  /// Resumo da conta logada (ex.: e-mail e plano), quando o CLI informa.
+  Future<String?> accountSummary() async => null;
+
+  /// Pasta de configuração do CLI desta conta: a da conta extra (variável
+  /// [variable] em [profileEnvironment]) ou a padrão (~/[fallback]).
+  String _configDir(String variable, String fallback) {
+    final own = profileEnvironment[variable]?.trim() ?? '';
+    if (own.isNotEmpty) return own;
+    final global = Platform.environment[variable]?.trim() ?? '';
+    if (global.isNotEmpty) return global;
+    return p.join(Platform.environment['USERPROFILE'] ?? '', fallback);
+  }
+
   /// Abre um terminal com o fluxo de login do CLI.
   Future<void> openLoginTerminal() async {
     final exe = await executable();
@@ -937,11 +989,36 @@ class ClaudeCliBackend extends CliAgentBackend {
     }
   }
 
-  /// O Claude Code guarda as sessões em ~/.claude/projects e apaga as
-  /// antigas sozinho.
+  /// E-mail e plano da conta (`claude auth status --json`).
+  @override
+  Future<String?> accountSummary() async {
+    try {
+      final process = await _start(['auth', 'status', '--json']);
+      await process.stdin.close();
+      final out = await process.stdout
+          .transform(utf8.decoder)
+          .join()
+          .timeout(const Duration(seconds: 30));
+      await process.exitCode;
+      final start = out.indexOf('{');
+      if (start < 0) return null;
+      final json = jsonDecode(out.substring(start)) as Map;
+      if (json['loggedIn'] != true) return null;
+      final plan = '${json['subscriptionType'] ?? json['planTier'] ?? ''}';
+      return [
+        if ('${json['email'] ?? ''}'.isNotEmpty) '${json['email']}',
+        if (plan.isNotEmpty && plan != 'null') plan,
+      ].join(' · ');
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// O Claude Code guarda as sessões na subpasta `projects` da pasta da
+  /// conta e apaga as antigas sozinho.
   @override
   Future<bool> canResume(String id) => CliAgentBackend._sessionFileExists(
-    p.join(Platform.environment['USERPROFILE'] ?? '', '.claude', 'projects'),
+    p.join(_configDir('CLAUDE_CONFIG_DIR', '.claude'), 'projects'),
     id,
   );
 
@@ -1286,7 +1363,7 @@ class CodexCliBackend extends CliAgentBackend {
 
   @override
   Future<bool> canResume(String id) => CliAgentBackend._sessionFileExists(
-    p.join(Platform.environment['USERPROFILE'] ?? '', '.codex', 'sessions'),
+    p.join(_configDir('CODEX_HOME', '.codex'), 'sessions'),
     id,
   );
 
@@ -1729,6 +1806,28 @@ class GeminiCliBackend extends CliAgentBackend {
       return true;
     }
     return File(p.join(_dataDir, 'oauth_creds.json')).exists();
+  }
+
+  /// O Gemini CLI não tem comando de logout: apagar o login Google que ele
+  /// guarda em ~/.gemini faz o próximo uso pedir o login de novo.
+  @override
+  Future<String> logout() async {
+    var removed = false;
+    for (final name in const ['oauth_creds.json', 'google_accounts.json']) {
+      final file = File(p.join(_dataDir, name));
+      if (await file.exists()) {
+        await file.delete();
+        removed = true;
+      }
+    }
+    if ((Platform.environment['GEMINI_API_KEY'] ?? '').trim().isNotEmpty ||
+        (Platform.environment['GOOGLE_API_KEY'] ?? '').trim().isNotEmpty) {
+      return 'Login Google removido, mas o Gemini CLI continua usando a '
+          'chave das variáveis GEMINI_API_KEY/GOOGLE_API_KEY do Windows.';
+    }
+    return removed
+        ? 'Você saiu da conta Google no Gemini CLI.'
+        : 'O Gemini CLI já estava sem login Google.';
   }
 
   @override
@@ -2284,6 +2383,20 @@ class CopilotCliBackend extends CliAgentBackend {
     } finally {
       await probe.dispose();
     }
+  }
+
+  /// O Copilot CLI sai da conta pelo comando /logout da sessão interativa.
+  @override
+  Future<String> logout() async {
+    final exe = await executable();
+    await Process.start(
+      'cmd',
+      ['/c', 'start', 'Logout ${provider.label}', 'cmd', '/k', '"$exe"'],
+      mode: ProcessStartMode.detached,
+      environment: profileEnvironment,
+    );
+    return 'Um terminal foi aberto com o ${provider.cliProductName}. Digite '
+        '/logout, confirme e feche o terminal.';
   }
 
   @override

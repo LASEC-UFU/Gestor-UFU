@@ -37,6 +37,7 @@ class OrqBackendRequest {
     this.workDir = '',
     this.extraMcpServers = const {},
     this.environment = const {},
+    this.profileId = '',
     this.toolFilter,
     this.gestorGuide = true,
   });
@@ -58,6 +59,10 @@ class OrqBackendRequest {
   /// Variáveis do perfil de conta (outra conta do mesmo CLI).
   final Map<String, String> environment;
 
+  /// Conta extra usada ('' = conta padrão do provedor): define o modo,
+  /// o modelo e a chave de API da conta.
+  final String profileId;
+
   /// Ferramentas do Gestor oferecidas (null = todas). Menos = menos tokens.
   final Set<String>? toolFilter;
 
@@ -73,6 +78,9 @@ const orqProjectWorkerTools = {
   'read_document',
   'list_templates',
   'create_template',
+  'memory_search',
+  'memory_read',
+  'memory_save',
 };
 
 /// Ferramentas do coordenador: consulta (ele só planeja).
@@ -82,6 +90,8 @@ const orqCoordinatorTools = {
   'list_modules',
   'list_commands',
   'get_skill',
+  'memory_search',
+  'memory_read',
 };
 
 typedef OrqBackendFactory =
@@ -161,7 +171,7 @@ class OrqController extends ChangeNotifier {
   String? chatReadOnlyBy;
   bool coordinatorBusy = false;
   AgentBackend? _coordinator;
-  AgentProvider? _coordinatorProvider;
+  String? _coordinatorAccount;
   String? _coordinatorWorkDir;
   Map<String, dynamic> _coordinatorState = const {};
 
@@ -266,7 +276,7 @@ class OrqController extends ChangeNotifier {
 
   Future<void> saveSettings() async {
     await settings.save(_store);
-    if (_coordinatorProvider != settings.coordinator ||
+    if (_coordinatorAccount != settings.coordinatorAccount.id ||
         _coordinatorWorkDir != settings.projectPath) {
       await _dropCoordinator();
     }
@@ -331,9 +341,14 @@ class OrqController extends ChangeNotifier {
     return true;
   }
 
-  String _transcript() {
+  /// Últimas mensagens da conversa; [skipLast] deixa de fora o pedido que
+  /// acabou de ser feito (ele vai em seguida no próprio prompt).
+  String _transcript({bool skipLast = false}) {
     final buffer = StringBuffer();
-    for (final entry in chat.reversed.take(30).toList().reversed) {
+    final source = skipLast && chat.isNotEmpty
+        ? chat.sublist(0, chat.length - 1)
+        : chat;
+    for (final entry in source.reversed.take(30).toList().reversed) {
       if (entry.kind != AgentEntryKind.user &&
           entry.kind != AgentEntryKind.agent) {
         continue;
@@ -448,7 +463,7 @@ class OrqController extends ChangeNotifier {
   Future<void> _dropCoordinator() async {
     final backend = _coordinator;
     _coordinator = null;
-    _coordinatorProvider = null;
+    _coordinatorAccount = null;
     _coordinatorWorkDir = null;
     _coordinatorState = const {};
     _sentContext = '';
@@ -594,6 +609,20 @@ class OrqController extends ChangeNotifier {
       coordinatorBusy = false;
       await _saveChat();
       _changed();
+      // Memória compartilhada: os agentes das abas (qualquer conta) veem o
+      // que foi combinado com o coordenador.
+      if (settings.aiMemory && chatReadOnlyBy == null) {
+        unawaited(
+          memory
+              .recordCoordinatorChat(
+                chatId: chatId,
+                title: chatTitle,
+                transcript: _transcript(),
+                projectPath: settings.projectPath,
+              )
+              .catchError((Object _) {}),
+        );
+      }
     }
   }
 
@@ -620,15 +649,27 @@ class OrqController extends ChangeNotifier {
 
   Future<AgentBackend> _ensureCoordinator() async {
     final current = _coordinator;
+    final account = settings.coordinatorAccount;
     if (current != null &&
-        _coordinatorProvider == settings.coordinator &&
+        _coordinatorAccount == account.id &&
         _coordinatorWorkDir == settings.projectPath) {
       return current;
     }
+    // Trocou de conta (ex.: a anterior ficou sem tokens): a sessão do CLI
+    // de uma conta não existe na pasta da outra, então a conversa continua
+    // pelo histórico.
+    final switched =
+        _coordinatorAccount != null && _coordinatorAccount != account.id;
     await _dropCoordinator();
+    if (switched && chat.length > 1) {
+      _pendingTranscript = _transcript(skipLast: true);
+    }
+    if (!account.isDefault) await account.prepare();
     final backend = await factory(
       OrqBackendRequest(
-        provider: settings.coordinator,
+        provider: account.provider,
+        profileId: account.isDefault ? '' : account.id,
+        environment: account.environment,
         // Só planeja: leitura do projeto, sem editar nem disparar agentes.
         access: AgentAccess.plan,
         systemPrompt: '$orqCoordinatorSystemPrompt\n$orqRoutingSkill',
@@ -644,7 +685,7 @@ class OrqController extends ChangeNotifier {
       backend.restoreState(_coordinatorState);
     }
     _coordinator = backend;
-    _coordinatorProvider = settings.coordinator;
+    _coordinatorAccount = account.id;
     _coordinatorWorkDir = settings.projectPath;
     return backend;
   }
@@ -1316,6 +1357,7 @@ class OrqController extends ChangeNotifier {
           label: 'Tarefa ${task.id} · ${provider.name}',
           onPermission: permissionFor('Tarefa ${task.id} · ${provider.name}'),
           environment: profile?.environment ?? const {},
+          profileId: profile?.id ?? '',
           toolFilter: task.target == OrqTarget.gestor
               ? null
               : orqProjectWorkerTools,

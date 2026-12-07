@@ -74,6 +74,7 @@ class AgentConversation {
     required this.id,
     required this.provider,
     required this.mode,
+    this.account = '',
     this.title = '',
     this.skill = 'geral',
     DateTime? updatedAt,
@@ -86,6 +87,9 @@ class AgentConversation {
   final String id;
   String provider;
   String mode;
+
+  /// Conta usada ([AgentAccount.id]); vazio = conta padrão do provedor.
+  String account;
   String title;
   String skill;
   DateTime updatedAt;
@@ -100,6 +104,7 @@ class AgentConversation {
     'id': id,
     'provider': provider,
     'mode': mode,
+    if (account.isNotEmpty) 'account': account,
     'title': title,
     'skill': skill,
     'updatedAt': updatedAt.toIso8601String(),
@@ -162,6 +167,7 @@ class AgentConversation {
         id: '${json['id']}',
         provider: '${json['provider'] ?? 'claude'}',
         mode: '${json['mode'] ?? 'cli'}',
+        account: '${json['account'] ?? ''}',
         title: '${json['title'] ?? ''}',
         skill: '${json['skill'] ?? 'geral'}',
         updatedAt: DateTime.tryParse('${json['updatedAt']}'),
