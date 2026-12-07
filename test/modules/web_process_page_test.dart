@@ -127,11 +127,24 @@ void main() {
       await tester.pumpWidget(
         ChangeNotifierProvider(
           create: (_) => ThemeController(isLight: true),
-          child: MaterialApp(home: WebProcessPage(service: service)),
+          child: MaterialApp(
+            // Como o AppTheme: OutlinedButton com largura mínima infinita.
+            theme: ThemeData(
+              outlinedButtonTheme: OutlinedButtonThemeData(
+                style: OutlinedButton.styleFrom(
+                  minimumSize: const Size(double.infinity, 48),
+                ),
+              ),
+            ),
+            home: WebProcessPage(service: service),
+          ),
         ),
       );
       await tester.pumpAndSettle();
       expect(find.text('Modelo do documento'), findsOneWidget);
+      final title = tester.getSize(find.text('Modelo do documento'));
+      expect(title.width, greaterThan(100), reason: 'título espremido');
+      expect(title.height, lessThan(40), reason: 'título em várias linhas');
       expect(find.text('{{sala}}'), findsWidgets);
       expect(
         find.textContaining('Registros sem campos do modelo'),

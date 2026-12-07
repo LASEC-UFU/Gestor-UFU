@@ -868,7 +868,13 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     style: Theme.of(context).textTheme.titleMedium,
                   ),
                 ),
+                const SizedBox(width: 12),
+                // O tema do app dá largura infinita aos OutlinedButton; numa
+                // Row isso espremia o título a uma letra por linha.
                 OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                  ),
                   onPressed: service.busy ? null : () => _templateDialog(item),
                   icon: const Icon(Icons.edit_note),
                   label: Text(
