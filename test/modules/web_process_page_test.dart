@@ -262,6 +262,84 @@ void main() {
   );
 
   testWidgets(
+    'lote todo concluído: Executar todos do início confirma e reexecuta',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      ModuleRegistry.instance.clear();
+      installModules();
+      addTearDown(ModuleRegistry.instance.clear);
+      tester.view.physicalSize = const Size(1600, 1000);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      final service = WebProcessService(
+        KeyValueStore(),
+        driver: FakeWebBrowser(),
+      );
+      await tester.runAsync(() async {
+        final item = await service.saveProcess({
+          'name': 'Formulário',
+          'url': 'https://example.com/form',
+          'steps': [
+            {
+              'id': 'nome',
+              'name': 'Nome',
+              'action': 'fill',
+              'selector': '#nome',
+              'value': '{{nome}}',
+            },
+          ],
+        });
+        await KeyValueStore().writeJson(WebProcessService.key, [
+          {
+            ...item.toJson(),
+            'records': [
+              for (final name in ['Pessoa A', 'Pessoa B'])
+                {
+                  'id': name,
+                  'values': {'nome': name},
+                  'status': 'success',
+                },
+            ],
+          },
+        ]);
+      });
+      await tester.pumpWidget(
+        ChangeNotifierProvider(
+          create: (_) => ThemeController(isLight: true),
+          child: MaterialApp(home: WebProcessPage(service: service)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Execução'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Executar pendentes'));
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('use "Executar todos do início"'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Executar todos do início'));
+      await tester.pumpAndSettle();
+      expect(find.text('Executar Formulário desde o início?'), findsOneWidget);
+      expect(
+        find.textContaining('2 registro(s) já executado(s)'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Cancelar'));
+      await tester.pumpAndSettle();
+      expect(service.busy, isFalse);
+      expect(
+        service.projects.single.records.every((r) => r.status == 'success'),
+        isTrue,
+      );
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+      service.dispose();
+    },
+  );
+
+  testWidgets(
     'modelo do documento: prévia, campos ausentes, edição e registro aguardando revisão',
     (tester) async {
       SharedPreferences.setMockInitialValues({});

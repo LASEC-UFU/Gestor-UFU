@@ -630,8 +630,8 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         controller: selector,
                         decoration: InputDecoration(
                           labelText: switch (action) {
-                            WebAction.fillEditor || WebAction.saveEditor =>
-                              'Raiz do editor (opcional)',
+                            WebAction.fillEditor ||
+                            WebAction.saveEditor => 'Raiz do editor (opcional)',
                             WebAction.key =>
                               'Componente que recebe a tecla (opcional)',
                             _ => 'ID ou seletor do componente HTML',
@@ -1441,7 +1441,11 @@ class _WebProcessPageState extends State<WebProcessPage> {
     final rows = service.runRecords(item.id, recordIds: ids, partial: partial);
     final count = item.records.isEmpty ? 1 : rows.length;
     if (count == 0) {
-      _message('Selecione registros pendentes.');
+      _message(
+        ids == null
+            ? 'Não há registros pendentes. Para executar de novo, use "Executar todos do início".'
+            : 'Os registros selecionados já foram executados. Para executar de novo, use "Executar seleção do início".',
+      );
       return;
     }
     final plan = item.runPlan(start: start, end: end);
@@ -1465,6 +1469,44 @@ class _WebProcessPageState extends State<WebProcessPage> {
         item.id,
         recordIds: ids,
         startStepId: partial ? item.steps[start].id : null,
+        endStepId: end < item.steps.length - 1 ? item.steps[end].id : null,
+        allowDuplicate: risks.isNotEmpty,
+      );
+      _message(WebProcessService.runSummary(result));
+    });
+  }
+
+  /// Executa de novo, desde a etapa 1, a seleção ou todos os registros,
+  /// inclusive os concluídos, com falha ou aguardando revisão.
+  Future<void> _restart(WebProcess item) async {
+    final end = _stepAt(item, _endStepId, item.steps.length - 1);
+    final ids = _selectedRows.isEmpty ? null : _selectedRows.toList();
+    final rows = service.runRecords(item.id, recordIds: ids, restart: true);
+    if (rows.isEmpty) {
+      _message('Não há registros no lote.');
+      return;
+    }
+    final done = rows.where((r) => !r.pending).length;
+    final plan = item.runPlan(start: 0, end: end);
+    if (!await _confirm(
+      'Executar ${item.name} desde o início?',
+      'Serão executadas ${plan.length} etapas, desde a etapa 1, para ${rows.length} registro(s) em:\n${item.url}\n\n'
+          '${done > 0 ? '$done registro(s) já executado(s) (concluídos, com falha ou aguardando) serão executados de novo: o que eles já enviaram ao site será enviado outra vez.\n\n' : ''}'
+          '${_planText(item, plan, 0)}'
+          '${item.fillsDocument ? '\n\nO documento é preenchido no editor e fica aguardando a sua revisão. A automação nunca assina.' : ''}',
+    )) {
+      return;
+    }
+    final risks = [
+      for (final row in rows)
+        if (!row.restartConfirmed) ...item.duplicateRisks(row, plan),
+    ];
+    if (risks.isNotEmpty && !await _confirmDuplicate(item, risks)) return;
+    await _guard(() async {
+      final result = await service.run(
+        item.id,
+        recordIds: ids,
+        restart: true,
         endStepId: end < item.steps.length - 1 ? item.steps[end].id : null,
         allowDuplicate: risks.isNotEmpty,
       );
@@ -2002,6 +2044,17 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     : 'Executar seleção',
               ),
             ),
+            if (item.records.isNotEmpty)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                onPressed: service.busy ? null : () => _restart(item),
+                icon: const Icon(Icons.replay),
+                label: Text(
+                  _selectedRows.isEmpty
+                      ? 'Executar todos do início'
+                      : 'Executar seleção do início',
+                ),
+              ),
             OutlinedButton.icon(
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
               onPressed: service.busy ? service.stop : null,

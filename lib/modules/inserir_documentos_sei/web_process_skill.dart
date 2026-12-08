@@ -229,6 +229,9 @@ etapa atual (a ação já enviada ao site pode ter acontecido: o registro fica e
 meio: a execução para logo depois dela, com o progresso gravado; nesse caso
 parar devolve stopped=false e status confirma o fim. Uma execução interrompida
 exige conferência.
+Para executar de novo desde a etapa 1 vários registros (inclusive concluídos),
+executarProcesso com restart=true (com recordIds, só esses; sem, todos do
+lote); na tela, "Executar todos do início" / "Executar seleção do início".
 Para repetir um registro desde o início, reabrirRegistro (com confirmação) o
 torna pendente; se ele já criou algo no site, prefira retomarRegistro.
 Não repita automaticamente registros concluídos, aguardando revisão ou envios

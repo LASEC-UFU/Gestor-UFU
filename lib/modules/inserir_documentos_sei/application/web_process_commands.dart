@@ -865,7 +865,7 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
     runCommand(
       'executarProcesso',
       'Executar processo web',
-      'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em "Aguardando revisão/assinatura"; a automação nunca assina. startStepId/startStepNumber começa numa etapa (as anteriores não rodam, exceto as runOnResume) e então recordIds pode incluir registros falhos ou interrompidos; endStepId/endStepNumber para depois de uma etapa. Repetir uma etapa createsRecord pela qual o registro já passou falha com duplicidade, a menos que allowDuplicate. Requer confirmação.',
+      'Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em "Aguardando revisão/assinatura"; a automação nunca assina. startStepId/startStepNumber começa numa etapa (as anteriores não rodam, exceto as runOnResume) e então recordIds pode incluir registros falhos ou interrompidos; endStepId/endStepNumber para depois de uma etapa. restart=true executa de novo desde a etapa 1 os registros de recordIds (ou todos do lote, sem recordIds), inclusive os já concluídos: o que eles enviaram ao site é enviado outra vez. Repetir uma etapa createsRecord pela qual o registro já passou falha com duplicidade, a menos que allowDuplicate. Requer confirmação.',
       {
         'recordIds': {
           'type': 'array',
@@ -886,6 +886,11 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
           'description': 'Última etapa a executar.',
         },
         'endStepNumber': {'type': 'integer', 'minimum': 1},
+        'restart': {
+          'type': 'boolean',
+          'description':
+              'Executa de novo desde a etapa 1 os registros de recordIds (ou todos, sem recordIds), qualquer que seja a situação. Padrão false.',
+        },
         'allowDuplicate': {
           'type': 'boolean',
           'description':
@@ -899,6 +904,7 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
           recordIds: _ids(input),
           startStepId: _stepInput(item, input, 'start'),
           endStepId: _stepInput(item, input, 'end'),
+          restart: input.flag('restart'),
           allowDuplicate: input.flag('allowDuplicate'),
           context: context,
         );

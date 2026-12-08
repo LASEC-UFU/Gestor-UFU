@@ -758,16 +758,19 @@ class WebProcessService extends ChangeNotifier {
 
   /// Registros que uma execução escolhe: sem [recordIds], os pendentes; com
   /// eles, os pendentes da lista ou, ao começar numa etapa ([partial]),
-  /// todos os da lista (retomar é uma escolha explícita).
+  /// todos os da lista (retomar é uma escolha explícita). Com [restart]
+  /// (executar de novo desde a etapa 1), todos os da lista ou, sem lista,
+  /// todos os registros, qualquer que seja a situação.
   List<WebRecord> runRecords(
     String id, {
     List<String>? recordIds,
     bool partial = false,
+    bool restart = false,
   }) => [
     for (final row in project(id).records)
       if (recordIds == null
-          ? row.pending
-          : recordIds.contains(row.id) && (partial || row.pending))
+          ? restart || row.pending
+          : recordIds.contains(row.id) && (partial || restart || row.pending))
         row,
   ];
 
@@ -778,35 +781,52 @@ class WebProcessService extends ChangeNotifier {
   /// começa no seu [WebProcess.resumeIndex]. [endStepId]: para depois desta
   /// etapa. Repetir uma etapa que cria cadastro pela qual o registro já
   /// passou exige [allowDuplicate] (senão `duplicidade`, nada é executado).
+  /// [restart]: executa de novo desde a etapa 1 os registros de [recordIds]
+  /// (ou todos, sem lista), inclusive concluídos, com falha ou aguardando.
   Future<Map<String, Object?>> run(
     String id, {
     List<String>? recordIds,
     String? startStepId,
     String? endStepId,
     bool resume = false,
+    bool restart = false,
     bool allowDuplicate = false,
     CommandExecutionContext? context,
   }) async {
     _idle();
     final item = project(id);
     item.validate(forExecution: true);
-    final start = startStepId == null
+    var start = startStepId == null
         ? null
         : _stepIndexOrThrow(item, startStepId);
+    if (restart) {
+      if (resume || (start ?? 0) != 0) {
+        throw const CommandException(
+          'etapa_invalida',
+          'Executar desde o início começa sempre na etapa 1; não combine com retomar ou com outra etapa inicial.',
+        );
+      }
+      start = 0;
+    }
     final end = endStepId == null
         ? item.steps.length - 1
         : _stepIndexOrThrow(item, endStepId);
     final partial = start != null || resume;
-    var rows = runRecords(id, recordIds: recordIds, partial: partial);
+    var rows = runRecords(
+      id,
+      recordIds: recordIds,
+      partial: partial,
+      restart: restart,
+    );
     if (item.records.isEmpty && recordIds == null && !resume) {
       rows = [WebRecord(id: _uuid.v4(), values: const {})];
     }
     if (rows.isEmpty) {
       throw CommandException(
         'sem_pendentes',
-        partial
+        partial || restart
             ? 'Nenhum dos registros escolhidos foi encontrado.'
-            : 'Não há registros pendentes. Para repetir, marque o registro como pendente ou retome a partir de uma etapa.',
+            : 'Não há registros pendentes. Para executar de novo desde a etapa 1, use "Executar todos do início" (restart), reabra o registro ou retome a partir de uma etapa.',
       );
     }
     // Validação completa antes de abrir o navegador ou alterar a página.

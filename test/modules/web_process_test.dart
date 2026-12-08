@@ -287,6 +287,43 @@ void main() {
         ),
       );
       expect(browser.opens, 1);
+
+      // Executar de novo desde a etapa 1: todos os concluídos, ou só a lista.
+      browser.actions.clear();
+      final again = await service.run(item.id, restart: true);
+      expect(again['success'], 2);
+      expect(browser.actions.where((a) => a.$1 == 'navigate'), hasLength(2));
+      expect(browser.actions[1], ('fill', 'Pessoa A'));
+      final second = service.project(item.id).records.last;
+      browser.actions.clear();
+      final one = await service.run(
+        item.id,
+        recordIds: [second.id],
+        restart: true,
+      );
+      expect(one['success'], 1);
+      expect(browser.actions[1], ('fill', 'Pessoa B'));
+      expect(browser.actions.where((a) => a.$1 == 'navigate'), hasLength(1));
+      await expectLater(
+        runCommand('executarProcesso', {
+          'processId': item.id,
+          'restart': true,
+          'startStepNumber': 2,
+        }),
+        throwsA(
+          isA<CommandException>().having(
+            (e) => e.code,
+            'code',
+            'etapa_invalida',
+          ),
+        ),
+      );
+      browser.actions.clear();
+      await runCommand('executarProcesso', {
+        'processId': item.id,
+        'restart': true,
+      });
+      expect(browser.actions.where((a) => a.$1 == 'navigate'), hasLength(2));
     },
   );
 
