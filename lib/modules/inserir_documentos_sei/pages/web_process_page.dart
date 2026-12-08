@@ -630,13 +630,14 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         controller: selector,
                         decoration: InputDecoration(
                           labelText: switch (action) {
-                            WebAction.fillEditor => 'Raiz do editor (opcional)',
+                            WebAction.fillEditor || WebAction.saveEditor =>
+                              'Raiz do editor (opcional)',
                             WebAction.key =>
                               'Componente que recebe a tecla (opcional)',
                             _ => 'ID ou seletor do componente HTML',
                           },
                           hintText: switch (action) {
-                            WebAction.fillEditor =>
+                            WebAction.fillEditor || WebAction.saveEditor =>
                               'Vazio: detecta a área .ck-editor__editable editável',
                             WebAction.key =>
                               'Vazio: o componente que estiver em foco',
@@ -1576,6 +1577,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
     if (step.window == 'original') ' · aba original',
     if (step.action == WebAction.fillEditor)
       step.save ? ' · salva no editor' : ' · sem salvar',
+    if (step.action == WebAction.saveEditor) ' · nunca assina',
     if (step.saveAs.isNotEmpty) ' · grava {{${step.saveAs}}}',
     if (step.runOnResume) ' · reposicionamento',
     if (step.createsRecord) ' · cria cadastro',

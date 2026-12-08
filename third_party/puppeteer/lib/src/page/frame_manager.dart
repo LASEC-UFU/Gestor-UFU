@@ -21,6 +21,14 @@ class FrameManager {
   final _frames = <FrameId, Frame>{};
   final _contextIdToContext = <String, ExecutionContext>{};
   final _isolatedWorlds = <String?>{};
+
+  /// Gestor UFU: mundos isolados registrados por ESTA sessão
+  /// (addScriptToEvaluateOnNewDocument). Separado de [_isolatedWorlds], que
+  /// também recebe mundos deixados na página por conexões anteriores: com um
+  /// só conjunto, ao reconectar a um navegador já aberto o mundo utilitário
+  /// não era registrado e, depois da primeira navegação, page.content (e tudo
+  /// o que usa esse mundo) esperava para sempre.
+  final _registeredWorlds = <String>{};
   final _lifecycleEventController = StreamController<Frame>.broadcast(),
       _frameAttachedController = StreamController<Frame>.broadcast(),
       _frameNavigatedController = StreamController<Frame>.broadcast(),
@@ -249,7 +257,7 @@ class FrameManager {
   }
 
   Future<void> _ensureIsolatedWorld(String name) async {
-    if (_isolatedWorlds.contains(name)) {
+    if (!_registeredWorlds.add(name)) {
       return;
     }
     _isolatedWorlds.add(name);
@@ -301,11 +309,13 @@ class FrameManager {
       if (contextPayload.auxData != null &&
           contextPayload.auxData!['isDefault'] == true) {
         world = frame._mainWorld;
-      } else if (contextPayload.name == _utilityWorldName &&
-          !frame._secondaryWorld.hasContext) {
+      } else if (contextPayload.name == _utilityWorldName) {
         // In case of multiple sessions to the same target, there's a race between
         // connections so we might end up creating multiple isolated worlds.
         // We can use either.
+        // Gestor UFU: o mais novo vale. Antes só valia se o mundo estivesse
+        // vazio; com a página anterior guardada no cache de voltar (bfcache)
+        // o contexto antigo não é destruído e o mundo ficava preso a ele.
         world = frame._secondaryWorld;
       }
     }
@@ -338,9 +348,7 @@ class FrameManager {
       return;
     }
     var context = _contextIdToContext.remove(key)!;
-    if (context.world != null) {
-      context.world!.destroyContext(context);
-    }
+    context.world?.destroyContext(context);
   }
 
   void _onExecutionContextsCleared(void _) {

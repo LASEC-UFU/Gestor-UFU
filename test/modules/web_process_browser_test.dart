@@ -302,6 +302,11 @@ void main() {
         request.response.write(_acoesPage);
       } else if (request.uri.path == '/aviso') {
         request.response.write(_avisoPage);
+      } else if (request.uri.path == '/inicio') {
+        // Como sei.ufu.br: a página entra e redireciona por script.
+        request.response.write(
+          '<!doctype html><html><body>Entrando...<script>setTimeout(() => location.replace("/sei"), 200)</script></body></html>',
+        );
       } else if (request.uri.path == '/visualizacao') {
         request.response.write(_visualizacaoPage);
       } else if (request.uri.path == '/carregando') {
@@ -477,6 +482,52 @@ void main() {
     );
 
     test(
+      'etapa Salvar editor salva sem assinar e, sem alterações, não salva de novo',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final service = WebProcessService(
+          KeyValueStore(),
+          driver: PuppeteerWebBrowserDriver(
+            pageFactory: (_) => Future.value(page),
+          ),
+        );
+        final process = await service.saveProcess({
+          'name': 'Documento com etapa de salvar',
+          'url': '$base/sei',
+          'outputDirectory': directory.path,
+          'delayMinMs': 0,
+          'delayMaxMs': 0,
+          'documentTemplate': template,
+          'steps': [
+            {'id': 'salvar', 'action': 'click', 'selector': '#btnSalvar'},
+            {'id': 'texto', 'action': 'fillEditor', 'window': 'nova'},
+            {'id': 'salvar_editor', 'action': 'saveEditor'},
+            {'id': 'salvar_de_novo', 'action': 'saveEditor'},
+          ],
+        });
+        await service.saveRecord(process.id, values);
+        final before = savedDocuments.length;
+        final result = await service.run(process.id);
+        final row = service.project(process.id).records.single;
+        expect(result['awaiting'], 1, reason: row.message);
+        expect(row.message, contains('salvo'));
+        expect(savedDocuments.length, before + 1);
+        expect(savedDocuments.last, contains('Nome do discente'));
+        expect(service.log.join(' '), contains('nada a salvar'));
+        final editor = await lastEditor();
+        expect(
+          await editor.evaluate<bool>('() => window.assinou === true'),
+          isFalse,
+        );
+        service.dispose();
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
       'preenche só o corpo, mantém formatação, salva sem assinar e registra as duas abas',
       () async {
         if (!available) {
@@ -515,8 +566,10 @@ void main() {
         );
         for (final file in [
           'antes.png',
+          'antes.html',
           'antes_aba2.png',
           'depois.png',
+          'depois.html',
           'depois_aba2.html',
           'depois_aba2.url',
         ]) {
@@ -1210,6 +1263,86 @@ void main() {
       isNull,
     );
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  test(
+    'reconectado a um navegador já aberto, a captura guarda o HTML da página',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome não instalado.');
+        return;
+      }
+      // Como no Gestor: navegador do perfil aberto pelo BrowserService. Uma
+      // conexão anterior (o Gestor antes de atualizar, outra ferramenta) usa
+      // a aba e sai, deixando o seu mundo utilitário na página.
+      final profile = '${directory.path}/perfil_reconexao';
+      // O navegador já abre no site (como a janela do SEI deixada aberta).
+      final edge =
+          await Process.start((await BrowserService.findExecutable())!, [
+            '--remote-debugging-port=0',
+            '--user-data-dir=$profile',
+            '--headless=new',
+            '--no-first-run',
+            '$base/sei',
+          ]);
+      for (var i = 0; i < 80; i++) {
+        if (await File('$profile/DevToolsActivePort').exists()) break;
+        await Future<void>.delayed(const Duration(milliseconds: 250));
+      }
+      final anterior = await BrowserService.open(
+        profileDir: profile,
+        headless: true,
+      );
+      final aba = await BrowserService.firstPage(anterior);
+      expect(await aba.content, contains('Requerimento'));
+      anterior.disconnect();
+
+      final nova = await BrowserService.open(
+        profileDir: profile,
+        headless: true,
+      );
+      try {
+        final pagina = await BrowserService.firstPage(nova);
+        // Navegação com redirecionamento por script: o HTML continua legível.
+        await pagina.goto('$base/inicio', wait: Until.domContentLoaded);
+        await Future<void>.delayed(const Duration(seconds: 2));
+        expect(
+          await pagina.content.timeout(const Duration(seconds: 6)),
+          contains('Requerimento'),
+        );
+        final service = WebProcessService(
+          KeyValueStore(),
+          driver: PuppeteerWebBrowserDriver(pageFactory: (_) async => pagina),
+          stepGrace: const Duration(seconds: 5),
+          captureLimit: const Duration(seconds: 20),
+        );
+        final item = await service.saveProcess({
+          'name': 'Reconectado',
+          'url': '$base/sei',
+          'outputDirectory': directory.path,
+          'delayMinMs': 0,
+          'delayMaxMs': 0,
+          'steps': [
+            {'id': 'ler', 'action': 'read', 'selector': '#arvore'},
+          ],
+        });
+        await service.saveRecord(item.id, {'nome': 'Pessoa de teste'});
+        final result = await service.run(item.id);
+        final row = service.project(item.id).records.single;
+        expect(result['success'], 1, reason: row.message);
+        expect(service.log.join(' '), isNot(contains('indisponível')));
+        for (final file in ['antes.html', 'depois.html']) {
+          final html = File('${row.outputPath}/$file');
+          expect(await html.exists(), isTrue, reason: file);
+          expect(await html.readAsString(), contains('Requerimento'));
+        }
+        service.dispose();
+      } finally {
+        await nova.close();
+        edge.kill();
+      }
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
   group('avisos do site e execução pelo agente', () {
     late Page own;

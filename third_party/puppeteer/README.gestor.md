@@ -13,7 +13,18 @@ Alterações (marcadas com "Gestor UFU" no código):
    "Execution context was destroyed".
 2. `lib/src/page/dom_world.dart` — um contexto novo substitui o anterior, e
    o aviso atrasado de destruição de um contexto antigo não apaga o atual.
-3. `pubspec.yaml` — aceita `archive` 3.6+ e `petitparser` 6+, exigidos pelo
+3. `lib/src/page/frame_manager.dart` — o mundo utilitário (usado por
+   `page.content`) só era registrado se a página ainda não tivesse um mundo
+   com esse nome. Ao reconectar a um navegador já aberto (Gestor reiniciado,
+   outra ferramenta), o mundo deixado pela conexão anterior impedia o
+   registro e, depois da primeira navegação, `page.content` esperava para
+   sempre. Agora a sessão registra o seu, e o contexto utilitário mais novo
+   do quadro passa a valer (a página anterior guardada no cache de voltar
+   não prende mais o mundo ao documento antigo).
+4. `lib/src/browser.dart` e `lib/src/target_manager.dart` — eventos que
+   chegam depois de `disconnect()` são ignorados (antes viravam o erro
+   "Cannot add new events after calling close").
+5. `pubspec.yaml` — aceita `archive` 3.6+ e `petitparser` 6+, exigidos pelo
    pacote `excel` 4.0.6 (o puppeteer só usa `ZipDecoder().decodeBytes` e o
    analisador de funções JavaScript, que compilam com essas versões).
 

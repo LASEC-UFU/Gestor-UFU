@@ -16,7 +16,8 @@ enum WebAction {
   upload('Anexar arquivo'),
   navigate('Abrir endereço'),
   pause('Pausar'),
-  fillEditor('Preencher texto formatado');
+  fillEditor('Preencher texto formatado'),
+  saveEditor('Salvar editor');
 
   const WebAction(this.label);
   final String label;
@@ -24,11 +25,16 @@ enum WebAction {
   /// A etapa age sobre um componente HTML (mesmo que o seletor seja opcional).
   bool get usesSelector => this != navigate && this != pause;
 
-  /// O seletor é obrigatório. Em [fillEditor] ele é opcional: sem seletor, o
-  /// editor editável da página é detectado automaticamente. Em [key], sem
-  /// seletor a tecla vai para o componente que estiver em foco.
-  bool get needsSelector => usesSelector && this != fillEditor && this != key;
-  bool get usesValue => !const [wait, read, check, uncheck].contains(this);
+  /// O seletor é obrigatório. Em [fillEditor] e [saveEditor] ele é opcional:
+  /// sem seletor, o editor editável da página é detectado automaticamente. Em
+  /// [key], sem seletor a tecla vai para o componente que estiver em foco.
+  bool get needsSelector =>
+      usesSelector && !const [fillEditor, saveEditor, key].contains(this);
+  bool get usesValue =>
+      !const [wait, read, check, uncheck, saveEditor].contains(this);
+
+  /// Ação sobre o editor de texto formatado (CKEditor).
+  bool get usesEditor => this == fillEditor || this == saveEditor;
 
   /// Escreve texto num campo ([fill] ou [type]).
   bool get typesText => this == fill || this == type;
@@ -626,7 +632,7 @@ class WebProcess {
         field,
   ];
 
-  bool get fillsDocument => steps.any((s) => s.action == WebAction.fillEditor);
+  bool get fillsDocument => steps.any((s) => s.action.usesEditor);
 
   int stepIndex(String id) => steps.indexWhere((s) => s.id == id);
 

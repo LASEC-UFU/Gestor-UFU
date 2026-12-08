@@ -174,7 +174,10 @@ class Browser {
     target.onDestroyed();
     if (await target.initialized) {
       if (target.isInternalUi) return;
-      _onTargetDestroyedController.add(target);
+      // Gestor UFU: o aviso pode chegar depois de disconnect()/close().
+      if (!_onTargetDestroyedController.isClosed) {
+        _onTargetDestroyedController.add(target);
+      }
     }
   }
 

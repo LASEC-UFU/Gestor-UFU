@@ -45,13 +45,16 @@ class DomWorld {
     _contextCompleter = Completer<ExecutionContext>();
   }
 
-  void destroyContext([ExecutionContext? context]) {
-    if (context != null && !identical(context, _current)) return;
+  /// Gestor UFU: devolve `true` quando [context] era o contexto atual (ou
+  /// nenhum foi informado) e o mundo ficou sem contexto.
+  bool destroyContext([ExecutionContext? context]) {
+    if (context != null && !identical(context, _current)) return false;
     _current = null;
     if (_contextCompleter != null && !_contextCompleter!.isCompleted) {
       _contextCompleter!.completeError('Context is disposed');
     }
     _contextCompleter = Completer<ExecutionContext>();
+    return true;
   }
 
   bool get hasContext =>

@@ -28,12 +28,13 @@ const webStepSchema = {
         'navigate',
         'pause',
         'fillEditor',
+        'saveEditor',
       ],
     },
     'selector': {
       'type': 'string',
       'description':
-          'ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target.',
+          'ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor e saveEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target.',
     },
     'target': {
       'type': 'string',

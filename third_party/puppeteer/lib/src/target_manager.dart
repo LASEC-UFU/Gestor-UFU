@@ -228,7 +228,7 @@ class TargetManager {
   void _onTargetCreated(TargetInfo targetInfo) async {
     _discoveredTargetsByTargetId[targetInfo.targetId] = targetInfo;
 
-    _targetDiscoveredController.add(targetInfo);
+    _emit(_targetDiscoveredController, targetInfo);
 
     // The connection is already attached to the browser target implicitly,
     // therefore, no new CDPSession is created and we have special handling
@@ -251,7 +251,7 @@ class TargetManager {
       // Special case for service workers: report TargetGone event when
       // the worker is destroyed.
       final target = _attachedTargetsByTargetId[targetId]!;
-      _targetGoneController.add(target);
+      _emit(_targetGoneController, target);
       _attachedTargetsByTargetId.remove(targetId);
     }
   }
@@ -266,7 +266,7 @@ class TargetManager {
     }
 
     final target = _attachedTargetsByTargetId[targetInfo.targetId];
-    _targetChangedController.add(TargetChangedEvent(target!, targetInfo));
+    _emit(_targetChangedController, TargetChangedEvent(target!, targetInfo));
   }
 
   Future<void> _onAttachedToTarget(
@@ -329,7 +329,7 @@ class TargetManager {
       }
       final target = _targetFactory(targetInfo, null);
       _attachedTargetsByTargetId[targetInfo.targetId] = target;
-      _targetAvailableController.add(target);
+      _emit(_targetAvailableController, target);
       return;
     }
 
@@ -372,7 +372,7 @@ class TargetManager {
 
     _targetsIdsForInit.remove(target.targetID);
     if (existingTarget == null) {
-      _targetAvailableController.add(target);
+      _emit(_targetAvailableController, target);
     }
     _finishInitializationIfReady(null);
 
@@ -410,6 +410,12 @@ class TargetManager {
     }
 
     _attachedTargetsByTargetId.remove(target.targetID);
-    _targetGoneController.add(target);
+    _emit(_targetGoneController, target);
+  }
+
+  /// Gestor UFU: eventos que chegam depois de disconnect()/close() são
+  /// ignorados (antes viravam "Cannot add new events after calling close").
+  static void _emit<T>(StreamController<T> controller, T event) {
+    if (!controller.isClosed) controller.add(event);
   }
 }

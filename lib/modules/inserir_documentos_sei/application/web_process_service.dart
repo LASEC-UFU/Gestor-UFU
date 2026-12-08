@@ -1030,6 +1030,9 @@ class WebProcessService extends ChangeNotifier {
               if (step.action == WebAction.fillEditor) {
                 filledDocument = true;
                 savedDocument = step.save;
+              } else if (step.action == WebAction.saveEditor) {
+                filledDocument = true;
+                savedDocument = true;
               }
             }
             // Progresso gravado a cada etapa: uma falha ou o fechamento do

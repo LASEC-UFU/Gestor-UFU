@@ -27,6 +27,9 @@ read: extrai texto no resultado (saveAs grava num campo do registro, ver
 Retomar); upload: anexa o arquivo de value;
 navigate: abre URL em value; pause: espera os segundos de value (até 60);
 fillEditor: preenche texto formatado num editor CKEditor 5 (ver abaixo).
+saveEditor: clica em Salvar do editor (nunca em Assinar) e aguarda a
+confirmação; sem alterações pendentes, conclui sem salvar ("nada a salvar"),
+então retomar a partir dela é seguro. selector opcional, como em fillEditor.
 transform: none, digits, trim, upper, lower. {{campo|upper}} aplica o ajuste só
 àquele campo (aceita os mesmos ajustes, encadeáveis: {{campo|trim|upper}}).
 framePath é a sequência de quadros internos até o componente, pelo id/name do
@@ -146,11 +149,15 @@ txaEditor_N mudam de número). Depois de preencher, o executor relê a raiz
 (getData com rootName) e confere texto, classes dos parágrafos e negrito.
 save=false (padrão): o texto fica no editor para a pessoa revisar e salvar.
 save=true: clica em Salvar da barra do editor e aguarda a confirmação.
+Para o salvamento aparecer como etapa própria (e poder retomar nele), use
+fillEditor com save=false seguido de uma etapa saveEditor na mesma aba
+(window vazio). Ao incluir saveEditor num processo, todos os computadores
+precisam do Gestor 1.1.84 ou mais novo (versões antigas não carregam a ação).
 A automação NUNCA assina. O registro termina em "Aguardando revisão/assinatura"
 (status awaiting), não é executado de novo e concluirRegistro o marca como
 concluído depois que a pessoa revisar e assinar no site.
 Fluxo SEI típico: etapas que criam o documento e clicam Salvar em Gerar
-Documento; depois fillEditor com window "nova". Se o editor não abrir sozinho,
+Documento; depois fillEditor com window "nova" e saveEditor (ou save=true). Se o editor não abrir sozinho,
 antes um click em a[onclick*="editarConteudo"] (#divArvoreAcoes, no quadro
 #ifrConteudoVisualizacao). Para conferir a gravação na árvore, um waitText com
 window "original" (ex.: "versão" no quadro da visualização).

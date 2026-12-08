@@ -1074,6 +1074,10 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       await _fillEditor(step, value, timeout);
       return null;
     }
+    if (step.action == WebAction.saveEditor) {
+      await _saveEditorStep(step, timeout);
+      return null;
+    }
     if (step.action == WebAction.key &&
         step.selector.trim().isEmpty &&
         step.target.isEmpty) {
@@ -1158,6 +1162,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         case WebAction.navigate:
         case WebAction.pause:
         case WebAction.fillEditor:
+        case WebAction.saveEditor:
           break;
       }
     } finally {
@@ -1227,6 +1232,51 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     }
     _alive(token);
     if (step.save) await _saveEditor(frame, selector, root, step, timeout);
+  }
+
+  /// Ação "Salvar editor": clica em Salvar do editor (nunca em Assinar) e
+  /// aguarda a confirmação. Sem alterações pendentes (já salvo), não há o que
+  /// salvar e a etapa conclui; assim retomar a partir dela é seguro.
+  Future<void> _saveEditorStep(WebStep step, Duration timeout) async {
+    final token = _token;
+    final frame = await _frame(step, timeout);
+    final selector = step.selector.trim();
+    final String state;
+    try {
+      final handle = await frame.waitForFunction(
+        '(selector) => { $_findEditorJs const r = findEditor(selector); '
+        'if (r.wait) return false; if (r.error) return r.error; '
+        'const s = r.editor.plugins.has("Salvar") ? r.editor.plugins.get("Salvar") : null; '
+        'return (s && !s.isDirty && !s.isSaving ? "salvo:" : "ok:") + r.rootName; }',
+        args: [selector],
+        timeout: timeout,
+      );
+      state = '${await handle.jsonValue}';
+      await handle.dispose();
+    } on TimeoutException {
+      throw CommandException(
+        'editor_ausente',
+        'O editor de texto (.ck-editor__editable) não ficou pronto em ${step.timeoutSeconds} s nesta aba.',
+      );
+    }
+    if (state == 'editor_ambiguo') {
+      throw const CommandException(
+        'editor_ambiguo',
+        'Há mais de uma área editável na página. Informe na etapa o seletor da raiz a salvar.',
+      );
+    }
+    if (state == 'editor_somente_leitura') {
+      throw const CommandException(
+        'editor_somente_leitura',
+        'A raiz escolhida do editor não é editável. Selecione a área do corpo do documento.',
+      );
+    }
+    _alive(token);
+    if (state.startsWith('salvo:')) {
+      _notes.add('o editor não tinha alterações: nada a salvar');
+      return;
+    }
+    await _saveEditor(frame, selector, state.substring(3), step, timeout);
   }
 
   Future<void> _saveEditor(
@@ -1317,7 +1367,23 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       p.join(directory, '$name.url'),
     ).writeAsString(page.url ?? '', encoding: utf8);
     try {
-      final html = await _bounded(page.content, 'ler o HTML da página');
+      String? html;
+      try {
+        html = await _bounded(
+          page.content,
+          'ler o HTML da página',
+          limit: const Duration(seconds: 8),
+        );
+      } catch (_) {
+        // A página pode estar trocando de documento (redirecionamento logo
+        // depois de abrir): uma segunda leitura usa o documento novo.
+        await Future<void>.delayed(const Duration(milliseconds: 500));
+        html = await _bounded(
+          page.content,
+          'ler o HTML da página',
+          limit: const Duration(seconds: 8),
+        );
+      }
       await File(
         p.join(directory, '$name.html'),
       ).writeAsString(html ?? '', encoding: utf8);
