@@ -431,7 +431,7 @@ void main() {
     'modelo Palmelo tem os sete campos originais e nenhum dado pessoal',
     () async {
       final item = await service.addPalmeloTemplate();
-      expect(item.steps, hasLength(8));
+      expect(item.steps, hasLength(9));
       expect(item.records, isEmpty);
       expect(
         item.fields,
@@ -446,8 +446,15 @@ void main() {
         ]),
       );
       expect(item.steps[1].transform, 'digits');
-      expect(item.steps.last.action, WebAction.click);
-      expect(item.successText, 'Sua resposta foi registrada');
+      // Envio e conferência sem depender do idioma da página (o Google
+      // Forms às vezes ignora hl=pt_BR e mostra "Submit").
+      final send = item.steps[7];
+      expect(send.action, WebAction.click);
+      expect(send.selector, contains('[jsname="M2UYVd"]'));
+      expect(send.value, isEmpty);
+      expect(item.steps.last.action, WebAction.wait);
+      expect(item.steps.last.selector, 'a[href*="usp=form_confirm"]');
+      expect(item.successText, isEmpty);
     },
   );
 

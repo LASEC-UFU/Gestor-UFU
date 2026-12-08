@@ -203,8 +203,15 @@ acoesWeb.salvarRegistro recebe values e recordId opcional. importarDados lê uma
 lista JSON de objetos; os campos são livres. exportarDados gera dados.json.
 exportarProcesso/importarProcesso compartilham configuração, etapas e o modelo
 do documento, sem o lote.
-modeloPalmelo cria as sete etapas de preenchimento e o clique Enviar da rotina
-de referência, sem incluir nomes, telefones, endereços nem outros dados reais.
+modeloPalmelo cria as sete etapas de preenchimento, o clique Enviar e a
+conferência da resposta registrada da rotina de referência, sem incluir nomes,
+telefones, endereços nem outros dados reais. O Google Forms às vezes ignora
+hl=pt_BR e mostra a página em inglês ("Submit", "Your response has been
+recorded"): por isso o clique usa [jsname="M2UYVd"] (o botão de envio, sem
+depender do texto) e a conferência espera o link a[href*="usp=form_confirm"]
+("Enviar outra resposta"/"Submit another response"), não um texto da página.
+Em sites que mudam de idioma, prefira seletores e atributos estáveis a
+texto visível em click.value e em successText.
 
 ## Execução
 abrirSite abre navegador dedicado por processo; o usuário faz login nele.

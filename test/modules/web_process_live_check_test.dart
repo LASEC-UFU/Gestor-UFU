@@ -43,6 +43,8 @@ void main() {
             .take(7)
             .map((s) => WebStep.fromJson(Map<String, dynamic>.from(s as Map)))
             .toList();
+        // Botão de envio pelo seletor da etapa 8, em qualquer idioma.
+        final sendSelector = ((raw['steps'] as List)[7] as Map)['selector'];
         final driver = PuppeteerWebBrowserDriver(
           pageFactory: (_) async => page,
         );
@@ -68,7 +70,8 @@ void main() {
         }
         expect(
           await page.evaluate<bool>(
-            '() => [...document.querySelectorAll("[role=button],button")].some(e=>e.innerText.trim()==="Enviar")',
+            '(selector) => [...document.querySelectorAll(selector)].some(e=>e.getClientRects().length)',
+            args: [sendSelector],
           ),
           isTrue,
         );

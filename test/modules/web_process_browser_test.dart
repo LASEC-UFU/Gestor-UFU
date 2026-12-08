@@ -421,6 +421,58 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
+  test(
+    'modelo Palmelo envia e confere a resposta com a página em inglês',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome não instalado.');
+        return;
+      }
+      final raw =
+          jsonDecode(
+                await rootBundle.loadString(
+                  'assets/web_automation/palmelo.json',
+                ),
+              )
+              as Map<String, dynamic>;
+      final steps = (raw['steps'] as List)
+          .skip(7)
+          .map((s) => WebStep.fromJson(Map<String, dynamic>.from(s as Map)))
+          .toList();
+      // Como o Google Forms em inglês: "Clear form" também é role=button;
+      // o envio troca a página pela confirmação com "Submit another response".
+      await page.evaluate('''() => {
+          document.documentElement.lang = "en";
+          document.body.innerHTML =
+            '<div role="button" aria-label="Back">Back</div>' +
+            '<div role="button" jsname="M2UYVd" aria-label="Submit"><span>Submit</span></div>' +
+            '<div role="button" aria-label="Clear form">Clear form</div>';
+          document.querySelector('[jsname="M2UYVd"]').addEventListener('click', () => {
+            setTimeout(() => {
+              document.body.innerHTML =
+                '<div>Your response has been recorded.</div>' +
+                '<a href="https://docs.google.com/forms/d/e/x/viewform?hl=pt_BR&usp=form_confirm">Submit another response</a>';
+            }, 300);
+          });
+        }''');
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      await driver.open(
+        WebProcess(id: 'palmelo-en', name: 'Envio em inglês', url: url),
+      );
+      expect(steps.map((s) => s.id), ['enviar', 'conferir_envio']);
+      for (final step in steps) {
+        await driver.perform(step, step.value);
+      }
+      expect(
+        await page.evaluate<String>('() => document.body.innerText'),
+        contains('Your response has been recorded'),
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
+
   setUp(() async {
     SharedPreferences.setMockInitialValues({});
     posted.clear();
