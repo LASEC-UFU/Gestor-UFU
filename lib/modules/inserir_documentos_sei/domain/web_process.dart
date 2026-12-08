@@ -165,6 +165,7 @@ class WebStep {
     this.createsRecord = false,
     this.skipIfField = '',
     this.target = '',
+    this.acceptDialog = false,
     this.fix,
   });
 
@@ -209,6 +210,11 @@ class WebStep {
   /// Campo do registro que, preenchido, faz a etapa ser pulada.
   final String skipIfField;
 
+  /// Confirmação do site (confirm/prompt) aberta durante esta etapa: `true`
+  /// responde OK; `false` (padrão) responde Cancelar. Avisos (alert) sempre
+  /// são fechados com OK e anotados no log.
+  final bool acceptDialog;
+
   /// Nome mostrado nas listas e mensagens.
   String get label => name.isEmpty ? action.label : name;
 
@@ -239,6 +245,7 @@ class WebStep {
     'createsRecord': createsRecord,
     'skipIfField': skipIfField,
     'target': target,
+    'acceptDialog': acceptDialog,
     if (fix != null) 'fix': fix!.toJson(),
   };
 
@@ -282,6 +289,7 @@ class WebStep {
       createsRecord: json['createsRecord'] as bool? ?? false,
       skipIfField: webFieldName(json['skipIfField'] as String? ?? ''),
       target: (json['target'] as String? ?? '').trim(),
+      acceptDialog: json['acceptDialog'] as bool? ?? false,
       fix: json['fix'] is Map
           ? WebStepFix.fromJson(Map<String, dynamic>.from(json['fix'] as Map))
           : null,

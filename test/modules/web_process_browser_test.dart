@@ -7,6 +7,7 @@ import 'package:puppeteer/puppeteer.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_browser_driver.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_commands.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
@@ -181,6 +182,31 @@ const _acoesPage =
 </div>
 </body></html>''';
 
+/// Avisos do site, como os do SEI: alert de validação ao salvar, confirm
+/// antes de excluir e, com ?inicio=1, um aviso logo ao abrir a página.
+const _avisoPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<button id="salvar" onclick="alert('Informe o nível de acesso.'); document.getElementById('r').textContent = 'depois do aviso'">Salvar</button>
+<button id="excluir" onclick="document.getElementById('r').textContent = confirm('Confirma a exclusão?') ? 'excluído' : 'mantido'">Excluir</button>
+<button id="validar" onclick="alert('Preencha o campo Especificação.')">Validar</button>
+<p id="r"></p>
+<script>if (location.search.includes('inicio')) setTimeout(() => alert('Sessão: aviso ao abrir'), 50);</script>
+</body></html>''';
+
+/// Resultado que só aparece depois de alguns segundos (busca lenta do site).
+const _lentoPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<p id="r">Aguarde...</p>
+<script>setTimeout(() => document.getElementById('r').textContent = 'pronto', 3000);</script>
+</body></html>''';
+
+/// Botão que só aparece depois de alguns segundos: clicar nele marca
+/// window.clicou.
+const _tardioPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>setTimeout(() => { const b = document.createElement('button'); b.id = 'tardio'; b.textContent = 'Enviar'; b.onclick = () => window.clicou = true; document.body.appendChild(b); }, 4000);</script>
+</body></html>''';
+
 /// Sugestões do autocompletar: a primeira só começa como a desejada.
 const _contatos = {
   '101':
@@ -264,6 +290,12 @@ void main() {
           await Future<void>.delayed(const Duration(milliseconds: 400));
         }
         request.response.write(_acoesPage);
+      } else if (request.uri.path == '/aviso') {
+        request.response.write(_avisoPage);
+      } else if (request.uri.path == '/tardio') {
+        request.response.write(_tardioPage);
+      } else if (request.uri.path == '/lento') {
+        request.response.write(_lentoPage);
       } else if (request.uri.path == '/editor') {
         request.response.write(_editorPage);
       } else if (request.method == 'POST' && request.uri.path == '/salvar') {
@@ -1162,4 +1194,257 @@ void main() {
       isNull,
     );
   }, timeout: const Timeout(Duration(minutes: 2)));
+
+  group('avisos do site e execução pelo agente', () {
+    late Page own;
+    late WebProcessService service;
+    setUp(() async {
+      if (!available) return;
+      // Aba própria: os avisos são respondidos pelo driver deste teste.
+      own = await browser.newPage();
+      service = WebProcessService(
+        KeyValueStore(),
+        driver: PuppeteerWebBrowserDriver(pageFactory: (_) async => own),
+        stepGrace: const Duration(seconds: 5),
+      );
+    });
+    tearDown(() async {
+      if (!available) return;
+      service.stop();
+      await service.waitIdle(const Duration(seconds: 20));
+      service.dispose();
+      await own.close();
+    });
+
+    Future<WebProcess> process(
+      String path,
+      List<Map<String, Object?>> steps,
+    ) async {
+      final item = await service.saveProcess({
+        'name': 'Avisos',
+        'url': '$base$path',
+        'outputDirectory': directory.path,
+        'delayMinMs': 0,
+        'delayMaxMs': 0,
+        'steps': steps,
+      });
+      await service.saveRecord(item.id, {'nome': 'Pessoa de teste'});
+      return service.project(item.id);
+    }
+
+    test(
+      'alert é fechado com OK, confirm responde Cancelar ou OK conforme a etapa e nada trava',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/aviso?inicio=1', [
+          {'id': 'salvar', 'action': 'click', 'selector': '#salvar'},
+          {
+            'id': 'depois',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'depois do aviso',
+            'timeoutSeconds': 10,
+          },
+          {'id': 'excluir_nao', 'action': 'click', 'selector': '#excluir'},
+          {
+            'id': 'mantido',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'mantido',
+            'timeoutSeconds': 10,
+          },
+          {
+            'id': 'excluir_sim',
+            'action': 'click',
+            'selector': '#excluir',
+            'acceptDialog': true,
+          },
+          {
+            'id': 'excluido',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'excluído',
+            'timeoutSeconds': 10,
+          },
+        ]);
+        final watch = Stopwatch()..start();
+        final result = await service.run(item.id);
+        final row = service.project(item.id).records.single;
+        expect(result['success'], 1, reason: row.message);
+        expect(watch.elapsed, lessThan(const Duration(seconds: 60)));
+        final log = service.log.join('\n');
+        expect(
+          log,
+          contains(
+            'o site mostrou o aviso "Informe o nível de acesso." (fechei com OK)',
+          ),
+        );
+        expect(log, contains('"Confirma a exclusão?" e respondi Cancelar'));
+        expect(log, contains('respondi OK, como a etapa pede'));
+        expect(log, contains('Sessão: aviso ao abrir'));
+        final folder = '${result['outputPath']}/registro_001';
+        expect(await File('$folder/antes.png').exists(), isTrue);
+        expect(await File('$folder/depois.html').exists(), isTrue);
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'aviso de validação aparece na mensagem de erro da etapa seguinte',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/aviso', [
+          {'id': 'validar', 'action': 'click', 'selector': '#validar'},
+          {
+            'id': 'conferir',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'salvo',
+            'timeoutSeconds': 2,
+          },
+        ]);
+        final result = await service.run(item.id);
+        expect(result['failed'], 1);
+        final row = service.project(item.id).records.single;
+        expect(row.failedStepId, 'conferir');
+        expect(
+          row.message,
+          contains('O site mostrou: "Preencha o campo Especificação."'),
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'pelo comando do agente a execução segue em segundo plano e o status mostra o fim',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/lento', [
+          {
+            'id': 'pronto',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'pronto',
+            'timeoutSeconds': 20,
+          },
+          {
+            'id': 'ler',
+            'action': 'read',
+            'selector': '#r',
+            'saveAs': 'situacao',
+          },
+        ]);
+        final commands = {
+          for (final command in webProcessCommands(service))
+            command.id: command,
+        };
+        final started = await commands['acoesWeb.executarProcesso']!.run({
+          'processId': item.id,
+          'waitSeconds': 1,
+        }, CommandOrigin.agent);
+        expect(started.data['running'], isTrue);
+        expect(service.busy, isTrue);
+        final done = await commands['acoesWeb.status']!.run({
+          'waitSeconds': 60,
+        }, CommandOrigin.agent);
+        expect(done.data['busy'], isFalse);
+        expect((done.data['lastRun'] as Map)['success'], 1);
+        expect(
+          service.project(item.id).records.single.values['situacao'],
+          'pronto',
+        );
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+
+    test(
+      'Parar pelo agente interrompe na hora uma espera longa no navegador',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/lento', [
+          {
+            'id': 'nunca',
+            'action': 'waitText',
+            'selector': '#r',
+            'value': 'texto que não aparece',
+            'timeoutSeconds': 120,
+          },
+        ]);
+        final commands = {
+          for (final command in webProcessCommands(service))
+            command.id: command,
+        };
+        final started = await commands['acoesWeb.executarProcesso']!.run({
+          'processId': item.id,
+          'waitSeconds': 2,
+        }, CommandOrigin.agent);
+        expect(started.data['running'], isTrue);
+        final watch = Stopwatch()..start();
+        final stop = await commands['acoesWeb.parar']!.run({
+          'waitSeconds': 30,
+        }, CommandOrigin.agent);
+        expect(stop.data['stopped'], isTrue);
+        expect(watch.elapsed, lessThan(const Duration(seconds: 30)));
+        final row = service.project(item.id).records.single;
+        expect(row.status, 'review');
+        expect(row.failedStepId, 'nunca');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+    test(
+      'etapa abandonada por Parar não clica quando o botão aparece depois',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/tardio', [
+          {
+            'id': 'enviar',
+            'action': 'click',
+            'selector': '#tardio',
+            'timeoutSeconds': 30,
+          },
+        ]);
+        final commands = {
+          for (final command in webProcessCommands(service))
+            command.id: command,
+        };
+        final started = await commands['acoesWeb.executarProcesso']!.run({
+          'processId': item.id,
+          'waitSeconds': 1,
+        }, CommandOrigin.agent);
+        expect(started.data['running'], isTrue);
+        final stop = await commands['acoesWeb.parar']!.run({
+          'waitSeconds': 10,
+        }, CommandOrigin.agent);
+        expect(stop.data['stopped'], isTrue);
+        // O botão aparece 4 s depois de abrir a página; a busca abandonada
+        // não pode clicar nele.
+        await Future<void>.delayed(const Duration(seconds: 6));
+        expect(
+          await own.evaluate<bool>('() => !!document.getElementById("tardio")'),
+          isTrue,
+        );
+        expect(
+          await own.evaluate<bool>('() => window.clicou === true'),
+          isFalse,
+        );
+        expect(service.project(item.id).records.single.failedStepId, 'enviar');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+  });
 }

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -20,6 +21,14 @@ class FakeWebBrowser extends WebBrowserDriver {
   int ended = 0;
   void Function(WebStep)? onStep;
   String? failStep;
+
+  /// Etapa (por ID) que fica sem resposta até [release], como a aba quando o
+  /// site abre um aviso que ninguém responde.
+  String? hangStep;
+  final release = Completer<void>();
+
+  /// Capturas que nunca respondem (aba travada, janela minimizada).
+  bool hangCapture = false;
 
   /// Valor devolvido por etapas read, por ID (padrão: 'Texto lido').
   final reads = <String, String>{};
@@ -67,6 +76,7 @@ class FakeWebBrowser extends WebBrowserDriver {
   Future<String?> perform(WebStep step, String value) async {
     actions.add((step.action.name, value));
     onStep?.call(step);
+    if (step.id == hangStep) await release.future;
     _fix = fixes[step.id]?.call(step);
     if (step.id == failStep) {
       throw const CommandException(
@@ -85,6 +95,7 @@ class FakeWebBrowser extends WebBrowserDriver {
     String name, {
     bool currentOnly = false,
   }) async {
+    if (hangCapture) await Completer<void>().future;
     captures.add((name, currentOnly));
     await File(
       '$directory/$name${currentOnly ? '_aba2' : ''}.html',
@@ -1416,5 +1427,299 @@ void main() {
         contains('texto'),
       );
     });
+  });
+
+  group('execução pelo agente e navegador sem resposta', () {
+    late WebProcessService fast;
+    late Map<String, ModuleCommand> fastCommands;
+    setUp(() async {
+      fast = WebProcessService(
+        KeyValueStore(),
+        driver: browser,
+        delay: (_) => Future.value(),
+        stepGrace: const Duration(milliseconds: 300),
+        captureLimit: const Duration(milliseconds: 400),
+      );
+      await fast.load();
+      fastCommands = {
+        for (final command in webProcessCommands(fast)) command.id: command,
+      };
+    });
+    tearDown(() async {
+      if (!browser.release.isCompleted) browser.release.complete();
+      await fast.waitIdle(const Duration(seconds: 10));
+      fast.dispose();
+    });
+
+    Future<CommandResult> fastRun(String id, Map<String, dynamic> input) =>
+        fastCommands['acoesWeb.$id']!.run(input, CommandOrigin.agent);
+
+    Future<WebProcess> prepare({List<Map<String, Object?>>? steps}) async {
+      final item = await create(steps: steps);
+      await fast.load();
+      await fast.saveRecord(item.id, {
+        'nome_completo': 'Ana Teste',
+        'whatsapp': '(34) 99999-0000',
+      });
+      return fast.project(item.id);
+    }
+
+    test(
+      'execução longa pelo agente responde "em andamento" e status acompanha até o fim',
+      () async {
+        final item = await prepare();
+        browser.hangStep = 'telefone';
+        final started = await fastRun('executarProcesso', {
+          'processId': item.id,
+          'waitSeconds': 1,
+        });
+        expect(started.ok, isTrue);
+        expect(started.data['running'], isTrue);
+        expect(started.data['busy'], isTrue);
+        expect('${started.data['stage']}', contains('Etapa 2/4'));
+        expect(started.message, contains('acoesWeb.status'));
+        // A tela vê a mesma execução (Parar habilitado, etapa atual).
+        expect(fast.busy, isTrue);
+        expect(fast.activeProjectId, item.id);
+        final running = await fastRun('status', {});
+        expect(running.data['busy'], isTrue);
+        expect((running.data['lastRun'] as Map)['running'], isTrue);
+
+        browser.release.complete();
+        final done = await fastRun('status', {'waitSeconds': 10});
+        expect(done.data['busy'], isFalse);
+        final last = done.data['lastRun'] as Map;
+        expect(last['running'], isFalse);
+        expect(last['success'], 1);
+        expect('${last['outputPath']}', isNotEmpty);
+        final records = done.data['records'] as List;
+        expect((records.single as Map)['status'], 'success');
+        expect((done.data['log'] as List).join('\n'), contains('Etapa 4/4'));
+      },
+    );
+
+    test('parar interrompe a etapa sem resposta e libera o processo', () async {
+      final item = await prepare();
+      browser.hangStep = 'telefone';
+      final started = await fastRun('executarProcesso', {
+        'processId': item.id,
+        'waitSeconds': 1,
+      });
+      expect(started.data['running'], isTrue);
+      await expectLater(
+        fast.saveRecord(item.id, {'nome_completo': 'Outra'}),
+        throwsA(
+          isA<CommandException>().having((e) => e.code, 'code', 'em_execucao'),
+        ),
+      );
+      final stop = await fastRun('parar', {'waitSeconds': 5});
+      expect(stop.data['stopped'], isTrue);
+      expect(stop.message, contains('interrompida'));
+      expect(fast.busy, isFalse);
+      expect((stop.data['lastRun'] as Map)['cancelled'], isTrue);
+      final row = fast.project(item.id).records.single;
+      expect(row.status, 'review');
+      expect(row.failedStepId, 'telefone');
+      expect(row.lastCompletedStepId, 'nome');
+
+      // Livre de novo: retoma de onde parou, sem repetir a etapa 1.
+      browser
+        ..hangStep = null
+        ..actions.clear();
+      final resumed = await fastRun('retomarRegistro', {
+        'processId': item.id,
+        'recordId': row.id,
+      });
+      expect(resumed.data['success'], 1);
+      expect(browser.actions.map((a) => a.$1), [
+        'navigate',
+        'fill',
+        'click',
+        'read',
+        'waitText',
+      ]);
+      expect(browser.actions[1].$2, '34999990000');
+    });
+
+    test(
+      'navegador sem resposta: a etapa falha sozinha e capturas travadas não prendem o registro',
+      () async {
+        final item = await prepare(
+          steps: [
+            {
+              'id': 'nome',
+              'action': 'fill',
+              'selector': '#nome',
+              'value': '{{nome_completo}}',
+              'timeoutSeconds': 1,
+            },
+            {
+              'id': 'salvar',
+              'action': 'click',
+              'selector': '#salvar',
+              'timeoutSeconds': 1,
+            },
+          ],
+        );
+        browser
+          ..hangStep = 'salvar'
+          ..hangCapture = true;
+        final watch = Stopwatch()..start();
+        final result = await fast.run(item.id);
+        expect(watch.elapsed, lessThan(const Duration(seconds: 15)));
+        expect(result['failed'], 1);
+        expect(fast.busy, isFalse);
+        final row = fast.project(item.id).records.single;
+        expect(row.status, 'failed');
+        expect(row.failedStepId, 'salvar');
+        expect(row.lastCompletedStepId, 'nome');
+        expect(row.message, contains('não respondeu'));
+        expect(fast.log.join('\n'), contains('Captura "antes" indisponível'));
+        expect(fast.lastRun?['failed'], 1);
+      },
+    );
+
+    test(
+      'etapa que cria cadastro termina antes de parar e o progresso protege contra duplicar',
+      () async {
+        final item = await prepare(
+          steps: [
+            {
+              'id': 'nome',
+              'action': 'fill',
+              'selector': '#nome',
+              'value': '{{nome_completo}}',
+            },
+            {
+              'id': 'salvar',
+              'name': 'Salvar',
+              'action': 'click',
+              'selector': '#salvar',
+              'createsRecord': true,
+            },
+            {
+              'id': 'ler',
+              'action': 'read',
+              'selector': '#numero',
+              'saveAs': 'numero',
+            },
+          ],
+        );
+        browser.hangStep = 'salvar';
+        final started = await fastRun('executarProcesso', {
+          'processId': item.id,
+          'waitSeconds': 1,
+        });
+        expect(started.data['running'], isTrue);
+        final stop = await fastRun('parar', {'waitSeconds': 1});
+        expect(stop.data['stopped'], isFalse);
+        expect(stop.message, contains('cria cadastro'));
+        browser.release.complete();
+        expect(await fast.waitIdle(const Duration(seconds: 5)), isTrue);
+        final process = fast.project(item.id);
+        final row = process.records.single;
+        expect(row.status, 'review');
+        expect(row.lastCompletedStepId, 'salvar');
+        expect(row.failedStepId, 'ler');
+        expect(process.duplicateRisks(row, process.runPlan()), isNotEmpty);
+      },
+    );
+
+    test(
+      'erros de validação voltam na hora, sem execução em segundo plano',
+      () async {
+        final item = await prepare();
+        final result = fastRun('executarProcesso', {
+          'processId': item.id,
+          'startStepNumber': 99,
+        });
+        await expectLater(
+          result,
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'etapa_nao_encontrada',
+            ),
+          ),
+        );
+        expect(fast.busy, isFalse);
+        await fast.run(item.id);
+        // Nada pendente: o erro chega na resposta, não fica "em andamento".
+        await expectLater(
+          fastRun('executarProcesso', {'processId': item.id}),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'sem_pendentes',
+            ),
+          ),
+        );
+        expect(fast.busy, isFalse);
+      },
+    );
+
+    test(
+      'listar resumido e por processo, para o agente gastar pouco',
+      () async {
+        await create();
+        final item = await prepare();
+        final result = await fastRun('listar', {
+          'processId': item.id,
+          'summary': true,
+        });
+        final processes = result.data['processes'] as List;
+        expect(processes, hasLength(1));
+        final only = processes.single as Map;
+        expect(only.containsKey('documentTemplate'), isFalse);
+        expect(
+          (only['steps'] as List).first,
+          allOf(
+            containsPair('number', 1),
+            containsPair('id', 'nome'),
+            containsPair('action', 'fill'),
+          ),
+        );
+        final record = (only['records'] as List).single as Map;
+        expect(record['statusText'], 'Pendente');
+        expect(record['label'], 'Ana Teste');
+        await expectLater(
+          fastRun('listar', {'processId': 'nao-existe'}),
+          throwsA(
+            isA<CommandException>().having(
+              (e) => e.code,
+              'code',
+              'processo_nao_encontrado',
+            ),
+          ),
+        );
+      },
+    );
+
+    test(
+      'acceptDialog vai e volta pela IA e a execução aceita waitSeconds',
+      () {
+        expect(
+          (webStepSchema['properties'] as Map).containsKey('acceptDialog'),
+          isTrue,
+        );
+        final step = WebStep.fromJson({
+          'id': 'excluir',
+          'action': 'click',
+          'selector': '#excluir',
+          'acceptDialog': true,
+        });
+        expect(WebStep.fromJson(step.toJson()).acceptDialog, isTrue);
+        for (final id in ['executarProcesso', 'retomarRegistro']) {
+          final schema = fastCommands['acoesWeb.$id']!.inputSchema;
+          expect(
+            (schema['properties'] as Map).containsKey('waitSeconds'),
+            isTrue,
+          );
+        }
+        expect(fastCommands.containsKey('acoesWeb.status'), isTrue);
+      },
+    );
   });
 }

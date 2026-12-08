@@ -126,4 +126,38 @@ void main() {
     final unknown = await run('run_command', {'command': 'nao.existe'});
     expect(unknown['error'], contains('list_commands'));
   });
+
+  test('Ações na Web pelo agente: status, parar e listar resumido', () async {
+    final status = await run('run_command', {'command': 'acoesWeb.status'});
+    expect(status['ok'], isTrue);
+    expect(status['busy'], isFalse);
+    expect(status['log'], isA<List>());
+    final stop = await run('run_command', {
+      'command': 'acoesWeb.parar',
+      'input': {'waitSeconds': 1},
+    });
+    expect(stop['ok'], isTrue);
+    expect(stop['message'], 'Nenhuma execução em andamento.');
+    final list = await run('run_command', {
+      'command': 'acoesWeb.listar',
+      'input': {'summary': true},
+    });
+    expect(list['ok'], isTrue);
+    expect(list['processes'], isA<List>());
+    final commands =
+        (await run('list_commands', {
+              'module': 'inserir-documentos-sei',
+            }))['commands']
+            as List;
+    final execute =
+        commands.firstWhere((c) => c['id'] == 'acoesWeb.executarProcesso')
+            as Map;
+    expect(execute['requires_approval'], isTrue);
+    expect(
+      ((execute['input'] as Map)['properties'] as Map).containsKey(
+        'waitSeconds',
+      ),
+      isTrue,
+    );
+  });
 }

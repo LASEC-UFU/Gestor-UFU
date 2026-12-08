@@ -573,6 +573,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
     final skipIf = TextEditingController(text: old?.skipIfField ?? '');
     var runOnResume = old?.runOnResume ?? false;
     var createsRecord = old?.createsRecord ?? false;
+    var acceptDialog = old?.acceptDialog ?? false;
     var action = old?.action ?? WebAction.fill;
     var actionWasChosen = old != null;
     var transform = old?.transform ?? 'none';
@@ -912,6 +913,16 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         'Executar de novo um registro que já passou por ela pede confirmação, para não duplicar o cadastro.',
                       ),
                     ),
+                    if (_answersDialogs(action))
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: acceptDialog,
+                        onChanged: (v) => update(() => acceptDialog = v),
+                        title: const Text('Aceitar confirmação do site (OK)'),
+                        subtitle: const Text(
+                          'Se esta etapa abrir uma pergunta do site ("Confirma…?"), responde OK. Desligado: responde Cancelar. Avisos simples são sempre fechados com OK e anotados no log.',
+                        ),
+                      ),
                     if (action == WebAction.fillEditor)
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
@@ -974,6 +985,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           runOnResume: runOnResume,
                           createsRecord: createsRecord,
                           skipIfField: webFieldName(skipIf.text),
+                          acceptDialog: _answersDialogs(action) && acceptDialog,
                         ),
                       );
                     },
@@ -1567,6 +1579,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
     if (step.saveAs.isNotEmpty) ' · grava {{${step.saveAs}}}',
     if (step.runOnResume) ' · reposicionamento',
     if (step.createsRecord) ' · cria cadastro',
+    if (step.acceptDialog) ' · aceita confirmação do site',
     if (step.skipIfField.isNotEmpty)
       ' · pula se {{${step.skipIfField}}} preenchido',
   ].join();
@@ -1991,7 +2004,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
               style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
               onPressed: service.busy ? service.stop : null,
               icon: const Icon(Icons.stop),
-              label: const Text('Parar após etapa atual'),
+              label: const Text('Parar'),
             ),
             if (item.steps.isNotEmpty) ...[
               _stepPicker(
@@ -2164,3 +2177,16 @@ class _WebProcessPageState extends State<WebProcessPage> {
     );
   }
 }
+
+/// Ações que mexem num componente e podem fazer o site abrir uma
+/// confirmação ("Confirma…?"): só nelas a etapa oferece responder OK.
+bool _answersDialogs(WebAction action) => const {
+  WebAction.click,
+  WebAction.key,
+  WebAction.fill,
+  WebAction.type,
+  WebAction.select,
+  WebAction.check,
+  WebAction.uncheck,
+  WebAction.upload,
+}.contains(action);

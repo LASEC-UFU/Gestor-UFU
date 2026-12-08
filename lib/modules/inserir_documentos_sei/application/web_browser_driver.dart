@@ -47,6 +47,11 @@ abstract class WebBrowserDriver {
   /// Observações da última etapa para o log da execução.
   List<String> takeNotes() => const [];
 
+  /// A execução deixou de esperar a etapa em andamento (Parar ou navegador
+  /// sem resposta): ela não pode mais agir no site (clicar, digitar, preencher)
+  /// quando o componente aparecer depois.
+  void abandon() {}
+
   /// Diagnóstico sem clicar: elementos que casam com [selector]/[target] em
   /// cada quadro da página aberta e, sem nenhum, os parecidos.
   Future<Map<String, Object?>> locate({
@@ -89,6 +94,25 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   /// Intervalo entre as teclas da ação Digitar, como uma pessoa digitando.
   static const typingDelay = Duration(milliseconds: 80);
   final _subscriptions = <StreamSubscription<Object?>>[];
+
+  /// Abas cujos avisos do site já são respondidos ([_watchDialogs]).
+  final _dialogWatched = Expando<bool>();
+
+  /// Etapa em execução: decide a resposta às confirmações do site.
+  WebStep? _activeStep;
+
+  /// Ficha da etapa atual: trocada a cada etapa e por [abandon]. Uma etapa
+  /// cuja ficha mudou para antes da próxima ação no site ([_alive]).
+  Object _token = Object();
+
+  /// Avisos do site respondidos e capturas que falharam desde a última
+  /// [takeNotes] (não são apagados no início de cada etapa).
+  final _eventNotes = <String>[];
+
+  /// Mensagens dos avisos desta etapa e da anterior: vão para a mensagem de
+  /// erro (um aviso de validação depois de Salvar explica a falha seguinte).
+  var _stepDialogs = <String>[];
+  var _previousDialogs = <String>[];
   bool _recording = false;
   final _network = <Map<String, Object?>>[];
 
@@ -103,7 +127,9 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   Future<void> open(WebProcess process) async {
     validateWebUrl(process.url);
     var page = _pages[process.id];
-    if (page == null || page.isClosed) {
+    // Janela fechada pela pessoa ou navegador encerrado: a conexão antiga não
+    // responde mais (as chamadas ficariam esperando para sempre).
+    if (page == null || page.isClosed || !page.browser.isConnected) {
       final safeId = process.id.replaceAll(RegExp(r'[^a-zA-Z0-9_-]'), '_');
       if (pageFactory != null) {
         page = await pageFactory!(process);
@@ -111,10 +137,15 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         final browser = await BrowserService.open(
           profileDir: BrowserService.localProfile('AutomacaoWeb_$safeId'),
         );
-        page = await BrowserService.firstPage(browser);
+        page = await _bounded<Page>(
+          BrowserService.firstPage(browser),
+          'abrir a primeira aba',
+          limit: const Duration(seconds: 30),
+        );
       }
       _pages[process.id] = page;
     }
+    _watchDialogs(page);
     _current = page;
     _origin = page;
     _recordPages
@@ -123,7 +154,72 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     if (page.url == null || page.url == 'about:blank') {
       await navigate(process.url);
     }
-    await page.bringToFront();
+    await _bounded(page.bringToFront(), 'trazer a aba para frente');
+  }
+
+  /// Chamada ao navegador que não pode deixar a execução esperando para
+  /// sempre (abrir aba, trazer para frente, capturas). Sem resposta em
+  /// [limit]: `navegador_sem_resposta`.
+  static Future<T> _bounded<T>(
+    Future<T> future,
+    String what, {
+    Duration limit = const Duration(seconds: 15),
+  }) => future.timeout(
+    limit,
+    onTimeout: () => throw CommandException(
+      'navegador_sem_resposta',
+      'O navegador não respondeu em ${limit.inSeconds} s ($what). Confira se a janela do navegador do processo está aberta e se o site não mostra um aviso esperando resposta.',
+    ),
+  );
+
+  /// Avisos do site (alert, confirm, prompt, beforeunload) ficam abertos até
+  /// alguém responder e, enquanto isso, a aba não executa nada: cliques,
+  /// leituras e capturas esperariam para sempre. Cada aba usada pela
+  /// automação passa a ter os avisos respondidos na hora ([_answerDialog]).
+  void _watchDialogs(Page page) {
+    if (_dialogWatched[page] == true) return;
+    _dialogWatched[page] = true;
+    page.onDialog.listen(_answerDialog);
+  }
+
+  /// Aviso (alert): OK. Sair da página (beforeunload): Sair. Confirmação
+  /// (confirm/prompt): OK só se a etapa em execução pede
+  /// ([WebStep.acceptDialog]); senão Cancelar, que não altera nada no site.
+  /// A resposta vai para o log e, se a etapa falhar, para a mensagem de erro.
+  Future<void> _answerDialog(Dialog dialog) async {
+    final message = (dialog.message ?? '')
+        .replaceAll(RegExp(r'\s+'), ' ')
+        .trim();
+    final step = _activeStep;
+    final (accept, note) = switch (dialog.type) {
+      DialogType.alert => (
+        true,
+        'o site mostrou o aviso "$message" (fechei com OK)',
+      ),
+      DialogType.beforeunload => (
+        true,
+        'o site perguntou se pode sair da página (respondi Sair)',
+      ),
+      _ when step?.acceptDialog ?? false => (
+        true,
+        'o site pediu confirmação "$message" (respondi OK, como a etapa pede)',
+      ),
+      _ => (
+        false,
+        'o site pediu confirmação "$message" e respondi Cancelar; para responder OK, marque "Aceitar confirmação do site" na etapa',
+      ),
+    };
+    _eventNotes.add(note);
+    if (message.isNotEmpty) _stepDialogs.add(message);
+    try {
+      if (accept) {
+        await dialog.accept();
+      } else {
+        await dialog.dismiss();
+      }
+    } catch (_) {
+      // Já respondido (por exemplo, pela pessoa ou por outra conexão).
+    }
   }
 
   @override
@@ -131,6 +227,8 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     final origin = _origin ?? _page;
     _current = origin;
     _typedField = null;
+    _stepDialogs = [];
+    _previousDialogs = [];
     _recordPages
       ..clear()
       ..add(origin);
@@ -148,7 +246,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     if (origin == null || origin.isClosed) return;
     _current = origin;
     try {
-      await origin.bringToFront();
+      await _bounded(origin.bringToFront(), 'voltar à aba original');
     } catch (_) {}
   }
 
@@ -161,14 +259,15 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         final origin = _origin ?? _page;
         if (identical(origin, _current)) return false;
         _current = origin;
-        await origin.bringToFront();
+        await _bounded(origin.bringToFront(), 'voltar à aba original');
         return true;
       case 'nova':
         final page = await _waitNewPage(timeout);
+        _watchDialogs(page);
         _current = page;
         _recordPages.add(page);
         if (_recording) _listen(page);
-        await page.bringToFront();
+        await _bounded(page.bringToFront(), 'trazer a nova aba para frente');
         return true;
     }
     throw const CommandException(
@@ -192,8 +291,10 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   Future<Page> _waitNewPage(Duration timeout) async {
     final origin = _origin ?? _page;
     final used = {for (final page in _recordPages) page.target.targetID.value};
+    final token = _token;
     final watch = Stopwatch()..start();
     while (true) {
+      _alive(token);
       final candidates = origin.browser.targets
           .where((t) => _isUserPage(t) && !used.contains(t.targetID.value))
           .toList();
@@ -205,7 +306,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
               .where((t) => _knownTargets[t.targetID.value] != t.url)
               .lastOrNull;
       if (target != null) {
-        final page = await target.page;
+        final page = await _bounded(target.page, 'conectar à nova aba');
         while ((page.url ?? '').isEmpty || page.url == 'about:blank') {
           if (watch.elapsed >= timeout) break;
           await Future<void>.delayed(const Duration(milliseconds: 150));
@@ -251,8 +352,9 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
 
   @override
   List<String> takeNotes() {
-    final notes = [..._notes];
+    final notes = [..._notes, ..._eventNotes];
     _notes.clear();
+    _eventNotes.clear();
     return notes;
   }
 
@@ -331,15 +433,19 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     );
     final armed = <Frame>{};
     final deadline = DateTime.now().add(const Duration(seconds: 90));
-    await _page.bringToFront();
+    await _bounded(_page.bringToFront(), 'trazer a aba para frente');
     try {
       while (DateTime.now().isBefore(deadline) && !cancelled()) {
         for (final frame in _page.frames) {
           try {
-            if (armed.add(frame)) await frame.evaluate(script);
-            final value = await frame.evaluate<Map?>(
-              '() => window.__gestorWebPicker?.result || null',
-            );
+            if (armed.add(frame)) {
+              await frame.evaluate(script).timeout(const Duration(seconds: 3));
+            }
+            final value = await frame
+                .evaluate<Map?>(
+                  '() => window.__gestorWebPicker?.result || null',
+                )
+                .timeout(const Duration(seconds: 3));
             if (value == null) continue;
             if (value['cancelled'] == true) {
               throw const CommandException('cancelado', 'Seleção cancelada.');
@@ -368,7 +474,9 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     } finally {
       for (final frame in armed) {
         try {
-          await frame.evaluate('() => window.__gestorWebPicker?.cleanup()');
+          await frame
+              .evaluate('() => window.__gestorWebPicker?.cleanup()')
+              .timeout(const Duration(seconds: 3));
         } catch (_) {}
       }
     }
@@ -377,8 +485,10 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   /// Quadro da etapa (editor de texto, tecla sem componente). Quadros
   /// internos carregam depois da página: aguarda até o tempo limite.
   Future<Frame> _frame(WebStep step, Duration timeout) async {
+    final token = _token;
     final watch = Stopwatch()..start();
     while (true) {
+      _alive(token);
       final frame = await _resolvePath(step.framePath);
       if (frame != null) return frame;
       if (watch.elapsed >= timeout) {
@@ -488,9 +598,11 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       el.select();
       return el.value.length > 0;
     }''');
+    final token = _token;
     final keyboard = _page.keyboard;
     if (hadText == true) await keyboard.press(Key.backspace);
     for (final rune in value.runes) {
+      _alive(token);
       final char = String.fromCharCode(rune);
       if (rune < 0x80) {
         await keyboard.type(char);
@@ -634,9 +746,11 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     final grace = Duration(
       milliseconds: (timeout.inMilliseconds * 0.4).clamp(1500, 8000).round(),
     );
+    final token = _token;
     final watch = Stopwatch()..start();
     var invalid = false;
     while (true) {
+      _alive(token);
       final elapsed = watch.elapsed;
       final ignoreBusy = elapsed > timeout * 0.6;
       // A tela de "Aguarde" da página cobre também os quadros internos.
@@ -901,7 +1015,40 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   }
 
   @override
+  void abandon() => _token = Object();
+
+  /// A etapa dona de [token] ainda vale; senão `cancelado` (foi abandonada
+  /// ou outra etapa começou).
+  void _alive(Object token) {
+    if (!identical(token, _token)) {
+      throw const CommandException(
+        'cancelado',
+        'Etapa abandonada: a execução foi interrompida.',
+      );
+    }
+  }
+
+  @override
   Future<String?> perform(WebStep step, String value) async {
+    _token = Object();
+    _activeStep = step;
+    _previousDialogs = _stepDialogs;
+    _stepDialogs = [];
+    try {
+      return await _perform(step, value);
+    } on CommandException catch (error) {
+      final shown = {..._previousDialogs, ..._stepDialogs};
+      if (shown.isEmpty) rethrow;
+      throw CommandException(
+        error.code,
+        '${error.message} O site mostrou: ${shown.map((m) => '"$m"').join('; ')}.',
+      );
+    } finally {
+      _activeStep = null;
+    }
+  }
+
+  Future<String?> _perform(WebStep step, String value) async {
     _fix = null;
     _notes.clear();
     _lastFailure = null;
@@ -930,7 +1077,10 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     if (step.action == WebAction.key &&
         step.selector.trim().isEmpty &&
         step.target.isEmpty) {
-      await _pressKey(await _frame(step, timeout), null, value);
+      final token = _token;
+      final frame = await _frame(step, timeout);
+      _alive(token);
+      await _pressKey(frame, null, value);
       return null;
     }
     // Clique com texto: o elemento com aquele texto exato, inclusive na
@@ -938,6 +1088,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     final exact = step.action == WebAction.click && value.trim().isNotEmpty
         ? value
         : '';
+    final token = _token;
     final found = await _locate(
       step,
       timeout: timeout,
@@ -945,6 +1096,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       exact: exact,
     );
     try {
+      _alive(token);
       await _report(step, found);
       final frame = found.frame;
       final element = found.element;
@@ -1018,6 +1170,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   /// que o editor guardou e, com [WebStep.save], clica em Salvar. Nunca
   /// aciona assinatura.
   Future<void> _fillEditor(WebStep step, String html, Duration timeout) async {
+    final token = _token;
     final frame = await _frame(step, timeout);
     // O editor pode ainda estar carregando na aba nova: o ID simples (ou
     // id=...) é resolvido dentro do script, a cada tentativa.
@@ -1051,6 +1204,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
       );
     }
     final root = state.substring(3);
+    _alive(token);
     final result = await frame.evaluate<Map>(
       '(selector, rootName, html) => { $_findEditorJs const r = findEditor(selector); '
       'if (!r.editor || r.rootName !== rootName) return {error: true}; '
@@ -1071,6 +1225,7 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
         '$difference O documento não foi salvo; confira o editor.',
       );
     }
+    _alive(token);
     if (step.save) await _saveEditor(frame, selector, root, step, timeout);
   }
 
@@ -1149,6 +1304,9 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     }
   }
 
+  /// HTML, endereço e imagem de [page]. É evidência, não etapa: cada parte
+  /// tem tempo limite e uma falha (aba sem resposta, janela minimizada) só
+  /// fica anotada, sem interromper o registro.
   Future<void> _capturePage(
     Page page,
     String directory,
@@ -1156,14 +1314,26 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     bool frames = false,
   }) async {
     await File(
-      p.join(directory, '$name.html'),
-    ).writeAsString(await page.content ?? '', encoding: utf8);
-    await File(
       p.join(directory, '$name.url'),
     ).writeAsString(page.url ?? '', encoding: utf8);
-    await File(
-      p.join(directory, '$name.png'),
-    ).writeAsBytes(await page.screenshot());
+    try {
+      final html = await _bounded(page.content, 'ler o HTML da página');
+      await File(
+        p.join(directory, '$name.html'),
+      ).writeAsString(html ?? '', encoding: utf8);
+    } catch (error) {
+      _eventNotes.add('captura $name: HTML indisponível ($error)');
+    }
+    try {
+      final png = await _bounded(
+        page.screenshot(),
+        'capturar a tela',
+        limit: const Duration(seconds: 20),
+      );
+      await File(p.join(directory, '$name.png')).writeAsBytes(png);
+    } catch (error) {
+      _eventNotes.add('captura $name: imagem indisponível ($error)');
+    }
     if (!frames) return;
     for (final frame in page.frames) {
       if (frame.parentFrame == null || frame.isDetached) continue;

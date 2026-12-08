@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:uuid/uuid.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
@@ -87,9 +89,85 @@ const webStepSchema = {
       'description':
           'Pula a etapa quando este campo do registro está preenchido (ex.: processo_sei na etapa que cria o processo).',
     },
+    'acceptDialog': {
+      'type': 'boolean',
+      'description':
+          'Confirmação do site (confirm/prompt) aberta nesta etapa: true responde OK; false (padrão) responde Cancelar. Avisos (alert) são sempre fechados com OK e anotados no log, para a aba não travar.',
+    },
   },
   'required': ['action'],
 };
+
+const _waitSchema = {'type': 'integer', 'minimum': 0, 'maximum': 600};
+
+/// Segundos de espera pedidos em `waitSeconds` (entre 0 e [max]).
+int _waitSeconds(CommandInput input, int fallback, {int max = 600}) {
+  final value = input['waitSeconds'];
+  if (value == null) return fallback;
+  if (value is! num) {
+    throw const CommandException(
+      'entrada_invalida',
+      'waitSeconds deve ser um número de segundos.',
+    );
+  }
+  return value.toInt().clamp(0, max);
+}
+
+/// Resultado de [future] se ele terminar em [wait]; senão `null` (o
+/// trabalho continua). Erros dentro do prazo chegam a quem chamou; depois,
+/// ficam registrados pelo serviço ([WebProcessService.lastRun]).
+Future<T?> _within<T extends Object>(Future<T> future, Duration wait) {
+  final done = Completer<T?>();
+  final timer = Timer(wait, () {
+    if (!done.isCompleted) done.complete(null);
+  });
+  future.then(
+    (value) {
+      timer.cancel();
+      if (!done.isCompleted) done.complete(value);
+    },
+    onError: (Object error, StackTrace stack) {
+      timer.cancel();
+      if (!done.isCompleted) done.completeError(error, stack);
+    },
+  );
+  return done.future;
+}
+
+/// Registro resumido (listar com summary, status).
+Map<String, Object?> _recordSummary(WebProcess item, WebRecord row) {
+  final full = _recordJson(item, row);
+  return {
+    'id': row.id,
+    'label': row.label,
+    'status': row.status,
+    'statusText': full['statusText'],
+    'message': row.message,
+    'lastCompletedStep': full['lastCompletedStep'],
+    'failedStep': full['failedStep'],
+    'resumeStep': full['resumeStep'],
+    'createdOnSite': full['createdOnSite'],
+    'outputPath': row.outputPath,
+  };
+}
+
+/// Situação da execução com os registros do processo dela.
+Map<String, Object?> _statusJson(WebProcessService service) {
+  final status = service.status();
+  final item = service.projects
+      .where((p) => p.id == status['processId'])
+      .firstOrNull;
+  final ids = (service.lastRun?['recordIds'] as List?)?.cast<String>();
+  return {
+    ...status,
+    if (item != null) 'processName': item.name,
+    if (item != null)
+      'records': [
+        for (final row in item.records)
+          if (ids == null || ids.contains(row.id)) _recordSummary(item, row),
+      ],
+  };
+}
 
 Map<String, Object?>? _stepRef(WebProcess item, int? index) =>
     index == null || index < 0 || index >= item.steps.length
@@ -223,12 +301,33 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
     mutates: true,
     inputSchema: {
       'type': 'object',
-      'properties': {'processId': pid, ...properties},
+      'properties': {
+        'processId': pid,
+        ...properties,
+        'waitSeconds': {
+          ..._waitSchema,
+          'description':
+              'Quanto esperar o fim, em segundos (padrão 60). Se a execução continuar depois disso, a resposta traz running=true e ela segue no navegador, como pelo botão da tela: acompanhe com acoesWeb.status (waitSeconds) e interrompa com acoesWeb.parar.',
+        },
+      },
       'required': ['processId', ...required],
     },
     run: (input, origin) async {
       await service.load();
-      return CommandResult.ok(data: await run(input, null));
+      final execution = run(input, null);
+      final wait = _waitSeconds(input, 60);
+      // Mínimo de 1 s: erros de validação e do navegador que não abre
+      // voltam na própria resposta.
+      final result = await _within(
+        execution,
+        Duration(seconds: wait < 1 ? 1 : wait),
+      );
+      if (result != null) return CommandResult.ok(data: result);
+      return CommandResult.ok(
+        message:
+            'Execução em andamento no navegador do processo. Acompanhe com acoesWeb.status (waitSeconds até 300) e interrompa com acoesWeb.parar.',
+        data: {'running': true, ..._statusJson(service)},
+      );
     },
     runRemote: (input, origin, context) async {
       await service.load();
@@ -239,19 +338,73 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
     command(
       'listar',
       'Listar processos de automação web',
-      (input) async => CommandResult.ok(
-        data: {
-          'processes': [
-            for (final p in service.projects)
-              {
-                ...p.toJson(),
-                'records': [for (final r in p.records) _recordJson(p, r)],
-              },
-          ],
-          'busy': service.busy,
-          'stage': service.stage,
+      (input) async {
+        final only = input.optionalString('processId');
+        if (only != null) service.project(only);
+        final summary = input.flag('summary');
+        return CommandResult.ok(
+          data: {
+            'processes': [
+              for (final p in service.projects)
+                if (only == null || p.id == only)
+                  summary
+                      ? {
+                          'id': p.id,
+                          'name': p.name,
+                          'url': p.url,
+                          'steps': [
+                            for (var i = 0; i < p.steps.length; i++)
+                              {
+                                'number': i + 1,
+                                'id': p.steps[i].id,
+                                'name': p.steps[i].label,
+                                'action': p.steps[i].action.name,
+                              },
+                          ],
+                          'records': [
+                            for (final r in p.records) _recordSummary(p, r),
+                          ],
+                        }
+                      : {
+                          ...p.toJson(),
+                          'records': [
+                            for (final r in p.records) _recordJson(p, r),
+                          ],
+                        },
+            ],
+            'busy': service.busy,
+            'stage': service.stage,
+          },
+        );
+      },
+      properties: {
+        'processId': {
+          'type': 'string',
+          'description': 'Só este processo (padrão: todos).',
         },
-      ),
+        'summary': {
+          'type': 'boolean',
+          'description':
+              'true: só nome, etapas (número, id, nome, ação) e situação dos registros, sem a configuração completa. Padrão false.',
+        },
+      },
+    ),
+    command(
+      'status',
+      'Acompanhar a execução em andamento ou ver a última',
+      (input) async {
+        final wait = _waitSeconds(input, 0, max: 300);
+        if (wait > 0) await service.waitIdle(Duration(seconds: wait));
+        return CommandResult.ok(data: _statusJson(service));
+      },
+      properties: {
+        'waitSeconds': {
+          ..._waitSchema,
+          'maximum': 300,
+          'description':
+              'Espera até a execução terminar ou passar este tempo (padrão 0: responde na hora).',
+        },
+      },
     ),
     command(
       'salvarProcesso',
@@ -792,10 +945,33 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
       },
       required: ['recordId'],
     ),
-    command('parar', 'Parar a execução após a etapa atual', (input) async {
-      service.stop();
-      return const CommandResult.ok(message: 'Parada solicitada.');
-    }),
+    command(
+      'parar',
+      'Parar a execução (como o botão Parar)',
+      (input) async {
+        final running = service.busy;
+        service.stop();
+        final stopped =
+            !running ||
+            await service.waitIdle(Duration(seconds: _waitSeconds(input, 20)));
+        return CommandResult.ok(
+          message: !running
+              ? 'Nenhuma execução em andamento.'
+              : stopped
+              ? 'Execução interrompida. Confira o site antes de retomar.'
+              : 'Parada pedida; a etapa atual cria cadastro no site e termina antes de parar. Consulte acoesWeb.status.',
+          data: {'stopped': stopped, ..._statusJson(service)},
+        );
+      },
+      properties: {
+        'waitSeconds': {
+          ..._waitSchema,
+          'maximum': 120,
+          'description':
+              'Quanto esperar a execução parar (padrão 20). A espera da etapa atual termina na hora, exceto em etapas que criam cadastro (createsRecord), que terminam antes.',
+        },
+      },
+    ),
     command(
       'exportarProcesso',
       'Exportar configuração e etapas de um processo',

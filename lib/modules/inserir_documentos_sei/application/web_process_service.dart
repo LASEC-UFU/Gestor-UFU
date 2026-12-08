@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:math';
@@ -18,8 +19,23 @@ class WebProcessService extends ChangeNotifier {
     this.store, {
     WebBrowserDriver? driver,
     Future<void> Function(Duration)? delay,
+    this.stepGrace = const Duration(seconds: 60),
+    this.captureLimit = const Duration(seconds: 90),
   }) : driver = driver ?? PuppeteerWebBrowserDriver(),
        _delay = delay ?? Future<void>.delayed;
+
+  /// Folga do vigia de cada operação no navegador além do tempo limite da
+  /// etapa: sem resposta nesse prazo, a etapa falha (`navegador_sem_resposta`)
+  /// em vez de deixar o registro "Em execução" para sempre.
+  final Duration stepGrace;
+
+  /// Tempo máximo de uma captura (HTML, imagem): passado, a captura fica
+  /// anotada como indisponível e a execução segue.
+  final Duration captureLimit;
+
+  /// Tempo que a operação em andamento ainda tem para terminar depois de
+  /// [stop] antes de ser abandonada.
+  static const stopGrace = Duration(milliseconds: 300);
 
   static const key = 'inserir_documentos_sei.projects.v1';
   final KeyValueStore store;
@@ -34,6 +50,15 @@ class WebProcessService extends ChangeNotifier {
   String? activeProjectId;
   double progress = 0;
   final List<String> log = [];
+
+  /// Completado por [stop]: interrompe na hora a espera da operação atual no
+  /// navegador ([_watch]).
+  Completer<void>? _abort;
+
+  /// Execução em andamento ou a última: processo, início e fim, contagens,
+  /// pasta e erro. Permite acompanhar uma execução iniciada pelo agente sem
+  /// esperar o fim ([status]).
+  Map<String, Object?>? lastRun;
 
   WebProcess project(String id) =>
       _projects.where((p) => p.id == id).firstOrNull ??
@@ -472,11 +497,148 @@ class WebProcessService extends ChangeNotifier {
     }
   }
 
+  /// Interrompe a execução: a espera da etapa atual termina na hora (a ação
+  /// já enviada ao site pode ter acontecido; o registro fica em "Conferir
+  /// resultado"). Etapas que criam cadastro ([WebStep.createsRecord]) não são
+  /// abandonadas no meio: a execução para logo depois delas, com o progresso
+  /// gravado.
   void stop() {
     _cancelled = true;
-    stage = 'Parando após a etapa atual…';
-    notifyListeners();
+    final abort = _abort;
+    if (abort != null && !abort.isCompleted) abort.complete();
+    if (busy) {
+      stage = 'Parando…';
+      notifyListeners();
+    }
   }
+
+  /// Aguarda [operation] no navegador sem deixar a execução presa: [stop]
+  /// (ou o cancelamento remoto) encerra a espera na hora quando
+  /// [interruptible], e sem resposta em [limit] a operação falha com
+  /// `navegador_sem_resposta`. A operação abandonada não é aguardada.
+  Future<T> _watch<T>(
+    Future<T> operation, {
+    required Duration limit,
+    required String what,
+    CommandExecutionContext? context,
+    bool interruptible = true,
+  }) async {
+    final done = Completer<T>();
+    void fail(Object error) {
+      if (done.isCompleted) return;
+      // A operação abandonada não age mais no site se o componente aparecer
+      // depois (por exemplo, durante a retomada).
+      driver.abandon();
+      done.completeError(error);
+    }
+
+    final timer = Timer(
+      limit,
+      () => fail(
+        CommandException(
+          'navegador_sem_resposta',
+          'O navegador não respondeu em ${limit.inSeconds} s ($what). Confira se a janela do navegador do processo está aberta e se o site não mostra um aviso esperando resposta; depois retome a partir desta etapa.',
+        ),
+      ),
+    );
+    Timer? poll;
+    if (interruptible) {
+      // Uma operação que termina junto com o pedido de parada vale: o
+      // progresso registra a etapa concluída.
+      void cancel() => Timer(
+        stopGrace,
+        () => fail(
+          const CommandException(
+            'cancelado',
+            'Execução interrompida pelo usuário.',
+          ),
+        ),
+      );
+      if (_cancelled) cancel();
+      _abort?.future.then((_) => cancel());
+      if (context != null) {
+        poll = Timer.periodic(const Duration(milliseconds: 300), (timer) {
+          if (!context.cancellationRequested) return;
+          timer.cancel();
+          cancel();
+        });
+      }
+    }
+    operation.then(
+      (value) {
+        if (!done.isCompleted) done.complete(value);
+      },
+      onError: (Object error, StackTrace stack) {
+        if (!done.isCompleted) done.completeError(error, stack);
+      },
+    );
+    try {
+      return await done.future;
+    } finally {
+      timer.cancel();
+      poll?.cancel();
+    }
+  }
+
+  /// Evidência (HTML, imagem, endereço) que nunca trava nem derruba o
+  /// registro: sem resposta, só fica anotada no log.
+  Future<void> _capture(
+    String output,
+    String name,
+    CommandExecutionContext? context, {
+    bool currentOnly = false,
+    bool interruptible = true,
+  }) async {
+    try {
+      await _watch(
+        driver.capture(output, name, currentOnly: currentOnly),
+        limit: captureLimit,
+        what: 'capturar a página ($name)',
+        context: context,
+        interruptible: interruptible,
+      );
+    } on CommandException catch (error) {
+      if (error.code == 'cancelado') rethrow;
+      _stage('Captura "$name" indisponível: ${error.message}', context);
+    } finally {
+      for (final note in driver.takeNotes()) {
+        _stage(note, context);
+      }
+    }
+  }
+
+  /// Espera (até [max]) a execução ou a seleção de componente terminar.
+  /// `true`: nada em andamento.
+  Future<bool> waitIdle(Duration max) async {
+    if (!busy) return true;
+    final done = Completer<void>();
+    void listener() {
+      if (!busy && !done.isCompleted) done.complete();
+    }
+
+    addListener(listener);
+    try {
+      await done.future.timeout(max);
+      return true;
+    } on TimeoutException {
+      return !busy;
+    } finally {
+      removeListener(listener);
+    }
+  }
+
+  /// Situação para acompanhar uma execução: em andamento, etapa atual,
+  /// progresso, últimas linhas do log e a execução atual ou a última.
+  Map<String, Object?> status({int logLines = 20}) => {
+    'busy': busy,
+    'processId': activeProjectId ?? lastRun?['processId'],
+    'stage': stage,
+    'progress': progress,
+    'log': log.length > logLines
+        ? log.sublist(log.length - logLines)
+        : [...log],
+    'lastRun': lastRun,
+  };
 
   void _check(CommandExecutionContext? context) {
     if (_cancelled || (context?.cancellationRequested ?? false)) {
@@ -703,10 +865,20 @@ class WebProcessService extends ChangeNotifier {
     }
     busy = true;
     _cancelled = false;
+    _abort = Completer<void>();
     activeProjectId = id;
     progress = 0;
     log.clear();
+    final startedAt = DateTime.now().toIso8601String();
+    lastRun = {
+      'processId': id,
+      'processName': item.name,
+      'running': true,
+      'startedAt': startedAt,
+      'recordIds': [for (final row in rows) row.id],
+    };
     notifyListeners();
+    Object? failure;
     var success = 0;
     var awaiting = 0;
     var failed = 0;
@@ -724,8 +896,18 @@ class WebProcessService extends ChangeNotifier {
         DateTime.now().microsecondsSinceEpoch.toString(),
       );
       await Directory(directory).create(recursive: true);
-      await driver.open(item);
-      await driver.startRecording();
+      await _watch(
+        driver.open(item),
+        limit: const Duration(seconds: 150),
+        what: 'abrir o navegador do processo',
+        context: context,
+      );
+      await _watch(
+        driver.startRecording(),
+        limit: const Duration(seconds: 30),
+        what: 'registrar a rede',
+        context: context,
+      );
       for (var i = 0; i < rows.length; i++) {
         _check(context);
         final row = rows[i];
@@ -762,9 +944,19 @@ class WebProcessService extends ChangeNotifier {
         // Etapa de reposicionamento em execução (antes da etapa inicial).
         int? repositioning;
         try {
-          await driver.beginRecord();
-          await driver.navigate(item.url);
-          if (item.captureArtifacts) await driver.capture(output, 'antes');
+          await _watch(
+            driver.beginRecord(),
+            limit: const Duration(seconds: 30),
+            what: 'preparar as abas do registro',
+            context: context,
+          );
+          await _watch(
+            driver.navigate(item.url),
+            limit: const Duration(seconds: 45) + stepGrace,
+            what: 'abrir ${item.url}',
+            context: context,
+          );
+          if (item.captureArtifacts) await _capture(output, 'antes', context);
           for (var n = 0; n < steps.length; n++) {
             final s = steps[n];
             final step = adjusted[item.steps[s].id] ?? item.steps[s];
@@ -781,21 +973,37 @@ class WebProcessService extends ChangeNotifier {
               );
             } else {
               _stage(title, context);
-              final switched = await driver.switchWindow(
-                step.window,
-                Duration(seconds: step.timeoutSeconds),
+              final switched = await _watch(
+                driver.switchWindow(
+                  step.window,
+                  Duration(seconds: step.timeoutSeconds),
+                ),
+                limit: Duration(seconds: step.timeoutSeconds) + stepGrace,
+                what: 'trocar de aba na etapa ${s + 1}',
+                context: context,
               );
               if (switched && step.window == 'nova') {
                 _stage('Etapas seguintes na nova aba do site.', context);
                 if (item.captureArtifacts) {
-                  await driver.capture(output, 'antes', currentOnly: true);
+                  await _capture(output, 'antes', context, currentOnly: true);
                 }
               }
               final String? read;
               try {
-                read = await driver.perform(
-                  step,
-                  step.resolve(values, documentTemplate: item.documentTemplate),
+                // Etapa que cria cadastro não é abandonada no meio por Parar:
+                // o cadastro pode ter sido feito e o progresso precisa dizer.
+                read = await _watch(
+                  driver.perform(
+                    step,
+                    step.resolve(
+                      values,
+                      documentTemplate: item.documentTemplate,
+                    ),
+                  ),
+                  limit: Duration(seconds: step.timeoutSeconds * 2) + stepGrace,
+                  what: 'etapa ${s + 1} · ${step.label}',
+                  context: context,
+                  interruptible: !step.createsRecord,
                 );
               } finally {
                 for (final note in driver.takeNotes()) {
@@ -840,17 +1048,20 @@ class WebProcessService extends ChangeNotifier {
           _check(context);
           final finished = end == total - 1;
           if (finished && item.successText.isNotEmpty) {
-            await driver.perform(
-              WebStep(
-                id: 'confirmar',
-                action: WebAction.waitText,
-                selector: 'body',
-                value: item.successText,
-              ),
-              item.successText,
+            final confirm = WebStep(
+              id: 'confirmar',
+              action: WebAction.waitText,
+              selector: 'body',
+              value: item.successText,
+            );
+            await _watch(
+              driver.perform(confirm, item.successText),
+              limit: Duration(seconds: confirm.timeoutSeconds * 2) + stepGrace,
+              what: 'conferir o texto de conclusão',
+              context: context,
             );
           }
-          if (item.captureArtifacts) await driver.capture(output, 'depois');
+          if (item.captureArtifacts) await _capture(output, 'depois', context);
           // Documento preenchido nunca é assinado pela automação: fica
           // aguardando a revisão (e a assinatura) da pessoa no site.
           await _rowResult(
@@ -891,8 +1102,18 @@ class WebProcessService extends ChangeNotifier {
             message =
                 'Reposicionamento (${item.stepTitle(repositioning)}): $message';
           }
+          // Sem resposta numa etapa que cria cadastro: o site pode ter criado.
+          if (error is CommandException &&
+              error.code == 'navegador_sem_resposta' &&
+              failedAt != null &&
+              item.steps[failedAt].createsRecord) {
+            message =
+                '$message Esta etapa cria cadastro no site: confira se ele foi criado antes de retomar.';
+          }
           try {
-            if (item.captureArtifacts) await driver.capture(output, 'erro');
+            if (item.captureArtifacts) {
+              await _capture(output, 'erro', context, interruptible: false);
+            }
           } catch (_) {}
           await _rowResult(
             id,
@@ -919,7 +1140,12 @@ class WebProcessService extends ChangeNotifier {
           // O próximo registro recomeça na aba original; as abas abertas
           // pelo site (por exemplo, o editor) ficam abertas para revisão.
           try {
-            await driver.endRecord();
+            await _watch(
+              driver.endRecord(),
+              limit: const Duration(seconds: 20),
+              what: 'voltar à aba original',
+              interruptible: false,
+            );
           } catch (_) {}
         }
         progress = (i + 1) / rows.length;
@@ -935,12 +1161,25 @@ class WebProcessService extends ChangeNotifier {
         }
       }
     } on CommandException catch (error) {
-      if (error.code != 'cancelado') rethrow;
+      if (error.code != 'cancelado') {
+        failure = error;
+        rethrow;
+      }
       stopped = true;
+    } catch (error) {
+      failure = error;
+      rethrow;
     } finally {
       try {
         if (directory.isNotEmpty && await Directory(directory).exists()) {
-          await driver.stopRecording(directory);
+          try {
+            await _watch(
+              driver.stopRecording(directory),
+              limit: const Duration(seconds: 20),
+              what: 'gravar o registro da rede',
+              interruptible: false,
+            );
+          } catch (_) {}
           await File(p.join(directory, 'resumo.json')).writeAsString(
             const JsonEncoder.withIndent('  ').convert({
               'processId': id,
@@ -960,13 +1199,32 @@ class WebProcessService extends ChangeNotifier {
       } finally {
         busy = false;
         activeProjectId = null;
-        stage = runSummary({
+        _abort = null;
+        final summary = {
           'success': success,
           'awaiting': awaiting,
           'failed': failed,
           'partial': paused,
           'cancelled': stopped,
-        });
+        };
+        stage = failure == null
+            ? runSummary(summary)
+            : 'Execução não concluída: ${failure is CommandException ? failure.message : failure}';
+        lastRun = {
+          ...?lastRun,
+          ...summary,
+          'running': false,
+          'finishedAt': DateTime.now().toIso8601String(),
+          'outputPath': directory,
+          'summary': stage,
+          if (failure != null)
+            'error': {
+              'code': failure is CommandException ? failure.code : 'erro',
+              'message': failure is CommandException
+                  ? failure.message
+                  : '$failure',
+            },
+        };
         notifyListeners();
       }
     }

@@ -163,15 +163,28 @@ A execução não começa se algum registro não tiver um campo usado pelas etap
 ou pelo modelo, ou se ele estiver vazio (campo_ausente, com o nome do registro e
 os campos que faltam): um valor vazio geraria um cadastro incompleto no site.
 
+## Avisos do site (alert, confirm)
+Um aviso aberto pelo site trava a aba até alguém responder (cliques, leituras e
+capturas esperariam para sempre). O executor responde na hora e anota no log:
+alert → OK; sair da página (beforeunload) → Sair; confirmação (confirm/prompt)
+→ Cancelar, ou OK se a etapa que a abriu tem acceptDialog true ("Aceitar
+confirmação do site", só para ações que mexem num componente). Se uma etapa
+falhar, a mensagem traz "O site mostrou: ..." com os avisos dela e da anterior
+(ex.: validação depois de Salvar). Sem resposta do navegador numa operação
+(tempo limite da etapa ×2 + folga), a etapa falha com navegador_sem_resposta e
+o registro fica retomável; o registro nunca fica "Em execução" para sempre.
+
 ## Pela IA
-acoesWeb.listar retorna processos, etapas, registros e resultados.
+acoesWeb.listar retorna processos, etapas, registros e resultados; processId
+filtra um processo e summary true devolve só etapas (número, id, nome, ação) e
+a situação dos registros (use para economizar).
 acoesWeb.salvarProcesso recebe process:{name,url,steps,documentTemplate,
 successText,...}; omitir id cria um processo, informar id atualiza. steps pode
 ser uma sequência completa (cada etapa aceita window e, em fillEditor, save).
 acoesWeb.adicionarEtapa, atualizarEtapa, reordenarEtapas (stepIds), removerEtapa
 permitem montar a sequência aos poucos. Use processId de listar e os IDs das etapas.
-Cada etapa aceita também target, saveAs (read), runOnResume, createsRecord e
-skipIfField. Prefira target em ícones e botões (o nome que a pessoa vê) e
+Cada etapa aceita também target, saveAs (read), runOnResume, createsRecord,
+skipIfField e acceptDialog. Prefira target em ícones e botões (o nome que a pessoa vê) e
 framePath pelo nome do iframe.
 acoesWeb.salvarModeloDocumento grava só o documentTemplate e devolve os campos
 usados e os registros sem algum deles. acoesWeb.previaModelo devolve o HTML do
@@ -195,9 +208,20 @@ startStepId (ou startStepNumber, 1 = primeira) começa numa etapa e endStepId
 (ou endStepNumber) para depois de outra; com etapa inicial, recordIds pode
 trazer registros falhos ou interrompidos. retomarRegistro {processId, recordId,
 fromStepId?} retoma um registro (também exige confirmação).
+Pelo agente, executarProcesso e retomarRegistro funcionam como o botão da
+tela: esperam até waitSeconds (padrão 60) e, se a execução continuar, devolvem
+running=true com a etapa atual; ela segue no navegador e a tela mostra o
+progresso e o botão Parar. Acompanhe com acoesWeb.status {waitSeconds até 300}
+(busy, stage, progress, log, lastRun com contagens/pasta/erro e os registros) e
+não dispare outra execução enquanto busy (em_execucao).
 Sem lote, há uma execução única. Sem successText, sucesso significa etapas
 concluídas, sem afirmar que o site confirmou o cadastro.
-parar interrompe após a etapa atual. Uma execução interrompida exige conferência.
+parar (botão Parar ou acoesWeb.parar {waitSeconds}) encerra na hora a espera da
+etapa atual (a ação já enviada ao site pode ter acontecido: o registro fica em
+"Conferir resultado" e retoma nela). Etapa createsRecord não é abandonada no
+meio: a execução para logo depois dela, com o progresso gravado; nesse caso
+parar devolve stopped=false e status confirma o fim. Uma execução interrompida
+exige conferência.
 Para repetir um registro desde o início, reabrirRegistro (com confirmação) o
 torna pendente; se ele já criou algo no site, prefira retomarRegistro.
 Não repita automaticamente registros concluídos, aguardando revisão ou envios
@@ -219,6 +243,7 @@ dados_invalidos, elemento_ausente, seletor_invalido, preenchimento_incompleto,
 opcao_ausente, quadro_ausente, marcacao_nao_aplicada, ajuste_ausente,
 indisponivel, editor_ausente, editor_ambiguo,
 editor_somente_leitura, formatacao_divergente, salvar_indisponivel,
-salvamento_nao_confirmado, registro_nao_encontrado, cancelado.
+salvamento_nao_confirmado, registro_nao_encontrado, navegador_sem_resposta,
+cancelado.
 ''',
 );

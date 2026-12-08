@@ -68,8 +68,9 @@ class BrowserService {
       );
       if (retry != null) return retry;
       throw StateError(
-        'O navegador da automação está aberto, mas não respondeu. Feche as '
-        'janelas extras (por exemplo, editores do SEI) e tente de novo.',
+        'O navegador da automação está aberto, mas não respondeu. Se alguma '
+        'aba mostra um aviso do site (alerta), clique em OK; feche as janelas '
+        'extras (por exemplo, editores do SEI) e tente de novo.',
       );
     }
     final exe = await findExecutable();
