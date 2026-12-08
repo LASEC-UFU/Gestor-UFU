@@ -193,6 +193,16 @@ const _avisoPage =
 <script>if (location.search.includes('inicio')) setTimeout(() => alert('Sessão: aviso ao abrir'), 50);</script>
 </body></html>''';
 
+/// Processo do SEI depois da pesquisa rápida: a árvore manda o MESMO quadro
+/// da visualização navegar para a barra de ícones (o iframe não é recriado).
+/// No puppeteer 3.16 o contexto antigo do quadro ficava valendo e tudo nele
+/// falhava com "Execution context was destroyed".
+const _visualizacaoPage =
+    '''<!doctype html><html><head><meta charset="utf-8"></head><body>
+<iframe id="ifrConteudoVisualizacao" name="ifrConteudoVisualizacao" src="/carregando" width="600" height="300"></iframe>
+<script>setTimeout(() => { document.getElementById('ifrConteudoVisualizacao').src = '/acoes'; }, 1500);</script>
+</body></html>''';
+
 /// Resultado que só aparece depois de alguns segundos (busca lenta do site).
 const _lentoPage =
     '''<!doctype html><html><head><meta charset="utf-8"></head><body>
@@ -292,6 +302,12 @@ void main() {
         request.response.write(_acoesPage);
       } else if (request.uri.path == '/aviso') {
         request.response.write(_avisoPage);
+      } else if (request.uri.path == '/visualizacao') {
+        request.response.write(_visualizacaoPage);
+      } else if (request.uri.path == '/carregando') {
+        request.response.write(
+          '<!doctype html><html><body><p id="aviso">Carregando...</p></body></html>',
+        );
       } else if (request.uri.path == '/tardio') {
         request.response.write(_tardioPage);
       } else if (request.uri.path == '/lento') {
@@ -1443,6 +1459,37 @@ void main() {
           isFalse,
         );
         expect(service.project(item.id).records.single.failedStepId, 'enviar');
+      },
+      timeout: const Timeout(Duration(minutes: 2)),
+    );
+    test(
+      'quadro interno que navega sozinho continua acessível (Incluir Documento depois da pesquisa)',
+      () async {
+        if (!available) {
+          markTestSkipped('Edge/Chrome não instalado.');
+          return;
+        }
+        final item = await process('/visualizacao', [
+          {
+            'id': 'ler_antes',
+            'action': 'read',
+            'selector': '#aviso',
+            'framePath': ['ifrConteudoVisualizacao'],
+          },
+          {
+            'id': 'incluir_documento',
+            'action': 'click',
+            'selector': '#divArvoreAcoes a[href*="documento_escolher_tipo"]',
+            'target': 'Incluir Documento',
+            'framePath': ['ifrConteudoVisualizacao'],
+            'timeoutSeconds': 15,
+          },
+        ]);
+        final result = await service.run(item.id);
+        final row = service.project(item.id).records.single;
+        expect(result['success'], 1, reason: row.message);
+        expect(row.extracted['ler_antes'], 'Carregando...');
+        expect(await own.evaluate<int>('() => window.incluiu || 0'), 1);
       },
       timeout: const Timeout(Duration(minutes: 2)),
     );
