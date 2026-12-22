@@ -1,0 +1,180 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+import 'package:file_picker/file_picker.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:webview_windows/webview_windows.dart';
+import 'package:gestor_ufu/platform/services/key_value_store.dart';
+import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
+import 'package:gestor_ufu/platform/ui/leitor_comentado/webview_local.dart';
+import '../data/contas_import.dart';
+import '../application/contas_commands.dart';
+
+class ContasPage extends StatefulWidget {
+  const ContasPage({super.key, required this.store});
+  final KeyValueStore store;
+  @override
+  State<ContasPage> createState() => _ContasPageState();
+}
+
+class _ContasPageState extends State<ContasPage> {
+  final controller = WebviewController();
+  StreamSubscription<dynamic>? messages;
+  Future<void> writing = Future.value();
+  bool initialized = false;
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_initialize());
+  }
+
+  Future<void> _initialize() async {
+    try {
+      if (!Platform.isWindows) {
+        throw StateError('O módulo de contas usa o WebView2 do Windows.');
+      }
+      await WebviewLocal.ambiente();
+      await WebviewLocal.exigirRuntime();
+      await controller.initialize();
+      messages = controller.webMessage.listen(
+        (event) => unawaited(_message(event)),
+      );
+      final html = await rootBundle.loadString('assets/contas/editor.html');
+      final engine = await rootBundle.loadString('assets/contas/engine.js');
+      await controller.loadStringContent(
+        html.replaceFirst('/*ENGINE*/', engine),
+      );
+      if (mounted) setState(() => initialized = true);
+    } catch (e) {
+      if (mounted) setState(() => error = '$e');
+    }
+  }
+
+  Future<void> _script(String source) async {
+    if (mounted && controller.value.isInitialized) {
+      await controller.executeScript(source);
+    }
+  }
+
+  Future<void> _message(dynamic event) async {
+    if (event is! Map) return;
+    try {
+      switch (event['type']) {
+        case 'ready':
+          final saved = await widget.store.readJson(contasStorageKey);
+          if (saved != null) await _script('loadBook(${jsonEncode(saved)})');
+        case 'save':
+          final data = event['data'];
+          final json = jsonEncode(data);
+          writing = writing
+              .catchError((Object _) {})
+              .then(
+                (_) =>
+                    widget.store.writeJson(contasStorageKey, jsonDecode(json)),
+              );
+          await writing;
+          await _script('window.saved()');
+        case 'import':
+          final pick = await FilePicker.platform.pickFiles(
+            type: FileType.custom,
+            allowedExtensions: ['xlsm', 'xlsx', 'json'],
+          );
+          final path = pick?.files.single.path;
+          if (path == null) return;
+          if (!mounted) return;
+          final confirmed = await showDialog<bool>(
+            context: context,
+            builder: (context) => AlertDialog(
+              title: const Text('Importar pasta de contas?'),
+              content: const Text(
+                'A pasta atual será substituída no módulo. Salve uma cópia JSON antes caso precise mantê-la. O arquivo Excel de origem será apenas lido.',
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context, false),
+                  child: const Text('Cancelar'),
+                ),
+                FilledButton(
+                  onPressed: () => Navigator.pop(context, true),
+                  child: const Text('Importar'),
+                ),
+              ],
+            ),
+          );
+          if (confirmed != true) return;
+          final data = await ContasImport.read(path);
+          await writing.catchError((Object _) {});
+          await widget.store.writeJson(contasStorageKey, data);
+          await _script('loadBook(${jsonEncode(data)})');
+        case 'export':
+          if (event['data'] == null) {
+            throw StateError('Crie ou importe uma pasta.');
+          }
+          final path = await FilePicker.platform.saveFile(
+            dialogTitle: 'Salvar cópia das contas',
+            fileName: 'contas.json',
+            type: FileType.custom,
+            allowedExtensions: ['json'],
+          );
+          if (path != null) {
+            await File(path).writeAsString(
+              const JsonEncoder.withIndent('  ').convert(event['data']),
+              flush: true,
+            );
+          }
+        case 'csv':
+          if (event['data'] == null) {
+            throw StateError('Crie ou importe uma pasta.');
+          }
+          final path = await FilePicker.platform.saveFile(
+            fileName: 'contas.csv',
+            type: FileType.custom,
+            allowedExtensions: ['csv'],
+          );
+          if (path != null) {
+            final raw = await controller.executeScript('window.csvData()');
+            final text = '$raw';
+            await File(path).writeAsString('\uFEFF$text', flush: true);
+          }
+        case 'ofx':
+          final pick = await FilePicker.platform.pickFiles(
+            type: FileType.custom,
+            allowedExtensions: ['ofx', 'csv', 'txt'],
+          );
+          final path = pick?.files.single.path;
+          if (path == null) return;
+          final bytes = await File(path).readAsBytes();
+          String text;
+          try {
+            text = utf8.decode(bytes);
+          } on FormatException {
+            text = latin1.decode(bytes);
+          }
+          await _script('window.importStatement(${jsonEncode(text)})');
+      }
+    } catch (e) {
+      await _script('window.saveError(${jsonEncode('$e')})');
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(messages?.cancel());
+    unawaited(controller.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => ModuleScaffold(
+    moduleId: 'contas',
+    maxWidth: double.infinity,
+    body: error != null
+        ? Center(child: SelectableText(error!))
+        : initialized
+        ? Webview(controller)
+        : const Center(child: CircularProgressIndicator()),
+  );
+}

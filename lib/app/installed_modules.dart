@@ -1,4 +1,5 @@
 import 'package:gestor_ufu/modules/ajusta_horarios/ajusta_horarios_module.dart';
+import 'package:gestor_ufu/modules/contas/contas_module.dart';
 import 'package:gestor_ufu/modules/audita_bancas/audita_bancas_module.dart';
 import 'package:gestor_ufu/modules/agenda_email/agenda_email_module.dart';
 import 'package:gestor_ufu/modules/diario/diario_module.dart';
@@ -29,5 +30,6 @@ void installModules([ModuleRegistry? target]) {
     ..register(AjustaHorariosModule())
     ..register(EquivalenciaModule())
     ..register(ProgressaoModule())
-    ..register(InserirDocumentosSeiModule());
+    ..register(InserirDocumentosSeiModule())
+    ..register(ContasModule());
 }

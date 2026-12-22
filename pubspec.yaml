@@ -73,6 +73,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/contas/
     - assets/web_automation/
     - assets/equivalencia/
     - assets/adjust_schedule/seed.json

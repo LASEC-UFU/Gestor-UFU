@@ -1,0 +1,56 @@
+# Contas pessoais
+
+Abra **Contas pessoais** no painel do Gestor. Use **Importar Excel / JSON** para
+ler sua pasta `.xlsm` ou `.xlsx`. O módulo não executa macros nem modifica o
+arquivo original. Os dados financeiros não fazem parte dos assets do aplicativo.
+
+O cadastro fica em `contas.workbook.v1`, no banco do Gestor. **Salvar cópia JSON**
+preserva todas as abas e o estado do módulo; **Exportar CSV da aba** salva os
+valores calculados para uso em outros programas. O JSON pode ser reimportado.
+
+| Recurso da pasta original | No módulo |
+| --- | --- |
+| Abas financeiras e BDados | Abas financeiras visíveis; auxiliares preservados na importação |
+| Congelamento E4 / E76 | Quantidade original de linhas e colunas fixas; ajustável em Congelar painéis |
+| Rolagem horizontal e vertical | Área de planilha com cabeçalhos e colunas fixos |
+| Previsto / Realizado | Mesmas colunas mensais e fórmulas importadas |
+| Somas, somas condicionais e saldos acumulados | Motor de fórmulas com referências relativas, absolutas e compartilhadas |
+| Cores condicionais por tipo e valor negativo | Regras importadas e recalculadas após edição |
+| Comentários | Indicador vermelho, leitura ao apontar e edição em Anotação |
+| Botões VBA de inserir/calcular comentário | Inserir lançamento e Recalcular anotação e parcelas |
+| Parcelamento | Projeção no previsto; virada de ano permanece pendente para escolher o ano seguinte |
+| Importação de OFX | XML/SGML, classificação lembrada e deduplicação por banco/conta/FITID |
+| Formulário de posicionar conta | Classificar pendentes com destino e memorização da descrição |
+| + e − | Expansão e recolhimento por painel ou de todos os painéis |
+| Inserção de grupos e escolha de cores | Novo painel, nomes de contas e cores de fundo/texto; totais incluídos nos balanços |
+| Edição de células | Duplo clique, F2 ou barra de fórmulas; copiar/colar intervalos TSV |
+| Organização por ano | Duplicar aba mantendo valores ou limpando entradas e notas |
+
+O valor de um lançamento é **o valor de cada parcela**, com sinal negativo para
+despesas. No realizado, não há projeção automática. O formato calculável das
+anotações é `-12.99 - 10/01 - Compra - 01/03`, seguido opcionalmente de banco,
+tipo e identificador. Texto livre é preservado; o recálculo avisa quando uma
+linha não pode ser interpretada, em vez de apagá-la.
+
+CSV bancário aceita cabeçalho `data;valor;descricao` e, opcionalmente,
+`banco;tipo;id;parcela;total`. Datas: `dd/mm/aaaa` ou `aaaa-mm-dd`. Campos entre
+aspas e valores com vírgula decimal são aceitos.
+
+O motor implementa as funções utilizadas na pasta analisada (`SUM` e `SUMIF`),
+aritmética e comparações, mais `ABS`, `ROUND`, `MIN` e `MAX`. Fórmulas não
+suportadas ou circulares mostram erro explícito. As regras legadas inválidas
+com `#REF!` são preservadas, sem produzir uma formatação inventada.
+
+Os comandos `contas.listar`, `contas.importar` e `contas.exportar` ficam disponíveis
+ao agente. A importação substitui o cadastro e exige confirmação pelo agente.
+O editor usa WebView2 no Windows.
+
+## Verificação
+
+- `node --test test/modules/contas_engine_test.cjs`
+- `dart --disable-dart-dev test/modules/contas_import_check.dart`
+- `python test/modules/contas_ui_check.py` (Playwright e Microsoft Edge instalados)
+
+Na pasta fornecida, as 1.487 fórmulas importadas foram comparadas aos valores
+salvos pelo Excel: nenhuma divergência acima de um centavo. Os arquivos privados
+e as extrações de teste ficam fora do versionamento.

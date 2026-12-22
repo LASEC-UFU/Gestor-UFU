@@ -1,0 +1,44 @@
+name: Validar módulo de contas
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/modules/contas/**'
+      - 'assets/contas/**'
+      - 'test/modules/contas*'
+      - '.github/workflows/contas-check.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: flutter pub get
+      - name: Regras financeiras
+        run: node --test test/modules/contas_engine_test.cjs
+      - name: Importação OOXML e JSON
+        run: dart --disable-dart-dev test/modules/contas_import_check.dart
+      - name: Análise estática
+        run: flutter analyze --no-pub lib/modules/contas lib/app/installed_modules.dart test/modules/contas_import_check.dart test/platform/module_registry_test.dart
+      - name: Registro do módulo
+        run: flutter test --no-pub test/platform/module_registry_test.dart
+      - name: Compilar Windows
+        run: flutter build windows --release --no-pub
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GestorUFU-contas-windows
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error

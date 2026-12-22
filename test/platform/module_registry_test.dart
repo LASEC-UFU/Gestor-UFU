@@ -26,6 +26,7 @@ void main() {
       'equivalencia-alunos',
       'progressao',
       'inserir-documentos-sei',
+      'contas',
     ]);
   });
 
