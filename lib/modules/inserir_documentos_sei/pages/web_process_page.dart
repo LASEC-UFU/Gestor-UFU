@@ -1,6 +1,5 @@
 import 'dart:convert';
 import 'dart:io';
-import 'pivic_page.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -20,7 +19,6 @@ class WebProcessPage extends StatefulWidget {
 }
 
 class _WebProcessPageState extends State<WebProcessPage> {
-  static const _pivicProcessSelection = '__pivic_process__';
   WebProcessService get service => widget.service;
   String? _selected;
   bool _loading = true;
@@ -76,12 +74,6 @@ class _WebProcessPageState extends State<WebProcessPage> {
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
     }
-  }
-
-  void _openPivicProcess() {
-    Navigator.of(context).push(
-      MaterialPageRoute<void>(builder: (_) => PivicPage(service: service)),
-    );
   }
 
   Future<void> _guard(Future<void> Function() action) async {
@@ -1840,6 +1832,19 @@ class _WebProcessPageState extends State<WebProcessPage> {
               label: const Text('Novo registro'),
             ),
             OutlinedButton.icon(
+              onPressed: service.busy || _selectedRows.length != 1
+                  ? null
+                  : () {
+                      final selectedId = _selectedRows.single;
+                      final row = item.records
+                          .where((record) => record.id == selectedId)
+                          .firstOrNull;
+                      if (row != null) _editRecord(item, row);
+                    },
+              icon: const Icon(Icons.edit_outlined),
+              label: const Text('Editar selecionado'),
+            ),
+            OutlinedButton.icon(
               onPressed: service.busy ? null : () => _importData(item),
               icon: const Icon(Icons.upload_file),
               label: const Text('Importar JSON'),
@@ -2172,11 +2177,6 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         onPressed: _importProject,
                         child: const Text('Importar processo'),
                       ),
-                      OutlinedButton.icon(
-                        onPressed: service.busy ? null : _openPivicProcess,
-                        icon: const Icon(Icons.science_outlined),
-                        label: const Text('Proposição de PIVIC'),
-                      ),
                     ],
                   ),
                 ],
@@ -2191,23 +2191,13 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     initialValue: _selected,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Processo'),
-                    items: [
-                      const DropdownMenuItem(
-                        value: _pivicProcessSelection,
-                        child: Text('Proposição de PIVIC'),
-                      ),
-                      ...service.projects.map(
+                    items: service.projects.map(
                         (p) =>
                             DropdownMenuItem(value: p.id, child: Text(p.name)),
-                      ),
-                    ],
+                      ).toList(),
                     onChanged: service.busy
                         ? null
                         : (id) {
-                            if (id == _pivicProcessSelection) {
-                              _openPivicProcess();
-                              return;
-                            }
                             setState(() {
                               _selected = id;
                               _selectedRows.clear();
