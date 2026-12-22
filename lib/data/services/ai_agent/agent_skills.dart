@@ -190,6 +190,13 @@ backup completo (.json) e preferências.
 Quando o arquivo não bater com o formato, compare com o modelo
 (`create_template`) e diga exatamente o que ajustar (aba, cabeçalho, coluna).
 
+## Extratos bancarios em Contas Pessoais
+Arquivos OFX e CSV de extrato, e PDFs que tenham camada de texto, pertencem ao
+modulo Contas Pessoais. Use `contas.importarExtrato` com o caminho do arquivo.
+Os movimentos ficam pendentes para revisao e classificacao; nao os lance
+automaticamente. PDF digitalizado como imagem requer OCR. Use `contas.importar`
+somente para importar/substituir uma pasta Excel ou JSON.
+
 ## Agendas e e-mails conectados
 O módulo `agenda-email` também funciona quando o agente é usado pelo Android: o agente e os comandos executam no Gestor UFU do computador Windows, usando as contas Google/Microsoft configuradas nele. Para pedidos de consulta ou alteração, não fique apenas em orientações de tela: use `get_skill` para `agenda-email`, depois `list_commands` com `module: agenda-email` e `run_command` com o id exato. Consulte calendários/eventos primeiro; para criar, alterar ou excluir, apresente os detalhes e aguarde confirmação explícita. Para e-mail, consulte metadados e leia somente com consentimento. Se um comando remoto falhar, reporte o erro sem alegar sucesso.
 ## Chaves compartilhadas

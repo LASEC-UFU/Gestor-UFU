@@ -213,6 +213,20 @@ const Contas = (() => {
       if(!lines.some(x=>normalized(x)===normalized(line))){lines.push(line);lines.sort((a,b)=>{const x=this.parseNotes(a)[0],y=this.parseNotes(b)[0];return x&&y?(x.month*31+x.day)-(y.month*31+y.day):0;});this.edit(row,column,undefined,lines.join('\n'));this.recalcNotes(row,column);}
       if(project&&t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);
     }
+    importBatch(transactions,keys,format='CSV') {
+      if(!Array.isArray(transactions)||!Array.isArray(keys)||transactions.length!==keys.length)throw Error('Lote de extrato inválido.');
+      let added=0,duplicates=0;
+      for(let index=0;index<transactions.length;index++){
+        const t=transactions[index],key=String(keys[index]??'');if(!key||this.data.seen.includes(key)){duplicates++;continue;}
+        this.data.seen.push(key);
+        const rule=format==='OFX'?this.data.rules.find(r=>(!r.sheet||r.sheet===this.sheet.name)&&this.matches(normalized(t.description),normalized(r.pattern))):null;
+        const year=Number(this.sheet.name.match(/\d{4}/)?.[0]),wrongYear=t.year&&year&&t.year!==year;
+        if(rule&&!wrongYear)this.insert(rule.row,t);
+        else this.data.pending.push({...t,...(wrongYear?{reason:`Ano do lançamento ${t.year}; selecione a aba correspondente.`}:{})});
+        added++;
+      }
+      return {added,duplicates};
+    }
     importOfx(text) {
       const tag=(block,name)=>new RegExp('<'+name+'>([^<\\r\\n]*)','i').exec(block)?.[1]?.trim()||'';
       const bank=tag(text,'ORG')||tag(text,'BANKID'),account=tag(text,'ACCTID');let added=0,duplicates=0;

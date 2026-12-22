@@ -247,78 +247,99 @@ class GestorUfuApp extends StatefulWidget {
   State<GestorUfuApp> createState() => _GestorUfuAppState();
 }
 
-class _GestorUfuAppState extends State<GestorUfuApp> {
+class _GestorUfuAppState extends State<GestorUfuApp> with WindowListener {
   final _updateService = WindowsUpdateService();
+  bool _checkingForUpdates = false;
 
   @override
   void initState() {
     super.initState();
+    windowManager.addListener(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_checkForUpdates());
     });
   }
 
+  @override
+  void onWindowEvent(String eventName) {
+    if (eventName == 'show') unawaited(_checkForUpdates());
+  }
+
+  @override
+  void dispose() {
+    windowManager.removeListener(this);
+    super.dispose();
+  }
+
   Future<void> _checkForUpdates() async {
-    final release = await _updateService.findUpdate();
-    if (!mounted || release == null) return;
-    final dialogContext = AppRouter.rootNavigatorKey.currentContext;
-    if (dialogContext == null || !dialogContext.mounted) return;
-    final accepted = await showDialog<bool>(
-      context: dialogContext,
-      builder: (context) => AlertDialog(
-        icon: const Icon(Icons.system_update_alt_rounded, size: 34),
-        title: Text('Nova versão ${release.version} disponível'),
-        content: SizedBox(
-          width: 480,
-          child: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text(
-                  'A versão instalada pode ser atualizada. O Gestor UFU será '
-                  'fechado durante a instalação e reaberto ao final.',
-                ),
-                const SizedBox(height: 16),
-                const Text(
-                  'Seus dados e o caminho do banco compartilhado são mantidos '
-                  'nas preferências locais e permanecem configurados.',
-                ),
-                if (release.notes.isNotEmpty) ...[
-                  const SizedBox(height: 16),
-                  Text(
-                    'Novidades',
-                    style: Theme.of(context).textTheme.titleSmall,
+    if (_checkingForUpdates) return;
+    _checkingForUpdates = true;
+    try {
+      final release = await _updateService.findUpdate();
+      if (!mounted || release == null) return;
+      final dialogContext = AppRouter.rootNavigatorKey.currentContext;
+      if (dialogContext == null || !dialogContext.mounted) return;
+      final accepted = await showDialog<bool>(
+        context: dialogContext,
+        builder: (context) => AlertDialog(
+          icon: const Icon(Icons.system_update_alt_rounded, size: 34),
+          title: Text('Nova versão ${release.version} disponível'),
+          content: SizedBox(
+            width: 480,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    'A versão instalada pode ser atualizada. O Gestor UFU será '
+                    'fechado durante a instalação e reaberto ao final.',
                   ),
-                  const SizedBox(height: 6),
-                  Text(release.notes),
+                  const SizedBox(height: 16),
+                  const Text(
+                    'Seus dados e o caminho do banco compartilhado são mantidos '
+                    'nas preferências locais e permanecem configurados.',
+                  ),
+                  if (release.notes.isNotEmpty) ...[
+                    const SizedBox(height: 16),
+                    Text(
+                      'Novidades',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 6),
+                    Text(release.notes),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('Agora não'),
+            ),
+            FilledButton.icon(
+              onPressed: () => Navigator.of(context).pop(true),
+              icon: const Icon(Icons.download_rounded),
+              label: const Text('Atualizar'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('Agora não'),
-          ),
-          FilledButton.icon(
-            onPressed: () => Navigator.of(context).pop(true),
-            icon: const Icon(Icons.download_rounded),
-            label: const Text('Atualizar'),
-          ),
-        ],
-      ),
-    );
-    if (accepted != true || !mounted) return;
-    final currentContext = AppRouter.rootNavigatorKey.currentContext;
-    if (currentContext == null || !currentContext.mounted) return;
-    await showDialog<void>(
-      context: currentContext,
-      barrierDismissible: false,
-      builder: (_) =>
-          _UpdateInstallDialog(release: release, updateService: _updateService),
-    );
+      );
+      if (accepted != true || !mounted) return;
+      final currentContext = AppRouter.rootNavigatorKey.currentContext;
+      if (currentContext == null || !currentContext.mounted) return;
+      await showDialog<void>(
+        context: currentContext,
+        barrierDismissible: false,
+        builder: (_) => _UpdateInstallDialog(
+          release: release,
+          updateService: _updateService,
+        ),
+      );
+    } finally {
+      _checkingForUpdates = false;
+    }
   }
 
   @override

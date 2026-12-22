@@ -9,6 +9,7 @@ import 'package:gestor_ufu/platform/services/key_value_store.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
 import 'package:gestor_ufu/platform/ui/leitor_comentado/webview_local.dart';
 import '../data/contas_import.dart';
+import '../data/contas_statement_import.dart';
 import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
 
@@ -157,20 +158,26 @@ class _ContasPageState extends State<ContasPage> {
           }
           final pick = await FilePicker.platform.pickFiles(
             type: FileType.custom,
-            allowedExtensions: ['ofx', 'csv', 'txt'],
+            allowedExtensions: ['ofx', 'csv', 'txt', 'pdf'],
             initialDirectory: initialDirectory,
           );
           final path = pick?.files.single.path;
           if (path == null) return;
-          final bytes = await File(path).readAsBytes();
-          String text;
-          try {
-            text = utf8.decode(bytes);
-          } on FormatException {
-            text = latin1.decode(bytes);
-          }
+          final workbook = event['data'] as Map?;
+          final sheets = workbook?['sheets'] as List? ?? const [];
+          final active = (workbook?['active'] as num?)?.toInt() ?? 0;
+          final activeSheet = active >= 0 && active < sheets.length
+              ? sheets[active] as Map?
+              : null;
+          final defaultYear = int.tryParse('${activeSheet?['name'] ?? ''}');
+          final batch = await ContasStatementImport.read(
+            path,
+            defaultYear: defaultYear,
+          );
           await _script(
-            'window.importStatement(${jsonEncode(text)}, ${jsonEncode(path)})',
+            'window.importStatementBatch(${jsonEncode(batch.transactions)}, '
+            '${jsonEncode(batch.keys)}, ${jsonEncode(batch.format)}, '
+            '${jsonEncode(path)})',
           );
       }
     } catch (e) {
