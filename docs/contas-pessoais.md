@@ -8,9 +8,26 @@ O cadastro fica em `contas.workbook.v1`, no banco do Gestor. **Salvar cópia JSO
 preserva todas as abas e o estado do módulo; **Exportar CSV da aba** salva os
 valores calculados para uso em outros programas. O JSON pode ser reimportado.
 
+Selecione uma célula mensal e use **Valor novo**, **Copiar mês anterior** ou
+**Copiar e editar**. A cópia utiliza o valor calculado da mesma linha e do mesmo
+tipo de coluna (previsto/realizado), sem vincular fórmulas ou copiar anotações.
+O duplo clique também oferece esses modos. Em janeiro, a cópia utiliza dezembro
+da aba do ano anterior. O balanço de janeiro soma automaticamente o balanço de
+dezembro do ano anterior ao resultado de janeiro, com previsto e realizado separados.
+
+Ao criar o próximo ano, escolha copiar todos os dados ou somente a estrutura e
+as fórmulas. Para apagar vários campos de um painel, arraste sobre as células
+ou use Shift + clique e pressione **Apagar valores e notas selecionados**.
+Nomes, cores e totais dos painéis são preservados; Desfazer recupera a exclusão.
+
+Uma carga privada preparada em `%LOCALAPPDATA%/GestorUFU/Contas/preenchimento-pendente.json`
+é aplicada ao abrir o módulo e consumida uma única vez. O cadastro anterior é
+copiado para a mesma pasta antes da substituição. As edições posteriores ficam
+preservadas nas próximas aberturas; a planilha não é importada a cada início.
+
 | Recurso da pasta original | No módulo |
 | --- | --- |
-| Abas financeiras e BDados | Abas financeiras visíveis; auxiliares preservados na importação |
+| Abas financeiras e BDados | Somente anos nas abas; BDados migra para o banco, acessível por Configurações |
 | Congelamento E4 / E76 | Quantidade original de linhas e colunas fixas; ajustável em Congelar painéis |
 | Rolagem horizontal e vertical | Área de planilha com cabeçalhos e colunas fixos |
 | Previsto / Realizado | Mesmas colunas mensais e fórmulas importadas |

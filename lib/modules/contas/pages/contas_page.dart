@@ -9,6 +9,7 @@ import 'package:gestor_ufu/platform/services/key_value_store.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
 import 'package:gestor_ufu/platform/ui/leitor_comentado/webview_local.dart';
 import '../data/contas_import.dart';
+import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
 
 class ContasPage extends StatefulWidget {
@@ -64,7 +65,11 @@ class _ContasPageState extends State<ContasPage> {
     try {
       switch (event['type']) {
         case 'ready':
-          final saved = await widget.store.readJson(contasStorageKey);
+          await widget.store.reload();
+          final saved = await ContasBootstrap.load(
+            read: () => widget.store.readJson(contasStorageKey),
+            save: (data) => widget.store.writeJson(contasStorageKey, data),
+          );
           if (saved != null) await _script('loadBook(${jsonEncode(saved)})');
         case 'save':
           final data = event['data'];
@@ -140,9 +145,20 @@ class _ContasPageState extends State<ContasPage> {
             await File(path).writeAsString('\uFEFF$text', flush: true);
           }
         case 'ofx':
+          final settings = (event['data'] as Map?)?['settings'] as Map?;
+          final location = settings?['statementPath'] as String? ?? '';
+          String? initialDirectory;
+          if (location.isNotEmpty) {
+            if (await Directory(location).exists()) {
+              initialDirectory = location;
+            } else if (await File(location).exists()) {
+              initialDirectory = File(location).parent.path;
+            }
+          }
           final pick = await FilePicker.platform.pickFiles(
             type: FileType.custom,
             allowedExtensions: ['ofx', 'csv', 'txt'],
+            initialDirectory: initialDirectory,
           );
           final path = pick?.files.single.path;
           if (path == null) return;
@@ -153,7 +169,9 @@ class _ContasPageState extends State<ContasPage> {
           } on FormatException {
             text = latin1.decode(bytes);
           }
-          await _script('window.importStatement(${jsonEncode(text)})');
+          await _script(
+            'window.importStatement(${jsonEncode(text)}, ${jsonEncode(path)})',
+          );
       }
     } catch (e) {
       await _script('window.saveError(${jsonEncode('$e')})');

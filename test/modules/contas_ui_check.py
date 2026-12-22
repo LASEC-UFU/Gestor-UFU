@@ -46,12 +46,66 @@ with sync_playwright() as p:
     page.locator('#fields textarea').fill('Anotação livre preservada')
     page.locator('#submit').click()
     assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    page.locator(f'[data-r="{row}"][data-c="8"]').click()
+    page.locator('[data-action="copyPrevious"]').click()
+    assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
+    page.locator('[data-action="copyPreviousEdit"]').click()
+    page.locator('#fields input').fill('-20,50')
+    page.locator('#submit').click()
+    assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-20,50'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').inner_text() == '-12,99'
+    page.locator(f'[data-r="{row}"][data-c="11"]').dblclick()
+    page.locator('#fields select').select_option('previous')
+    assert page.locator('#fields input').input_value() == '-20.5'
+    assert page.locator('#fields input').get_attribute('readonly') is not None
+    page.locator('#fields select').select_option('previousEdit')
+    page.locator('#fields input').fill('1.234,56')
+    page.locator('#submit').click()
+    assert page.locator(f'[data-r="{row}"][data-c="11"]').inner_text() == '1.234,56'
+    page.locator('[data-action="newValue"]').click()
+    assert page.locator('#fields input').input_value() == ''
+    page.locator('#fields input').fill('-9')
+    page.locator('#submit').click()
+    assert page.locator(f'[data-r="{row}"][data-c="11"]').inner_text() == '-9,00'
+    page.locator('[data-action="settings"]').click()
+    assert page.locator('#dialogTitle').inner_text() == 'Configurações do banco de dados'
+    page.get_by_role('button', name='Adicionar classificação automática', exact=True).click()
+    page.locator('#fields fieldset input').fill('MERCADO*')
+    page.locator('#submit').click()
+    assert page.evaluate('book.data.rules[0].pattern') == 'MERCADO*'
+    page.locator('[data-action="settings"]').click()
+    assert page.locator('#fields fieldset input').input_value() == 'MERCADO*'
+    page.locator('#cancel').click()
     before = page.locator('[data-r="2"][data-c="5"]').bounding_box()['y']
     page.locator('#grid').evaluate('(el)=>{el.scrollTop=100;el.scrollLeft=500;}')
     after = page.locator('[data-r="2"][data-c="5"]').bounding_box()['y']
     assert abs(before - after) < 1, (before, after)
     saved = page.evaluate('JSON.parse(JSON.stringify(book.data))')
     page.evaluate('(data)=>window.loadBook(data)', saved)
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    source_year = page.evaluate('book.sheet.name')
+    page.evaluate('()=>{book.edit(4,38,1000);book.edit(4,39,900);render();}')
+    page.locator('[data-action="sheet"]').click()
+    assert page.locator('#fields input').input_value() == str(int(source_year) + 1)
+    page.locator('#submit').click()
+    assert page.evaluate('book.sheet.name') == str(int(source_year) + 1)
+    assert abs(page.evaluate('book.value(4,5)') - 987.01) < .001
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    page.evaluate('(row)=>{book.edit(Number(row),6,7,"Nota de teste");render();}', row)
+    page.locator('#grid').evaluate('(el)=>{el.scrollTop=0;el.scrollLeft=0;}')
+    first = page.locator(f'[data-r="{row}"][data-c="5"]').bounding_box()
+    last = page.locator(f'[data-r="{row}"][data-c="6"]').bounding_box()
+    page.mouse.move(first['x'] + first['width']/2, first['y'] + first['height']/2)
+    page.mouse.down()
+    page.mouse.move(last['x'] + last['width']/2, last['y'] + last['height']/2, steps=5)
+    page.mouse.up()
+    assert page.evaluate('({anchor,selection})') == {'anchor':[int(row),5], 'selection':[int(row),6]}
+    page.locator('[data-action="clearSelected"]').click()
+    assert page.evaluate('(r)=>book.value(Number(r),5)', row) == ''
+    assert page.evaluate('(r)=>book.value(Number(r),6)', row) == ''
+    assert page.evaluate('(r)=>book.cell(Number(r),5).note', row) == ''
+    page.locator('[data-action="undo"]').click()
+    assert page.evaluate('(r)=>book.value(Number(r),6)', row) == 7
     assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
     assert not errors, errors
     browser.close()

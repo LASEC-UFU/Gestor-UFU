@@ -9,21 +9,49 @@ const Contas = (() => {
   const normalized = s => String(s).replace(/\s/g,'').toUpperCase();
   const clone = value => JSON.parse(JSON.stringify(value));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy(); }
+    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances(); }
     get sheet() { return this.data.sheets[this.data.active||0]; }
     reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.ruleIndex=null; }
     migrateLegacy() {
-      if(this.data.legacyMigrated)return;const aux=this.data.sheets.find(s=>s.name==='BDados');if(!aux)return;
+      const aux=this.data.sheets.find(s=>s.name==='BDados');this.data.settings??={};if(!aux)return;
       const val=(r,c)=>this.cell(r,c,aux).v;
+      const activeName=this.sheet.name==='BDados'?String(val(1,2)):this.sheet.name;
+      this.data.settings={statementPath:String(val(3,2)||''),firstCategoryRow:Number(val(6,2))||1,lastCategoryRow:Number(val(7,2))||9999,selectedRow:Number(val(4,2))||7,selectedColumn:Number(val(5,2))||5,...this.data.settings};
+      if(!this.data.legacyMigrated){
       const count=Number(val(2,13))||0;
       for(let r=3;r<3+count;r++){const amount=val(r,4);if(amount===''||amount===undefined)continue;this.data.pending.push({amount:money(amount),day:+val(r,5),month:+val(r,6),description:String(val(r,7)||''),installment:+val(r,8)||1,total:+val(r,9)||1,bank:String(val(r,10)||''),type:String(val(r,11)||''),id:String(val(r,12)||'')});}
       for(let r=3;r<=70;r++){const pattern=val(r,15),label=val(r,16);if(!pattern||!label)continue;const item=Object.entries(this.sheet.cells).find(([key,v])=>/^C\d+$/.test(key)&&normalized(v.v)===normalized(label));if(item)this.data.rules.push({pattern:String(pattern),row:coord(item[0])[0],sheet:this.sheet.name});}
+      }
+      this.data.sheets=this.data.sheets.filter(s=>s.name!=='BDados');
+      if(!this.data.sheets.length)throw Error('O arquivo contém somente dados auxiliares, sem uma aba financeira.');
+      this.data.active=Math.max(0,this.data.sheets.findIndex(s=>s.name===activeName));
       this.data.legacyMigrated=true;
+      this.reset();
     }
     checkpoint() { this.undoStack.push(JSON.stringify(this.data)); if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[]; }
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
     edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=value.slice(1);next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=note;if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;this.reset(); }
+    previousMonthValue(r,c) {
+      if(r<=3||c<5||c>39||(c-5)%3===2)throw Error('Selecione uma célula de previsto ou realizado.');
+      let source=this.sheet,column=c-3;
+      if(c<8){source=this.data.sheets.find(s=>s.name===String(Number(this.sheet.name)-1));column=c+33;if(!source)throw Error('Janeiro exige a aba do ano anterior para copiar dezembro. Informe um valor novo.');}
+      const value=this.value(r,column,source);
+      if(typeof value!=='number'||!Number.isFinite(value))throw Error('A mesma linha no mês anterior não contém um valor numérico.');
+      return value;
+    }
+    copyPreviousMonth(r,c) {this.edit(r,c,this.previousMonthValue(r,c));}
+    linkYearBalances() {
+      for(const sheet of this.data.sheets){if(!/^\d{4}$/.test(sheet.name))continue;const previous=this.data.sheets.find(s=>s.name===String(Number(sheet.name)-1));if(!previous)continue;
+        for(const c of [5,6]){const key=ref(4,c);sheet.cells[key]={...(sheet.cells[key]||{s:0,v:''}),f:`${ref(5,c)}+'${previous.name}'!${ref(4,c+33)}`};}
+        sheet.openingBalanceSource=previous.name;
+      }this.reset();
+    }
+    clearRange(r1,c1,r2,c2) {
+      let count=0;
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2)continue;this.edit(r,c,'','');count++;}}
+      return count;
+    }
     value(r,c,s=this.sheet) {
       const key=s.name+'!'+ref(r,c);if(this.cache.has(key))return this.cache.get(key);
       if(this.visiting.has(key))throw Error('Referência circular em '+key);
@@ -149,7 +177,7 @@ const Contas = (() => {
     cloneSheet(name,clear=false) {
       if(!name.trim()||this.data.sheets.some(s=>s.name===name))throw Error('Nome de aba vazio ou já existente.');
       const sheet=clone(this.sheet);sheet.name=name;if(clear)for(const cell of Object.values(sheet.cells)){if(typeof cell.v==='number'&&!cell.f)cell.v=0;delete cell.note;}
-      this.data.sheets.push(sheet);this.data.active=this.data.sheets.length-1;this.reset();
+      this.data.sheets.push(sheet);this.data.active=this.data.sheets.length-1;this.linkYearBalances();
     }
   }
   return {Book,coord,ref,col,range,money};
