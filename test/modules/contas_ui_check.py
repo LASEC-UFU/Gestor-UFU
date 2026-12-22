@@ -16,6 +16,25 @@ with sync_playwright() as p:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_content(html)
     page.locator('[data-action="new"]').click()
+    commands = page.locator('#commandPanel [data-action], #commandPanel [data-host], #formulaBar [data-action]')
+    for button in commands.all():
+        assert button.get_attribute('title')
+        assert button.get_attribute('aria-label')
+        assert button.locator('svg').count() == 1
+    expanded_width = page.locator('#grid').bounding_box()['width']
+    toggle = page.locator('#formulaBar [data-ui="toggleCommands"]')
+    toggle.click()
+    assert not page.locator('#commandPanel').is_visible()
+    assert page.locator('#formulaBar').is_visible()
+    assert page.locator('#formula').is_visible()
+    assert page.locator('#grid').bounding_box()['width'] > expanded_width + 150
+    assert toggle.get_attribute('aria-expanded') == 'false'
+    hidden_state = page.evaluate('JSON.parse(JSON.stringify(book.data))')
+    page.evaluate('(data)=>window.loadBook(data)', hidden_state)
+    assert not page.locator('#commandPanel').is_visible()
+    page.keyboard.press('Control+F1')
+    assert page.locator('#commandPanel').is_visible()
+    assert toggle.get_attribute('aria-expanded') == 'true'
     page.locator('[data-action="panel"]').click()
     page.locator('#fields input').nth(0).fill('Despesas de teste')
     page.locator('#fields textarea').fill('Mercado\nTransporte')
@@ -108,5 +127,9 @@ with sync_playwright() as p:
     assert page.evaluate('(r)=>book.value(Number(r),6)', row) == 7
     assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
     assert not errors, errors
+    page.locator('#formulaBar [data-ui="toggleCommands"]').click()
+    page.keyboard.press('Control+z')
+    assert page.evaluate('book.data.settings.commandsCollapsed') is True
+    assert not page.locator('#commandPanel').is_visible()
     browser.close()
     print('Interface: painéis, parcelas, saldos, notas, congelamento e restauração passaram.')

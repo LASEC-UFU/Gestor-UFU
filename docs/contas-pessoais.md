@@ -4,6 +4,11 @@ Abra **Contas pessoais** no painel do Gestor. Use **Importar Excel / JSON** para
 ler sua pasta `.xlsm` ou `.xlsx`. O módulo não executa macros nem modifica o
 arquivo original. Os dados financeiros não fazem parte dos assets do aplicativo.
 
+Os comandos ficam em uma lateral recolhível, com ícones e o nome ao passar o
+mouse. O botão no início da barra de fórmulas ou **Ctrl+F1** mostra/oculta essa
+lateral; a preferência fica salva. Endereço, fórmula, cores e busca permanecem
+disponíveis na linha superior, com controles compactos e dicas de identificação.
+
 O cadastro fica em `contas.workbook.v1`, no banco do Gestor. **Salvar cópia JSON**
 preserva todas as abas e o estado do módulo; **Exportar CSV da aba** salva os
 valores calculados para uso em outros programas. O JSON pode ser reimportado.
