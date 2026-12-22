@@ -164,11 +164,23 @@ class ContasImport {
       stylesDoc,
       'fills',
     ).first.children.whereType<XmlElement>().toList();
-    Map<String, dynamic> font(XmlElement f) => {
-      'fg': color(child(f, 'color')),
-      'bold': child(f, 'b') != null,
-      'italic': child(f, 'i') != null,
-      'size': double.tryParse(child(f, 'sz')?.getAttribute('val') ?? '') ?? 11,
+    final numberFormats = {
+      for (final n in elements(stylesDoc, 'numFmt'))
+        n.getAttribute('numFmtId'): n.getAttribute('formatCode'),
+    };
+    Map<String, dynamic> font(XmlElement f, {bool differential = false}) => {
+      if (!differential || child(f, 'name') != null)
+        'font': child(f, 'name')?.getAttribute('val'),
+      if (!differential || child(f, 'u') != null)
+        'underline': child(f, 'u') != null,
+      if (!differential || child(f, 'color') != null)
+        'fg': color(child(f, 'color')),
+      if (!differential || child(f, 'b') != null) 'bold': child(f, 'b') != null,
+      if (!differential || child(f, 'i') != null)
+        'italic': child(f, 'i') != null,
+      if (!differential || child(f, 'sz') != null)
+        'size':
+            double.tryParse(child(f, 'sz')?.getAttribute('val') ?? '') ?? 11,
     };
     final styles = elements(stylesDoc, 'cellXfs').first.children
         .whereType<XmlElement>()
@@ -178,6 +190,7 @@ class ContasImport {
             ...font(fonts[int.parse(xf.getAttribute('fontId') ?? '0')]),
             'bg': color(elements(fill, 'fgColor').firstOrNull),
             'format': int.parse(xf.getAttribute('numFmtId') ?? '0'),
+            'numberFormat': numberFormats[xf.getAttribute('numFmtId')],
             'align': child(xf, 'alignment')?.getAttribute('horizontal'),
             'wrap': child(xf, 'alignment')?.getAttribute('wrapText') == '1',
           };
@@ -188,7 +201,8 @@ class ContasImport {
             .whereType<XmlElement>()
             .map(
               (d) => {
-                if (child(d, 'font') != null) ...font(child(d, 'font')!),
+                if (child(d, 'font') != null)
+                  ...font(child(d, 'font')!, differential: true),
                 'bg': color(elements(d, 'fgColor').firstOrNull),
               },
             )
