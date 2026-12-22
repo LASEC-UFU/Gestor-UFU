@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'pivic_page.dart';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
@@ -1199,6 +1200,17 @@ class _WebProcessPageState extends State<WebProcessPage> {
     return ModuleScaffold(
       moduleId: 'inserir-documentos-sei',
       actions: [
+        OutlinedButton.icon(
+          onPressed: service.busy
+              ? null
+              : () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                    builder: (_) => PivicPage(service: service),
+                  ),
+                ),
+          icon: const Icon(Icons.science_outlined),
+          label: const Text('Proposição de PIVIC'),
+        ),
         FilledButton.icon(
           onPressed: service.busy ? null : () => _projectDialog(),
           icon: const Icon(Icons.add),

@@ -613,6 +613,42 @@ abstract class CliAgentBackend extends AgentBackend {
   String? sessionId;
   Process? _process;
   String? _resolved;
+  Process? _loginProcess;
+  bool _loginCancelled = false;
+
+  /// Cancela apenas a autenticação/instalação, sem interromper conversas.
+  void cancelLogin() {
+    _loginCancelled = true;
+    final process = _loginProcess;
+    _loginProcess = null;
+    if (process == null) return;
+    // CLIs npm usam cmd.exe: encerra também os filhos (node e callback HTTP).
+    if (Platform.isWindows) {
+      unawaited(
+        Process.run('taskkill', [
+          '/PID',
+          '${process.pid}',
+          '/T',
+          '/F',
+        ]).then<void>(
+          (_) {},
+          onError: (Object _) {
+            process.kill();
+          },
+        ),
+      );
+    } else {
+      process.kill();
+    }
+  }
+
+  void _trackLoginProcess(Process process) {
+    _loginProcess = process;
+    if (_loginCancelled) {
+      cancelLogin();
+      throw AgentException('Login cancelado.');
+    }
+  }
 
   @override
   Map<String, dynamic> saveState() => {
@@ -719,14 +755,22 @@ abstract class CliAgentBackend extends AgentBackend {
           'npm_config_ignore_scripts': 'false',
       },
     );
+    _trackLoginProcess(process);
     final output = _merge(process)
         .transform(utf8.decoder)
         .transform(const LineSplitter())
         .listen((line) {
           if (line.trim().isNotEmpty) onOutput(line.trim());
         });
-    final code = await process.exitCode;
-    await output.cancel();
+    final int code;
+    try {
+      code = await process.exitCode.timeout(const Duration(minutes: 3));
+      if (identical(_loginProcess, process)) _loginProcess = null;
+    } finally {
+      if (identical(_loginProcess, process)) cancelLogin();
+      await output.cancel();
+    }
+    if (_loginCancelled) throw AgentException('Login cancelado.');
     _resolved = null;
     if (code != 0) {
       throw AgentException(
@@ -760,6 +804,7 @@ abstract class CliAgentBackend extends AgentBackend {
   /// linhas do CLI (por exemplo, o link caso o navegador não abra).
   Future<void> loginWithBrowser(void Function(String line) onOutput) async {
     final process = await _start(provider.loginArgs);
+    _trackLoginProcess(process);
     await process.stdin.close();
     final output = _merge(process)
         .transform(utf8.decoder)
@@ -770,10 +815,15 @@ abstract class CliAgentBackend extends AgentBackend {
               .trim();
           if (clean.isNotEmpty) onOutput(clean);
         });
-    _process = process;
-    final code = await process.exitCode;
-    await output.cancel();
-    _process = null;
+    final int code;
+    try {
+      code = await process.exitCode.timeout(const Duration(minutes: 3));
+      if (identical(_loginProcess, process)) _loginProcess = null;
+    } finally {
+      if (identical(_loginProcess, process)) cancelLogin();
+      await output.cancel();
+    }
+    if (_loginCancelled) throw AgentException('Login cancelado.');
     if (code != 0 || !await isLoggedIn()) {
       throw AgentException(
         'O login no ${provider.cliProductName} não foi concluído.',

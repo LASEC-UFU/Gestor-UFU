@@ -311,6 +311,38 @@ class _AiAgentPageState extends State<AiAgentPage> {
   final _apiKeyInput = TextEditingController();
   bool _hasSavedKey = false;
   bool _autoConnecting = false;
+  int _connectionAttempt = 0;
+  Timer? _connectionTimer;
+  CliAgentBackend? _loginCli;
+
+  bool _isCurrentConnection(int attempt) =>
+      mounted && attempt == _connectionAttempt;
+
+  int _beginConnection(Duration timeout) {
+    _connectionTimer?.cancel();
+    final attempt = ++_connectionAttempt;
+    _connectionTimer = Timer(timeout, () {
+      if (!_isCurrentConnection(attempt)) return;
+      _cancelConnection();
+      _loginLog(
+        'Tempo de conexão esgotado. Tente novamente ou escolha outro agente.',
+      );
+    });
+    return attempt;
+  }
+
+  void _cancelConnection() {
+    ++_connectionAttempt;
+    _connectionTimer?.cancel();
+    _loginCli?.cancelLogin();
+    _loginCli = null;
+    if (!mounted) return;
+    setState(() {
+      _connecting = false;
+      _autoConnecting = false;
+      _loginStatus = null;
+    });
+  }
 
   String get _modelKey => '${_settings.provider.name}.${_settings.mode.name}';
   List<AgentEntry> get _entries => _conv.entries;
@@ -373,6 +405,9 @@ class _AiAgentPageState extends State<AiAgentPage> {
 
   @override
   void dispose() {
+    ++_connectionAttempt;
+    _connectionTimer?.cancel();
+    _loginCli?.cancelLogin();
     _readOnlyRefresh?.cancel();
     unawaited(_lease.releaseAll());
     _lease.dispose();
@@ -751,13 +786,19 @@ class _AiAgentPageState extends State<AiAgentPage> {
   Future<void> _connect({bool silent = false}) async {
     if (_connecting) return;
     final s = _s;
+    final attempt = _beginConnection(const Duration(seconds: 45));
+    AgentBackend? pending;
     setState(() => _connecting = true);
     try {
       final previous = s.backend;
       final state = previous?.saveState();
       await previous?.cancel();
+      if (!_isCurrentConnection(attempt)) return;
       final backend = await _buildBackend(s);
+      pending = backend;
+      if (!_isCurrentConnection(attempt)) return;
       await backend.verify();
+      if (!_isCurrentConnection(attempt)) return;
       s.pendingSkillNote = null;
       // Mantém a conversa aberta (troca de modelo) ou retoma do histórico.
       if (state != null && state.isNotEmpty) {
@@ -765,9 +806,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
       } else if (s.conv.hasMessages) {
         await _restoreInto(s, backend, s.conv);
       }
+      if (!_isCurrentConnection(attempt)) return;
       _settings.autoConnect = true;
       await _settings.save();
-      if (!mounted) return;
+      if (!_isCurrentConnection(attempt)) return;
       setState(() {
         s.backend = backend;
         if (!s.conv.hasMessages) {
@@ -776,15 +818,20 @@ class _AiAgentPageState extends State<AiAgentPage> {
             ..mode = _settings.modeFor(s.provider).name;
         }
       });
+      pending = null;
       unawaited(previous?.dispose());
       if (identical(s, _s)) unawaited(_loadModels(backend));
     } on Object catch (error) {
-      if (!mounted) return;
+      if (!_isCurrentConnection(attempt)) return;
       setState(() => s.backend = null);
       _loginLog('$error');
       if (!silent || error is! AgentException) _error('$error');
     } finally {
-      if (mounted) setState(() => _connecting = false);
+      unawaited(pending?.dispose());
+      if (_isCurrentConnection(attempt)) {
+        _connectionTimer?.cancel();
+        setState(() => _connecting = false);
+      }
     }
   }
 
@@ -804,12 +851,17 @@ class _AiAgentPageState extends State<AiAgentPage> {
   }
 
   /// Conecta sozinho quando o provedor já está logado (CLI) ou tem chave
-  /// salva; se o CLI estiver instalado mas sem login, abre o navegador.
+  /// salva. Sem credenciais, deixa o usuário escolher como entrar.
   Future<void> _autoConnect() async {
-    if (!_settings.autoConnect || _backend != null || _connecting) return;
+    if (!_settings.autoConnect ||
+        _backend != null ||
+        _connecting ||
+        _autoConnecting) {
+      return;
+    }
     final provider = _settings.provider;
+    final attempt = _beginConnection(const Duration(seconds: 30));
     setState(() => _autoConnecting = true);
-    var needsBrowser = false;
     try {
       var ready = false;
       if (_settings.mode == AgentAuthMode.apiKey) {
@@ -817,17 +869,22 @@ class _AiAgentPageState extends State<AiAgentPage> {
       } else {
         final cli = _probe(provider);
         final installed = await cli.isInstalled();
+        if (!_isCurrentConnection(attempt)) return;
         ready = installed && await cli.isLoggedIn();
-        needsBrowser = installed && !ready;
       }
-      if (ready && mounted && _settings.provider == provider) {
+      if (!_isCurrentConnection(attempt)) return;
+      _connectionTimer?.cancel();
+      setState(() => _autoConnecting = false);
+      if (ready) {
         await _connect(silent: true);
       }
+    } on Object catch (error) {
+      if (_isCurrentConnection(attempt)) _loginLog('$error');
     } finally {
-      if (mounted) setState(() => _autoConnecting = false);
-    }
-    if (needsBrowser && mounted && _settings.provider == provider) {
-      await _browserLogin();
+      if (_isCurrentConnection(attempt)) {
+        _connectionTimer?.cancel();
+        setState(() => _autoConnecting = false);
+      }
     }
   }
 
@@ -856,39 +913,62 @@ class _AiAgentPageState extends State<AiAgentPage> {
   Future<void> _browserLogin() async {
     if (_connecting) return;
     final provider = _settings.provider;
+    final attempt = _beginConnection(const Duration(minutes: 3));
+    final cli = _probe(provider);
+    _loginCli = cli;
+    void log(String line) {
+      if (_isCurrentConnection(attempt)) _loginLog(line);
+    }
+
     setState(() {
       _settings.mode = AgentAuthMode.cli;
       _connecting = true;
       _loginLines.clear();
       _loginStatus = 'Verificando o ${provider.cliProductName}…';
     });
-    await _settings.save();
-    final cli = _probe(provider);
     try {
-      if (!await cli.isInstalled()) {
+      await _settings.save();
+      if (!_isCurrentConnection(attempt)) return;
+      final installed = await cli.isInstalled();
+      if (!_isCurrentConnection(attempt)) return;
+      if (!installed) {
         setState(
           () => _loginStatus = 'Instalando o ${provider.cliProductName} (npm)…',
         );
-        await cli.install(_loginLog);
+        await cli.install(log);
+        if (!_isCurrentConnection(attempt)) return;
       }
-      if (!await cli.isLoggedIn()) {
+      final loggedIn = await cli.isLoggedIn();
+      if (!_isCurrentConnection(attempt)) return;
+      if (!loggedIn) {
         setState(
           () => _loginStatus = 'Conclua o login no navegador que foi aberto…',
         );
-        await cli.loginWithBrowser(_loginLog);
+        await cli.loginWithBrowser(log);
+        if (!_isCurrentConnection(attempt)) return;
       }
+      _connectionTimer?.cancel();
+      _loginCli = null;
       setState(() {
         _connecting = false;
-        _loginStatus = 'Conectando…';
+        _loginStatus = null;
       });
       await _connect();
     } on Object catch (error) {
-      if (mounted) {
+      if (_isCurrentConnection(attempt)) {
         setState(() => _connecting = false);
         _loginLog('Erro: $error');
       }
     } finally {
-      if (mounted) setState(() => _loginStatus = null);
+      cli.cancelLogin();
+      if (_isCurrentConnection(attempt)) {
+        _connectionTimer?.cancel();
+        _loginCli = null;
+        setState(() {
+          _connecting = false;
+          _loginStatus = null;
+        });
+      }
     }
   }
 
@@ -917,6 +997,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
   /// Troca de aba. Cada agente mantém a sua sessão (conectado, com a sua
   /// conversa e até trabalhando), então voltar a ele é imediato.
   Future<void> _selectProvider(AgentProvider provider) async {
+    _cancelConnection();
     if (_orqTab || _powerShellTab) {
       setState(() {
         _orqTab = false;
@@ -2249,7 +2330,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
               padding: const EdgeInsets.only(right: 4),
               child: InkWell(
                 borderRadius: BorderRadius.circular(5),
-                onTap: _connecting ? null : () => _selectProvider(provider),
+                onTap: () => _selectProvider(provider),
                 child: Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 9,
@@ -2909,6 +2990,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
               'Conectando ao ${provider.tabLabel}…',
               style: TextStyle(color: vs.muted),
             ),
+            TextButton(
+              onPressed: _cancelConnection,
+              child: const Text('Cancelar conexão'),
+            ),
           ],
         ),
       );
@@ -2979,6 +3064,10 @@ class _AiAgentPageState extends State<AiAgentPage> {
                 ),
               ],
               if (_loginStatus != null) ...[
+                TextButton(
+                  onPressed: _cancelConnection,
+                  child: const Text('Cancelar login'),
+                ),
                 const SizedBox(height: 16),
                 Text(
                   _loginStatus!,

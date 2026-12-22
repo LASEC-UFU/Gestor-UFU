@@ -6,6 +6,12 @@ const webProcessSkill = ModuleSkill(
       'Criar pela interface ou pela IA processos reutilizáveis com ações em componentes HTML e lotes JSON.',
   body: '''
 ## Processo configurável
+O botão Proposição de PIVIC abre um cadastro guiado persistente por proposta,
+com PDF, chamada, coordenador, unidade, até três alunos, roteiro de oito etapas,
+assinaturas conforme orientador servidor/substituto ou pós-graduando, datas de
+recebimento e prazos de 30 dias, número SEI e registro da declaração.
+O limite local é cinco propostas por coordenador/chamada. O roteiro acompanha
+ações realizadas pelo usuário no SEI; não executa assinaturas ou encaminhamentos.
 Novo processo: nome, URL http/https, texto que confirma a conclusão (opcional),
 intervalo entre registros e pasta de resultados. Cada etapa tem action,
 selector (ID, #id ou CSS), value (texto ou {{campo}} do lote), nome e tempo limite.
