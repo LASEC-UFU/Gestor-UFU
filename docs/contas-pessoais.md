@@ -9,6 +9,15 @@ mouse. O botão no início da barra de fórmulas ou **Ctrl+F1** mostra/oculta es
 lateral; a preferência fica salva. Endereço, fórmula, cores e busca permanecem
 disponíveis na linha superior, com controles compactos e dicas de identificação.
 
+**Ctrl++** amplia e **Ctrl+-** reduz letras, linhas e colunas da planilha em
+passos de 10%, entre 50% e 200%. **Ctrl+0** restaura 100%. Os controles também
+ficam em Visualização na lateral, e o percentual aparece no rodapé. O zoom fica
+salvo e não altera os dados nem a formatação original das células.
+
+Cards fechados mostram **+**; cards abertos mostram **−**. Ao abrir um card,
+suas linhas aparecem mesmo quando vieram ocultas da planilha Excel. A correção
+do estado antigo é automática ao carregar o cadastro existente.
+
 O cadastro fica em `contas.workbook.v1`, no banco do Gestor. **Salvar cópia JSON**
 preserva todas as abas e o estado do módulo; **Exportar CSV da aba** salva os
 valores calculados para uso em outros programas. O JSON pode ser reimportado.

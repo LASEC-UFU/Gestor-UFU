@@ -9,7 +9,7 @@ const Contas = (() => {
   const normalized = s => String(s).replace(/\s/g,'').toUpperCase();
   const clone = value => JSON.parse(JSON.stringify(value));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances(); }
+    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility(); }
     get sheet() { return this.data.sheets[this.data.active||0]; }
     reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.ruleIndex=null; }
     migrateLegacy() {
@@ -105,10 +105,19 @@ const Contas = (() => {
       }
       const result={...base,...cell.custom};this.styleCache.set(key,result);return result;
     }
+    migratePanelVisibility() {
+      for(const s of this.data.sheets){if(s.panelVisibilityMigrated)continue;
+        const starts=Object.entries(s.cells).filter(([k,v])=>/^B\d+$/.test(k)&&['+','-'].includes(v.v)).map(([k])=>coord(k)[0]).sort((a,b)=>a-b),collapsed=new Set(s.collapsed||[]);
+        const last=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
+        starts.forEach((start,i)=>{const end=starts[i+1]||last+1,children=[];for(let r=start+1;r<end;r++)if(this.cell(r,3,s).v!=='')children.push(r);
+          if(children.length&&children.every(r=>s.rows?.[r]?.hidden))collapsed.add(start);
+        });s.collapsed=[...collapsed];s.panelVisibilityMigrated=true;
+      }
+    }
     toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row))a.delete(row);else a.add(row);this.sheet.collapsed=[...a];}
     visibleRows() {
-      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let hide=false;
-      for(let r=1;r<=limit;r++){const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){hide=false;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&!s.rows?.[r]?.hidden)out.push(r);}return out;
+      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let hide=false,inPanel=false;
+      for(let r=1;r<=limit;r++){const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
     }
     addPanel(name,labels,bg,fg) {
       if(!name.trim()||!labels.length)throw Error('Informe nome e contas do painel.');

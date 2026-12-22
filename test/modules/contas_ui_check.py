@@ -16,6 +16,30 @@ with sync_playwright() as p:
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.set_content(html)
     page.locator('[data-action="new"]').click()
+    original_cell = page.locator('[data-r="7"][data-c="5"]').bounding_box()
+    original_bar = page.locator('#formulaBar').bounding_box()
+    page.keyboard.press('Control+Equal')
+    assert page.locator('#zoomIndicator').inner_text() == '110%'
+    enlarged_cell = page.locator('[data-r="7"][data-c="5"]').bounding_box()
+    assert enlarged_cell['width'] > original_cell['width'] * 1.08
+    assert enlarged_cell['height'] > original_cell['height'] * 1.08
+    assert page.locator('#formulaBar').bounding_box()['height'] == original_bar['height']
+    page.keyboard.press('Control+-')
+    assert page.locator('#zoomIndicator').inner_text() == '100%'
+    page.locator('#formula').focus()
+    page.locator('#formula').fill('=1+2')
+    page.keyboard.press('Control+Shift+Equal')
+    assert page.locator('#zoomIndicator').inner_text() == '110%'
+    assert page.locator('#formula').input_value() == '=1+2'
+    zoom_state = page.evaluate('JSON.parse(JSON.stringify(book.data))')
+    page.evaluate('(data)=>window.loadBook(data)', zoom_state)
+    assert page.locator('#zoomIndicator').inner_text() == '110%'
+    page.keyboard.press('Control+0')
+    assert page.locator('#zoomIndicator').inner_text() == '100%'
+    page.locator('[data-ui="zoomOut"]').click()
+    assert page.locator('#zoomIndicator').inner_text() == '90%'
+    page.locator('[data-ui="zoomReset"]').click()
+    assert page.locator('#zoomIndicator').inner_text() == '100%'
     commands = page.locator('#commandPanel [data-action], #commandPanel [data-host], #formulaBar [data-action]')
     for button in commands.all():
         assert button.get_attribute('title')
