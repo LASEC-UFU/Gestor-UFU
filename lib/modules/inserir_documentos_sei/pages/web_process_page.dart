@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/rich_text_preview.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
 
@@ -23,6 +24,13 @@ class _WebProcessPageState extends State<WebProcessPage> {
   String? _selected;
   bool _loading = true;
   final _selectedRows = <String>{};
+
+  /// Registro usado na prévia do modelo do documento (`null`: campos).
+  String? _previewRecordId;
+
+  /// Etapas escolhidas na aba Execução (`null`: a primeira / até o fim).
+  String? _startStepId;
+  String? _endStepId;
 
   @override
   void initState() {
@@ -53,6 +61,13 @@ class _WebProcessPageState extends State<WebProcessPage> {
       _selectedRows.removeWhere(
         (id) => !(current?.records.any((r) => r.id == id) ?? false),
       );
+      if (!(current?.records.any((r) => r.id == _previewRecordId) ?? false)) {
+        _previewRecordId = null;
+      }
+      bool missing(String? id) =>
+          id != null && !(current?.steps.any((s) => s.id == id) ?? false);
+      if (missing(_startStepId)) _startStepId = null;
+      if (missing(_endStepId)) _endStepId = null;
     });
   }
 
@@ -105,6 +120,154 @@ class _WebProcessPageState extends State<WebProcessPage> {
       ) ??
       false;
 
+  /// Pergunta com várias saídas: devolve a chave do botão escolhido (o
+  /// último em destaque) ou `null` em Cancelar.
+  Future<String?> _choose(
+    String title,
+    String text,
+    Map<String, String> options,
+  ) => showDialog<String>(
+    context: context,
+    builder: (context) => AlertDialog(
+      title: Text(title),
+      content: SizedBox(
+        width: 560,
+        child: SingleChildScrollView(child: Text(text)),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('Cancelar'),
+        ),
+        for (final entry in options.entries)
+          entry.key == options.keys.last
+              ? FilledButton(
+                  onPressed: () => Navigator.pop(context, entry.key),
+                  child: Text(entry.value),
+                )
+              : TextButton(
+                  onPressed: () => Navigator.pop(context, entry.key),
+                  child: Text(entry.value),
+                ),
+      ],
+    ),
+  );
+
+  /// Avisa que a execução repetiria etapas que criam cadastro no site.
+  /// `true`: a pessoa confirmou criar outro.
+  Future<bool> _confirmDuplicate(
+    WebProcess item,
+    List<WebDuplicateRisk> risks,
+  ) async =>
+      await _choose(
+        'Criar outro cadastro no site?',
+        '${risks.take(5).map(item.duplicateMessage).join('\n\n')}'
+            '${risks.length > 5 ? '\n\nE mais ${risks.length - 5} registro(s).' : ''}'
+            '\n\nPara não duplicar, cancele e use "Retomar" no menu do registro.',
+        {'duplicate': 'Executar mesmo assim (criar outro)'},
+      ) ==
+      'duplicate';
+
+  String _planText(WebProcess item, List<int> plan, int start) => plan
+      .map(
+        (i) =>
+            '${i + 1}. ${item.steps[i].label}${i < start ? ' (reposicionamento)' : ''}',
+      )
+      .join('\n');
+
+  /// Executa [row] a partir da etapa [start] (as anteriores não rodam, exceto
+  /// as de reposicionamento).
+  Future<void> _resume(WebProcess item, WebRecord row, int start) async {
+    final risks = item.duplicateRisks(row, item.runPlan(start: start));
+    if (risks.isNotEmpty && !await _confirmDuplicate(item, risks)) return;
+    await _guard(() async {
+      final result = await service.run(
+        item.id,
+        recordIds: [row.id],
+        startStepId: item.steps[start].id,
+        allowDuplicate: risks.isNotEmpty,
+      );
+      _message(WebProcessService.runSummary(result));
+    });
+  }
+
+  String _skippedText(WebProcess item, int start) {
+    final repositioning = item
+        .runPlan(start: start)
+        .where((i) => i < start)
+        .toList();
+    if (start == 0) return 'Todas as etapas serão executadas.';
+    return 'As etapas anteriores não serão executadas'
+        '${repositioning.isEmpty ? '.' : ', exceto o reposicionamento:\n${_planText(item, repositioning, start)}'}';
+  }
+
+  /// "Retomar de onde parou": etapa que falhou ou a seguinte à última
+  /// concluída.
+  Future<void> _resumeWhereStopped(WebProcess item, WebRecord row) async {
+    final start = item.resumeIndex(row);
+    if (start == null) return;
+    if (await _confirm(
+      'Retomar ${row.label}?',
+      'Começa na ${item.stepTitle(start)}. ${_skippedText(item, start)}',
+    )) {
+      await _resume(item, row, start);
+    }
+  }
+
+  /// Escolha da etapa para retomar [row]; devolve o índice.
+  Future<int?> _resumeStepDialog(WebProcess item, WebRecord row) {
+    var start = item.resumeIndex(row) ?? 0;
+    return showDialog<int>(
+      context: context,
+      builder: (context) => StatefulBuilder(
+        builder: (context, update) {
+          return AlertDialog(
+            title: Text('Retomar ${row.label}'),
+            content: SizedBox(
+              width: 560,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<int>(
+                    initialValue: start,
+                    isExpanded: true,
+                    decoration: const InputDecoration(
+                      labelText: 'Começar na etapa',
+                    ),
+                    items: [
+                      for (var i = 0; i < item.steps.length; i++)
+                        DropdownMenuItem(
+                          value: i,
+                          child: Text(
+                            '${i + 1}. ${item.steps[i].label}',
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ),
+                    ],
+                    onChanged: (v) => update(() => start = v ?? start),
+                  ),
+                  const SizedBox(height: 12),
+                  Text(_skippedText(item, start)),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(context),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(context, start),
+                child: const Text('Retomar'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
   Future<void> _projectDialog([WebProcess? item]) async {
     final name = TextEditingController(text: item?.name ?? '');
     final url = TextEditingController(text: item?.url ?? '');
@@ -117,6 +280,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
       text: '${(item?.delayMaxMs ?? 2800) / 1000}',
     );
     var capture = item?.captureArtifacts ?? true;
+    var autoApplyFixes = item?.autoApplyFixes ?? false;
     final form = GlobalKey<FormState>();
     final result = await _editorDialog<Map<String, dynamic>>(
       builder: (context) => StatefulBuilder(
@@ -226,6 +390,17 @@ class _WebProcessPageState extends State<WebProcessPage> {
                       value: capture,
                       onChanged: (v) => update(() => capture = v),
                     ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: const Text(
+                        'Aplicar ajustes automáticos dos componentes',
+                      ),
+                      subtitle: const Text(
+                        'Quando um componente é achado em outro quadro ou pelo nome visível, a etapa é corrigida na hora (com desfazer). Desligado: o ajuste fica como sugestão na aba Etapas.',
+                      ),
+                      value: autoApplyFixes,
+                      onChanged: (v) => update(() => autoApplyFixes = v),
+                    ),
                   ],
                 ),
               ),
@@ -252,6 +427,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
                       (double.parse(maxDelay.text.replaceAll(',', '.')) * 1000)
                           .round(),
                   'captureArtifacts': capture,
+                  'autoApplyFixes': autoApplyFixes,
                 });
               },
               child: const Text('Salvar processo'),
@@ -391,12 +567,20 @@ class _WebProcessPageState extends State<WebProcessPage> {
   Future<void> _stepDialog(WebProcess item, [WebStep? old]) async {
     final name = TextEditingController(text: old?.name ?? '');
     final selector = TextEditingController(text: old?.selector ?? '');
+    final target = TextEditingController(text: old?.target ?? '');
     final value = TextEditingController(text: old?.value ?? '');
     final timeout = TextEditingController(text: '${old?.timeoutSeconds ?? 30}');
+    final saveAs = TextEditingController(text: old?.saveAs ?? '');
+    final skipIf = TextEditingController(text: old?.skipIfField ?? '');
+    var runOnResume = old?.runOnResume ?? false;
+    var createsRecord = old?.createsRecord ?? false;
+    var acceptDialog = old?.acceptDialog ?? false;
     var action = old?.action ?? WebAction.fill;
     var actionWasChosen = old != null;
     var transform = old?.transform ?? 'none';
-    var framePath = old?.framePath ?? <int>[];
+    var framePath = old?.framePath ?? <Object>[];
+    var window = old?.window ?? '';
+    var save = old?.save ?? false;
     var picking = false;
     String? error;
     final form = GlobalKey<FormState>();
@@ -441,17 +625,31 @@ class _WebProcessPageState extends State<WebProcessPage> {
                               actionWasChosen = true;
                             }),
                     ),
-                    if (action.needsSelector) ...[
+                    if (action.usesSelector) ...[
                       const SizedBox(height: 12),
                       TextFormField(
                         controller: selector,
-                        decoration: const InputDecoration(
-                          labelText: 'ID ou seletor do componente HTML',
-                          hintText: 'Ex.: #nome, id=nome ou input[name="nome"]',
+                        decoration: InputDecoration(
+                          labelText: switch (action) {
+                            WebAction.fillEditor ||
+                            WebAction.saveEditor => 'Raiz do editor (opcional)',
+                            WebAction.key =>
+                              'Componente que recebe a tecla (opcional)',
+                            _ => 'ID ou seletor do componente HTML',
+                          },
+                          hintText: switch (action) {
+                            WebAction.fillEditor || WebAction.saveEditor =>
+                              'Vazio: detecta a área .ck-editor__editable editável',
+                            WebAction.key =>
+                              'Vazio: o componente que estiver em foco',
+                            _ => 'Ex.: #nome, id=nome ou input[name="nome"]',
+                          },
                         ),
                         validator: (v) =>
-                            action.needsSelector && (v ?? '').trim().isEmpty
-                            ? 'Selecione um componente.'
+                            action.needsSelector &&
+                                (v ?? '').trim().isEmpty &&
+                                target.text.trim().isEmpty
+                            ? 'Selecione um componente ou informe o nome visível.'
                             : null,
                       ),
                       Align(
@@ -476,6 +674,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                     );
                                     if (!dialogContext.mounted) return;
                                     selector.text = picked.selector;
+                                    if (picked.target.isNotEmpty) {
+                                      target.text = picked.target;
+                                    }
                                     if (name.text.isEmpty) {
                                       name.text = picked.label;
                                     }
@@ -510,40 +711,87 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                 },
                         ),
                       ),
+                      if (action != WebAction.fillEditor)
+                        TextFormField(
+                          controller: target,
+                          decoration: const InputDecoration(
+                            labelText: 'Nome visível do componente (opcional)',
+                            hintText: 'Ex.: Incluir Documento, Salvar, Público',
+                            helperText:
+                                'Como a pessoa vê o componente (título, texto, rótulo ou dica). Usado quando o seletor falha ou está vazio.',
+                            helperMaxLines: 2,
+                          ),
+                        ),
                       if (framePath.isNotEmpty)
                         Text(
-                          'Componente em quadro interno: ${framePath.map((i) => i + 1).join(' → ')}',
+                          'Componente em quadro interno: ${framePathLabel(framePath)} (se não estiver ali, os outros quadros também são procurados)',
                         ),
                     ],
                     const SizedBox(height: 12),
-                    TextFormField(
-                      controller: value,
-                      enabled: !const [
-                        WebAction.wait,
-                        WebAction.check,
-                        WebAction.uncheck,
-                        WebAction.read,
-                      ].contains(action),
-                      decoration: InputDecoration(
-                        labelText: switch (action) {
-                          WebAction.navigate => 'Endereço a abrir',
-                          WebAction.pause => 'Segundos de pausa',
-                          WebAction.click => 'Texto exato do botão (opcional)',
-                          WebAction.upload => 'Caminho do arquivo',
-                          _ => 'Valor',
-                        },
-                        helperText:
-                            'Texto fixo ou {{campo}} para usar um valor de cada registro.',
+                    if (action == WebAction.key)
+                      DropdownButtonFormField<String>(
+                        initialValue: webKeyName(value.text) ?? 'Enter',
+                        decoration: const InputDecoration(
+                          labelText: 'Tecla',
+                          helperText:
+                              'Ex.: Seta para baixo e depois Enter para escolher a primeira sugestão de um campo de busca.',
+                        ),
+                        items: [
+                          for (final key in webKeys.entries)
+                            DropdownMenuItem(
+                              value: key.key,
+                              child: Text(key.value),
+                            ),
+                        ],
+                        onChanged: (v) => value.text = v ?? 'Enter',
+                      )
+                    else
+                      TextFormField(
+                        controller: value,
+                        enabled: action.usesValue,
+                        minLines: 1,
+                        maxLines: action == WebAction.fillEditor ? 6 : 1,
+                        style: action == WebAction.fillEditor
+                            ? const TextStyle(
+                                fontFamily: 'Consolas',
+                                fontSize: 12,
+                              )
+                            : null,
+                        decoration: InputDecoration(
+                          labelText: switch (action) {
+                            WebAction.navigate => 'Endereço a abrir',
+                            WebAction.pause => 'Segundos de pausa',
+                            WebAction.click =>
+                              'Texto exato do elemento (opcional)',
+                            WebAction.type => 'Texto a digitar',
+                            WebAction.upload => 'Caminho do arquivo',
+                            WebAction.fillEditor =>
+                              'Modelo HTML da etapa (opcional)',
+                            _ => 'Valor',
+                          },
+                          helperText: switch (action) {
+                            WebAction.fillEditor =>
+                              'Vazio: usa o modelo do documento do processo (aba Configuração).',
+                            WebAction.type =>
+                              'Digita tecla por tecla, como uma pessoa. Use em campos de busca que mostram sugestões. Aceita {{campo}}.',
+                            WebAction.click =>
+                              'Com texto, aguarda até a espera máxima um elemento visível com esse texto, inclusive na lista de sugestões do último campo digitado.',
+                            _ =>
+                              'Texto fixo ou {{campo}} para usar um valor de cada registro.',
+                          },
+                          helperMaxLines: 2,
+                        ),
                       ),
-                    ),
-                    if (item.fields.isNotEmpty)
+                    if (item.fields.isNotEmpty && action != WebAction.key)
                       Wrap(
                         spacing: 6,
                         children: [
                           for (final field in item.fields)
                             ActionChip(
                               label: Text('{{$field}}'),
-                              onPressed: () => value.text = '{{$field}}',
+                              onPressed: () => action == WebAction.fillEditor
+                                  ? _insertAtCursor(value, '{{$field}}')
+                                  : value.text = '{{$field}}',
                             ),
                         ],
                       ),
@@ -553,8 +801,10 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         Expanded(
                           child: DropdownButtonFormField<String>(
                             initialValue: transform,
-                            decoration: const InputDecoration(
-                              labelText: 'Ajuste do valor',
+                            decoration: InputDecoration(
+                              labelText: action == WebAction.fillEditor
+                                  ? 'Ajuste de cada campo do lote'
+                                  : 'Ajuste do valor',
                             ),
                             items: const [
                               DropdownMenuItem(
@@ -600,6 +850,93 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    DropdownButtonFormField<String>(
+                      initialValue: window,
+                      decoration: const InputDecoration(
+                        labelText: 'Aba em que a ação acontece',
+                        helperText:
+                            'Nova aba: aguarda a aba/janela que o site abriu neste registro (por exemplo, o editor após Salvar). No fim do registro, volta à aba original.',
+                        helperMaxLines: 2,
+                      ),
+                      items: const [
+                        DropdownMenuItem(
+                          value: '',
+                          child: Text('Mesma aba da etapa anterior'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'nova',
+                          child: Text('Nova aba/janela aberta pelo site'),
+                        ),
+                        DropdownMenuItem(
+                          value: 'original',
+                          child: Text('Aba original do processo'),
+                        ),
+                      ],
+                      onChanged: (v) => update(() => window = v ?? ''),
+                    ),
+                    if (action == WebAction.read) ...[
+                      const SizedBox(height: 12),
+                      TextFormField(
+                        controller: saveAs,
+                        decoration: const InputDecoration(
+                          labelText: 'Guardar o valor lido no campo (opcional)',
+                          hintText: 'Ex.: processo_sei',
+                          helperText:
+                              'O valor vira {{campo}} do registro: usado nas etapas seguintes, ao retomar e em outros processos.',
+                          helperMaxLines: 2,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      controller: skipIf,
+                      decoration: const InputDecoration(
+                        labelText:
+                            'Pular se este campo já estiver preenchido (opcional)',
+                        hintText: 'Ex.: processo_sei',
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: runOnResume,
+                      onChanged: (v) => update(() => runOnResume = v),
+                      title: const Text('Executar também ao retomar'),
+                      subtitle: const Text(
+                        'Reposicionamento: ao retomar numa etapa posterior, roda antes dela para levar o navegador à tela certa (ex.: abrir o processo pelo número). Na execução normal, roda na sua posição.',
+                      ),
+                    ),
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      value: createsRecord,
+                      onChanged: (v) => update(() => createsRecord = v),
+                      title: const Text('Esta etapa cria um cadastro no site'),
+                      subtitle: const Text(
+                        'Executar de novo um registro que já passou por ela pede confirmação, para não duplicar o cadastro.',
+                      ),
+                    ),
+                    if (_answersDialogs(action))
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: acceptDialog,
+                        onChanged: (v) => update(() => acceptDialog = v),
+                        title: const Text('Aceitar confirmação do site (OK)'),
+                        subtitle: const Text(
+                          'Se esta etapa abrir uma pergunta do site ("Confirma…?"), responde OK. Desligado: responde Cancelar. Avisos simples são sempre fechados com OK e anotados no log.',
+                        ),
+                      ),
+                    if (action == WebAction.fillEditor)
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: save,
+                        onChanged: (v) => update(() => save = v),
+                        title: const Text(
+                          'Clicar em Salvar do editor e aguardar a confirmação',
+                        ),
+                        subtitle: const Text(
+                          'Desligado: o texto fica preenchido para você revisar e salvar. A automação nunca assina.',
+                        ),
+                      ),
                     if (error != null)
                       Padding(
                         padding: const EdgeInsets.only(top: 12),
@@ -635,10 +972,22 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           name: name.text.trim(),
                           action: action,
                           selector: selector.text.trim(),
-                          value: value.text,
+                          target: target.text.trim(),
+                          value: action == WebAction.key
+                              ? webKeyName(value.text) ?? 'Enter'
+                              : value.text,
                           transform: transform,
                           framePath: framePath,
                           timeoutSeconds: int.parse(timeout.text),
+                          window: window,
+                          save: action == WebAction.fillEditor && save,
+                          saveAs: action == WebAction.read
+                              ? webFieldName(saveAs.text)
+                              : '',
+                          runOnResume: runOnResume,
+                          createsRecord: createsRecord,
+                          skipIfField: webFieldName(skipIf.text),
+                          acceptDialog: _answersDialogs(action) && acceptDialog,
                         ),
                       );
                     },
@@ -648,7 +997,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
         ),
       ),
     );
-    for (final c in [name, selector, value, timeout]) {
+    for (final c in [name, selector, target, value, timeout, saveAs, skipIf]) {
       c.dispose();
     }
     if (result == null) return;
@@ -659,7 +1008,273 @@ class _WebProcessPageState extends State<WebProcessPage> {
         if (old != null)
           for (final step in item.steps) step.id == old.id ? result : step,
       ]);
+      // saveAs novo: registros que já tinham lido o valor recebem o campo.
+      final filled = service
+          .project(item.id)
+          .records
+          .where(
+            (r) =>
+                result.saveAs.isNotEmpty &&
+                !isBlankWebValue(r.values[result.saveAs]) &&
+                isBlankWebValue(
+                  item.records
+                      .where((o) => o.id == r.id)
+                      .firstOrNull
+                      ?.values[result.saveAs],
+                ),
+          )
+          .length;
+      if (filled > 0) {
+        _message(
+          'Campo ${result.saveAs} preenchido em $filled registro(s) com o valor já lido.',
+        );
+      }
     });
+  }
+
+  void _insertAtCursor(TextEditingController controller, String text) {
+    final selection = controller.selection;
+    final start = selection.isValid ? selection.start : controller.text.length;
+    final end = selection.isValid ? selection.end : controller.text.length;
+    controller.value = TextEditingValue(
+      text: controller.text.replaceRange(start, end, text),
+      selection: TextSelection.collapsed(offset: start + text.length),
+    );
+  }
+
+  Future<void> _templateDialog(WebProcess item) async {
+    final html = TextEditingController(text: item.documentTemplate);
+    final result = await _editorDialog<String>(
+      barrierDismissible: false,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, update) {
+          final used = templateFields(html.text);
+          return AlertDialog(
+            title: const Text('Modelo do documento'),
+            content: SizedBox(
+              width: 1100,
+              height: 560,
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: html,
+                            expands: true,
+                            maxLines: null,
+                            textAlignVertical: TextAlignVertical.top,
+                            style: const TextStyle(
+                              fontFamily: 'Consolas',
+                              fontSize: 12,
+                            ),
+                            decoration: const InputDecoration(
+                              labelText: 'HTML do modelo',
+                              alignLabelWithHint: true,
+                              border: OutlineInputBorder(),
+                              hintText:
+                                  '<p class="Texto_Alinhado_Esquerda"><strong>Nome:</strong> {{nome}}</p>',
+                            ),
+                            onChanged: (_) => update(() {}),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        const Text(
+                          'Um <p class="..."> por parágrafo; <strong> para negrito; <p class="...">&nbsp;</p> para linha em branco. {{campo|upper}} deixa só aquele campo em maiúsculas (também trim, lower, digits).',
+                        ),
+                        if (item.fields.isNotEmpty) ...[
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            runSpacing: 4,
+                            children: [
+                              for (final field in item.fields)
+                                ActionChip(
+                                  label: Text('{{$field}}'),
+                                  onPressed: () => update(
+                                    () => _insertAtCursor(html, '{{$field}}'),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 16),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Text(
+                          'Prévia formatada',
+                          style: Theme.of(context).textTheme.titleSmall,
+                        ),
+                        const SizedBox(height: 8),
+                        Expanded(
+                          child: SingleChildScrollView(
+                            child: RichTextPreview(html: html.text),
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          used.isEmpty
+                              ? 'Nenhum {{campo}} usado.'
+                              : 'Campos usados: ${used.join(', ')}',
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            actions: [
+              TextButton(
+                onPressed: () => Navigator.pop(dialogContext),
+                child: const Text('Cancelar'),
+              ),
+              FilledButton(
+                onPressed: () => Navigator.pop(dialogContext, html.text),
+                child: const Text('Salvar modelo'),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+    html.dispose();
+    if (result == null) return;
+    await _guard(() async {
+      await service.saveDocumentTemplate(item.id, result);
+      _message('Modelo do documento salvo.');
+    });
+  }
+
+  Widget _documentTemplateCard(WebProcess item) {
+    final fields = templateFields(item.documentTemplate);
+    final missing = service.missingFields(item.id, fields: fields);
+    final previewRow = item.records
+        .where((r) => r.id == _previewRecordId)
+        .firstOrNull;
+    final preview = previewRow == null
+        ? item.documentTemplate
+        : service.documentPreview(item.id, recordId: previewRow.id);
+    final usedBy = item.steps.where((s) => s.usesDocumentTemplate).length;
+    return Card(
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'Modelo do documento',
+                    style: Theme.of(context).textTheme.titleMedium,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                // O tema do app dá largura infinita aos OutlinedButton; numa
+                // Row isso espremia o título a uma letra por linha.
+                OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size(0, 44),
+                  ),
+                  onPressed: service.busy ? null : () => _templateDialog(item),
+                  icon: const Icon(Icons.edit_note),
+                  label: Text(
+                    item.documentTemplate.isEmpty
+                        ? 'Criar modelo'
+                        : 'Editar modelo',
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            Text(
+              'Texto formatado com {{campos}} do lote, usado pela ação "${WebAction.fillEditor.label}" quando a etapa não tem HTML próprio${usedBy == 0 ? '' : ' (usado por $usedBy etapa${usedBy == 1 ? '' : 's'})'}.',
+            ),
+            if (item.documentTemplate.isEmpty)
+              const Padding(
+                padding: EdgeInsets.only(top: 8),
+                child: Text('Nenhum modelo cadastrado.'),
+              )
+            else ...[
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                children: [
+                  for (final field in fields)
+                    Chip(
+                      label: Text('{{$field}}'),
+                      visualDensity: VisualDensity.compact,
+                    ),
+                ],
+              ),
+              if (missing.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(12),
+                  decoration: BoxDecoration(
+                    color: Theme.of(
+                      context,
+                    ).colorScheme.errorContainer.withValues(alpha: .6),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    'Registros sem campos do modelo (a execução não começa enquanto faltar campo):\n${missing.take(6).map((m) => '• ${m.record.label}: ${m.fields.join(', ')}').join('\n')}${missing.length > 6 ? '\n• e mais ${missing.length - 6} registro(s)' : ''}',
+                    style: TextStyle(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(height: 12),
+              Row(
+                children: [
+                  const Text('Prévia com: '),
+                  const SizedBox(width: 8),
+                  Flexible(
+                    child: DropdownButton<String?>(
+                      value: previewRow?.id,
+                      isExpanded: true,
+                      items: [
+                        const DropdownMenuItem<String?>(
+                          value: null,
+                          child: Text('Campos do modelo'),
+                        ),
+                        for (final row in item.records)
+                          DropdownMenuItem<String?>(
+                            value: row.id,
+                            child: Text(
+                              row.label,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                      ],
+                      onChanged: (id) => setState(() => _previewRecordId = id),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 460),
+                child: SingleChildScrollView(
+                  child: RichTextPreview(html: preview),
+                ),
+              ),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _editRecord(WebProcess item, [WebRecord? row]) async {
@@ -781,30 +1396,154 @@ class _WebProcessPageState extends State<WebProcessPage> {
     _message('Modelo JSON salvo.');
   });
 
-  Future<void> _execute(WebProcess item) async {
-    final ids = _selectedRows.isEmpty ? null : _selectedRows.toList();
-    final count = item.records.isEmpty
-        ? 1
-        : item.records
-              .where((r) => r.pending && (ids == null || ids.contains(r.id)))
-              .length;
-    if (count == 0) {
-      _message('Selecione registros pendentes.');
+  /// Reabre [row] desde a etapa 1. Se ele já criou cadastro no site,
+  /// oferece retomar em vez de duplicar.
+  Future<void> _reopen(WebProcess item, WebRecord row) async {
+    final risks = service.restartRisks(item.id, row.id);
+    if (risks.isEmpty) {
+      if (await _confirm(
+        'Executar este registro novamente?',
+        'Confira o resultado no site antes de repetir. O registro voltará a pendente e será executado desde a etapa 1.',
+      )) {
+        await service.resetRecord(item.id, row.id);
+      }
       return;
     }
+    final resume = item.safeResumeIndex(row);
+    final choice = await _choose(
+      'Este registro já criou cadastro no site',
+      item.duplicateMessage(risks.first),
+      {
+        'duplicate': 'Reabrir mesmo assim (criar outro)',
+        if (resume != null) 'resume': 'Retomar a partir da etapa ${resume + 1}',
+      },
+    );
+    if (choice == 'duplicate') {
+      await service.resetRecord(item.id, row.id, allowDuplicate: true);
+    } else if (choice == 'resume') {
+      await _resume(item, row, resume!);
+    }
+  }
+
+  int _stepAt(WebProcess item, String? id, int fallback) {
+    final index = id == null ? -1 : item.stepIndex(id);
+    return index < 0 ? fallback : index;
+  }
+
+  Future<void> _execute(WebProcess item) async {
+    final start = _stepAt(item, _startStepId, 0);
+    final end = _stepAt(item, _endStepId, item.steps.length - 1);
+    if (start > end) {
+      _message('A etapa final vem antes da etapa inicial.');
+      return;
+    }
+    final partial = start > 0;
+    final ids = _selectedRows.isEmpty ? null : _selectedRows.toList();
+    final rows = service.runRecords(item.id, recordIds: ids, partial: partial);
+    final count = item.records.isEmpty ? 1 : rows.length;
+    if (count == 0) {
+      _message(
+        ids == null
+            ? 'Não há registros pendentes. Para executar de novo, use "Executar todos do início".'
+            : 'Os registros selecionados já foram executados. Para executar de novo, use "Executar seleção do início".',
+      );
+      return;
+    }
+    final plan = item.runPlan(start: start, end: end);
     if (!await _confirm(
       'Executar ${item.name}?',
-      'Serão executadas ${item.steps.length} etapas para $count registro(s) em:\n${item.url}\n\n${item.steps.asMap().entries.map((e) => '${e.key + 1}. ${e.value.name.isEmpty ? e.value.action.label : e.value.name}').join('\n')}',
+      'Serão executadas ${plan.length} etapas para $count registro(s) em:\n${item.url}\n\n'
+          '${partial ? 'As etapas antes da ${start + 1} não serão executadas.\n' : ''}'
+          '${_planText(item, plan, start)}'
+          '${item.fillsDocument ? '\n\nO documento é preenchido no editor e fica aguardando a sua revisão. A automação nunca assina.' : ''}',
     )) {
       return;
     }
+    final risks = [
+      for (final row in rows)
+        if (!(start == 0 && row.restartConfirmed))
+          ...item.duplicateRisks(row, plan),
+    ];
+    if (risks.isNotEmpty && !await _confirmDuplicate(item, risks)) return;
     await _guard(() async {
-      final result = await service.run(item.id, recordIds: ids);
-      _message(
-        'Concluídos: ${result['success']} · Falhas: ${result['failed']}',
+      final result = await service.run(
+        item.id,
+        recordIds: ids,
+        startStepId: partial ? item.steps[start].id : null,
+        endStepId: end < item.steps.length - 1 ? item.steps[end].id : null,
+        allowDuplicate: risks.isNotEmpty,
       );
+      _message(WebProcessService.runSummary(result));
     });
   }
+
+  /// Executa de novo, desde a etapa 1, a seleção ou todos os registros,
+  /// inclusive os concluídos, com falha ou aguardando revisão.
+  Future<void> _restart(WebProcess item) async {
+    final end = _stepAt(item, _endStepId, item.steps.length - 1);
+    final ids = _selectedRows.isEmpty ? null : _selectedRows.toList();
+    final rows = service.runRecords(item.id, recordIds: ids, restart: true);
+    if (rows.isEmpty) {
+      _message('Não há registros no lote.');
+      return;
+    }
+    final done = rows.where((r) => !r.pending).length;
+    final plan = item.runPlan(start: 0, end: end);
+    if (!await _confirm(
+      'Executar ${item.name} desde o início?',
+      'Serão executadas ${plan.length} etapas, desde a etapa 1, para ${rows.length} registro(s) em:\n${item.url}\n\n'
+          '${done > 0 ? '$done registro(s) já executado(s) (concluídos, com falha ou aguardando) serão executados de novo: o que eles já enviaram ao site será enviado outra vez.\n\n' : ''}'
+          '${_planText(item, plan, 0)}'
+          '${item.fillsDocument ? '\n\nO documento é preenchido no editor e fica aguardando a sua revisão. A automação nunca assina.' : ''}',
+    )) {
+      return;
+    }
+    final risks = [
+      for (final row in rows)
+        if (!row.restartConfirmed) ...item.duplicateRisks(row, plan),
+    ];
+    if (risks.isNotEmpty && !await _confirmDuplicate(item, risks)) return;
+    await _guard(() async {
+      final result = await service.run(
+        item.id,
+        recordIds: ids,
+        restart: true,
+        endStepId: end < item.steps.length - 1 ? item.steps[end].id : null,
+        allowDuplicate: risks.isNotEmpty,
+      );
+      _message(WebProcessService.runSummary(result));
+    });
+  }
+
+  Widget _stepPicker(
+    WebProcess item, {
+    required String label,
+    required String? value,
+    required ValueChanged<String?> onChanged,
+    String? emptyLabel,
+  }) => SizedBox(
+    width: 320,
+    child: DropdownButtonFormField<String?>(
+      // Recria o campo quando as etapas mudam (o valor precisa existir).
+      key: ValueKey('$label:$value:${item.steps.map((s) => s.id).join(',')}'),
+      initialValue: value,
+      isExpanded: true,
+      decoration: InputDecoration(labelText: label),
+      items: [
+        if (emptyLabel != null)
+          DropdownMenuItem(value: null, child: Text(emptyLabel)),
+        for (var i = 0; i < item.steps.length; i++)
+          DropdownMenuItem(
+            value: item.steps[i].id,
+            child: Text(
+              '${i + 1}. ${item.steps[i].label}',
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+      ],
+      onChanged: service.busy ? null : onChanged,
+    ),
+  );
 
   Widget _configuration(WebProcess item) => ListView(
     padding: const EdgeInsets.all(20),
@@ -868,11 +1607,92 @@ class _WebProcessPageState extends State<WebProcessPage> {
         ),
       ),
       const SizedBox(height: 16),
+      _documentTemplateCard(item),
+      const SizedBox(height: 16),
       const Text(
         '1. Configure as etapas na ordem desejada.\n2. Importe ou cadastre os dados do lote.\n3. Confira e execute os registros pendentes.',
       ),
     ],
   );
+
+  String _stepOptions(WebStep step) => [
+    if (step.window == 'nova') ' · nova aba',
+    if (step.window == 'original') ' · aba original',
+    if (step.action == WebAction.fillEditor)
+      step.save ? ' · salva no editor' : ' · sem salvar',
+    if (step.action == WebAction.saveEditor) ' · nunca assina',
+    if (step.saveAs.isNotEmpty) ' · grava {{${step.saveAs}}}',
+    if (step.runOnResume) ' · reposicionamento',
+    if (step.createsRecord) ' · cria cadastro',
+    if (step.acceptDialog) ' · aceita confirmação do site',
+    if (step.skipIfField.isNotEmpty)
+      ' · pula se {{${step.skipIfField}}} preenchido',
+  ].join();
+
+  String _stepValue(WebStep step) {
+    if (step.usesDocumentTemplate) return '\nModelo do documento do processo';
+    if (step.value.isEmpty) return '';
+    return '\n${step.value.replaceAll(RegExp(r'\s+'), ' ')}';
+  }
+
+  /// Aviso de ajuste automático do componente: aceitar/descartar (sugestão)
+  /// ou aceitar/desfazer (já aplicado).
+  Widget _fixBanner(WebProcess item, WebStep step, WebStepFix fix) {
+    final when = DateTime.tryParse(fix.at)?.toLocal();
+    final date = when == null
+        ? ''
+        : ' em ${when.day.toString().padLeft(2, '0')}/${when.month.toString().padLeft(2, '0')} ${when.hour.toString().padLeft(2, '0')}:${when.minute.toString().padLeft(2, '0')}';
+    final location = [
+      if (fix.selector.isNotEmpty) 'seletor ${fix.selector}',
+      fix.framePath.isEmpty
+          ? 'página principal'
+          : 'quadro ${framePathLabel(fix.framePath)}',
+    ].join(' · ');
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: Colors.amber.withValues(alpha: .16),
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            fix.applied
+                ? 'Etapa ajustada automaticamente$date: $location'
+                : 'Ajuste sugerido$date: $location',
+            style: const TextStyle(fontWeight: FontWeight.w600),
+          ),
+          if (fix.reason.isNotEmpty) Text(fix.reason),
+          Wrap(
+            spacing: 8,
+            children: [
+              TextButton(
+                onPressed: service.busy
+                    ? null
+                    : () => _guard(
+                        () =>
+                            service.resolveFix(item.id, step.id, accept: true),
+                      ),
+                child: const Text('Aceitar'),
+              ),
+              TextButton(
+                onPressed: service.busy
+                    ? null
+                    : () => _guard(
+                        () =>
+                            service.resolveFix(item.id, step.id, accept: false),
+                      ),
+                child: Text(fix.applied ? 'Desfazer' : 'Descartar'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
 
   Widget _steps(WebProcess item) => Column(
     children: [
@@ -910,77 +1730,86 @@ class _WebProcessPageState extends State<WebProcessPage> {
                       horizontal: 16,
                       vertical: 4,
                     ),
-                    child: ListTile(
-                      leading: CircleAvatar(child: Text('${index + 1}')),
-                      title: Text(
-                        step.name.isEmpty ? step.action.label : step.name,
-                      ),
-                      subtitle: Text(
-                        '${step.action.label}${step.selector.isEmpty ? '' : ' · ${step.selector}'}${step.value.isEmpty ? '' : '\n${step.value}'}',
-                      ),
-                      isThreeLine: step.value.isNotEmpty,
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          IconButton(
-                            tooltip: 'Mover para cima',
-                            icon: const Icon(Icons.arrow_upward),
-                            onPressed: service.busy || index == 0
-                                ? null
-                                : () => _guard(() async {
-                                    final steps = [...item.steps];
-                                    steps.insert(
-                                      index - 1,
-                                      steps.removeAt(index),
-                                    );
-                                    await service.saveSteps(item.id, steps);
-                                  }),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ListTile(
+                          leading: CircleAvatar(child: Text('${index + 1}')),
+                          title: Text(
+                            step.name.isEmpty ? step.action.label : step.name,
                           ),
-                          IconButton(
-                            tooltip: 'Mover para baixo',
-                            icon: const Icon(Icons.arrow_downward),
-                            onPressed:
-                                service.busy || index == item.steps.length - 1
-                                ? null
-                                : () => _guard(() async {
-                                    final steps = [...item.steps];
-                                    steps.insert(
-                                      index + 1,
-                                      steps.removeAt(index),
-                                    );
-                                    await service.saveSteps(item.id, steps);
-                                  }),
+                          subtitle: Text(
+                            '${step.action.label}${step.selector.isEmpty ? '' : ' · ${step.selector}'}${step.target.isEmpty ? '' : ' · "${step.target}"'}${step.framePath.isEmpty ? '' : ' · quadro ${framePathLabel(step.framePath)}'}${_stepOptions(step)}${_stepValue(step)}',
+                            maxLines: 3,
+                            overflow: TextOverflow.ellipsis,
                           ),
-                          IconButton(
-                            tooltip: 'Editar ação',
-                            icon: const Icon(Icons.edit_outlined),
-                            onPressed: service.busy
-                                ? null
-                                : () => _stepDialog(item, step),
+                          isThreeLine: _stepValue(step).isNotEmpty,
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              IconButton(
+                                tooltip: 'Mover para cima',
+                                icon: const Icon(Icons.arrow_upward),
+                                onPressed: service.busy || index == 0
+                                    ? null
+                                    : () => _guard(() async {
+                                        final steps = [...item.steps];
+                                        steps.insert(
+                                          index - 1,
+                                          steps.removeAt(index),
+                                        );
+                                        await service.saveSteps(item.id, steps);
+                                      }),
+                              ),
+                              IconButton(
+                                tooltip: 'Mover para baixo',
+                                icon: const Icon(Icons.arrow_downward),
+                                onPressed:
+                                    service.busy ||
+                                        index == item.steps.length - 1
+                                    ? null
+                                    : () => _guard(() async {
+                                        final steps = [...item.steps];
+                                        steps.insert(
+                                          index + 1,
+                                          steps.removeAt(index),
+                                        );
+                                        await service.saveSteps(item.id, steps);
+                                      }),
+                              ),
+                              IconButton(
+                                tooltip: 'Editar ação',
+                                icon: const Icon(Icons.edit_outlined),
+                                onPressed: service.busy
+                                    ? null
+                                    : () => _stepDialog(item, step),
+                              ),
+                              IconButton(
+                                tooltip: 'Remover ação',
+                                icon: const Icon(Icons.delete_outline),
+                                onPressed: service.busy
+                                    ? null
+                                    : () async {
+                                        if (await _confirm(
+                                          'Remover ação?',
+                                          'A ação será retirada desta sequência.',
+                                        )) {
+                                          await _guard(
+                                            () => service.saveSteps(
+                                              item.id,
+                                              item.steps
+                                                  .where((s) => s.id != step.id)
+                                                  .toList(),
+                                            ),
+                                          );
+                                        }
+                                      },
+                              ),
+                            ],
                           ),
-                          IconButton(
-                            tooltip: 'Remover ação',
-                            icon: const Icon(Icons.delete_outline),
-                            onPressed: service.busy
-                                ? null
-                                : () async {
-                                    if (await _confirm(
-                                      'Remover ação?',
-                                      'A ação será retirada desta sequência.',
-                                    )) {
-                                      await _guard(
-                                        () => service.saveSteps(
-                                          item.id,
-                                          item.steps
-                                              .where((s) => s.id != step.id)
-                                              .toList(),
-                                        ),
-                                      );
-                                    }
-                                  },
-                          ),
-                        ],
-                      ),
+                        ),
+                        if (step.fix != null) _fixBanner(item, step, step.fix!),
+                      ],
                     ),
                   );
                 },
@@ -1069,7 +1898,15 @@ class _WebProcessPageState extends State<WebProcessPage> {
                               Tooltip(
                                 message: row.message,
                                 child: Chip(
-                                  label: Text(row.statusLabel),
+                                  label: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      maxWidth: 340,
+                                    ),
+                                    child: Text(
+                                      item.statusText(row),
+                                      overflow: TextOverflow.ellipsis,
+                                    ),
+                                  ),
                                   backgroundColor: switch (row.status) {
                                     'success' => Colors.green.withValues(
                                       alpha: .16,
@@ -1078,6 +1915,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                       alpha: .16,
                                     ),
                                     'review' => Colors.orange.withValues(
+                                      alpha: .16,
+                                    ),
+                                    'awaiting' => Colors.blue.withValues(
                                       alpha: .16,
                                     ),
                                     _ => null,
@@ -1114,12 +1954,26 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                       )) {
                                     await service.removeRecord(item.id, row.id);
                                   }
-                                  if (action == 'reset' &&
-                                      await _confirm(
-                                        'Executar este registro novamente?',
-                                        'Confira o resultado no site antes de repetir. O registro voltará a pendente.',
-                                      )) {
-                                    await service.resetRecord(item.id, row.id);
+                                  if (action == 'reset') {
+                                    await _reopen(item, row);
+                                  }
+                                  if (action == 'resume') {
+                                    await _resumeWhereStopped(item, row);
+                                  }
+                                  if (action == 'resumeFrom') {
+                                    final start = await _resumeStepDialog(
+                                      item,
+                                      row,
+                                    );
+                                    if (start != null) {
+                                      await _resume(item, row, start);
+                                    }
+                                  }
+                                  if (action == 'complete') {
+                                    await service.completeRecord(
+                                      item.id,
+                                      row.id,
+                                    );
                                   }
                                 }),
                                 itemBuilder: (context) => [
@@ -1127,10 +1981,34 @@ class _WebProcessPageState extends State<WebProcessPage> {
                                     value: 'edit',
                                     child: Text('Editar registro'),
                                   ),
+                                  if (row.awaiting)
+                                    const PopupMenuItem(
+                                      value: 'complete',
+                                      child: Text(
+                                        'Marcar como concluído (revisado e assinado)',
+                                      ),
+                                    ),
+                                  if (!row.pending &&
+                                      item.resumeIndex(row) != null)
+                                    PopupMenuItem(
+                                      value: 'resume',
+                                      child: Text(
+                                        'Retomar de onde parou (etapa ${item.resumeIndex(row)! + 1})',
+                                      ),
+                                    ),
+                                  if (item.steps.isNotEmpty)
+                                    const PopupMenuItem(
+                                      value: 'resumeFrom',
+                                      child: Text(
+                                        'Retomar a partir da etapa...',
+                                      ),
+                                    ),
                                   if (!row.pending)
                                     const PopupMenuItem(
                                       value: 'reset',
-                                      child: Text('Marcar como pendente'),
+                                      child: Text(
+                                        'Reabrir (executar desde a etapa 1)',
+                                      ),
                                     ),
                                   const PopupMenuItem(
                                     value: 'remove',
@@ -1167,11 +2045,40 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     : 'Executar seleção',
               ),
             ),
+            if (item.records.isNotEmpty)
+              OutlinedButton.icon(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
+                onPressed: service.busy ? null : () => _restart(item),
+                icon: const Icon(Icons.replay),
+                label: Text(
+                  _selectedRows.isEmpty
+                      ? 'Executar todos do início'
+                      : 'Executar seleção do início',
+                ),
+              ),
             OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(minimumSize: const Size(0, 44)),
               onPressed: service.busy ? service.stop : null,
               icon: const Icon(Icons.stop),
-              label: const Text('Parar após etapa atual'),
+              label: const Text('Parar'),
             ),
+            if (item.steps.isNotEmpty) ...[
+              _stepPicker(
+                item,
+                label: 'Começar na etapa:',
+                value: _startStepId ?? item.steps.first.id,
+                onChanged: (id) => setState(
+                  () => _startStepId = id == item.steps.first.id ? null : id,
+                ),
+              ),
+              _stepPicker(
+                item,
+                label: 'Parar na etapa:',
+                value: _endStepId,
+                emptyLabel: 'Até o fim',
+                onChanged: (id) => setState(() => _endStepId = id),
+              ),
+            ],
           ],
         ),
         const SizedBox(height: 16),
@@ -1296,6 +2203,8 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         : (id) => setState(() {
                             _selected = id;
                             _selectedRows.clear();
+                            _startStepId = null;
+                            _endStepId = null;
                           }),
                   ),
                 ),
@@ -1335,3 +2244,16 @@ class _WebProcessPageState extends State<WebProcessPage> {
     );
   }
 }
+
+/// Ações que mexem num componente e podem fazer o site abrir uma
+/// confirmação ("Confirma…?"): só nelas a etapa oferece responder OK.
+bool _answersDialogs(WebAction action) => const {
+  WebAction.click,
+  WebAction.key,
+  WebAction.fill,
+  WebAction.type,
+  WebAction.select,
+  WebAction.check,
+  WebAction.uncheck,
+  WebAction.upload,
+}.contains(action);

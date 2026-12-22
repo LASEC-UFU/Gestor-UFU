@@ -40,6 +40,15 @@ abstract class OrqMemoryBridge {
 
   /// Registra o relatório da tentativa (criação única, verificada).
   Future<String> recordAttempt(OrqRun run, OrqTask task, String provider);
+
+  /// Guarda a conversa com o coordenador na memória compartilhada, para os
+  /// agentes das abas (e de outras contas) saberem o que foi combinado.
+  Future<void> recordCoordinatorChat({
+    required String chatId,
+    required String title,
+    required String transcript,
+    required String projectPath,
+  });
 }
 
 class NoMemoryBridge implements OrqMemoryBridge {
@@ -65,4 +74,12 @@ class NoMemoryBridge implements OrqMemoryBridge {
     OrqTask task,
     String provider,
   ) async => 'unverified';
+
+  @override
+  Future<void> recordCoordinatorChat({
+    required String chatId,
+    required String title,
+    required String transcript,
+    required String projectPath,
+  }) async {}
 }

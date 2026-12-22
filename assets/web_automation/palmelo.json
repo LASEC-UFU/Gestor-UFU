@@ -1,7 +1,7 @@
 {
   "name": "Palmelo",
   "url": "https://docs.google.com/forms/d/e/1FAIpQLSfs9UtiKDs3hdlCZTeMSjip567uJnJXGIOoaZ9C_DYp3IuLVA/viewform?hl=pt_BR",
-  "successText": "Sua resposta foi registrada",
+  "successText": "",
   "captureArtifacts": true,
   "delayMinMs": 1500,
   "delayMaxMs": 2800,
@@ -64,10 +64,15 @@
     },
     {
       "id": "enviar",
-      "name": "Enviar formulário",
+      "name": "Enviar formulário (botão Enviar/Submit, em qualquer idioma)",
       "action": "click",
-      "selector": "button, input[type=\"submit\"], [role=\"button\"]",
-      "value": "Enviar"
+      "selector": "[jsname=\"M2UYVd\"], div[role=\"button\"][aria-label=\"Enviar\"], div[role=\"button\"][aria-label=\"Submit\"]"
+    },
+    {
+      "id": "conferir_envio",
+      "name": "Conferir resposta registrada (link \"Enviar outra resposta\", em qualquer idioma)",
+      "action": "wait",
+      "selector": "a[href*=\"usp=form_confirm\"]"
     }
   ],
   "records": []

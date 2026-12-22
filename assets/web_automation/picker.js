@@ -26,6 +26,21 @@
     }
     return path.join(' > ');
   };
+  // Nome que a pessoa vê (title, aria-label, alt da imagem, rótulo, texto).
+  const semantic = el => {
+    const images = el.querySelectorAll ? [...el.querySelectorAll('img')] : [];
+    const text = /^(SELECT|TEXTAREA|INPUT)$/.test(el.tagName) ? '' : (el.innerText || '');
+    const value = [
+      el.getAttribute('title'), el.getAttribute('aria-label'),
+      ...images.flatMap(i => [i.getAttribute('alt'), i.getAttribute('title')]),
+      el.labels && el.labels[0] && el.labels[0].innerText,
+      text.length <= 80 ? text : '',
+      el.getAttribute('placeholder'),
+      /^(button|submit|reset)$/i.test(el.type || '') ? el.value : '',
+      el.getAttribute('data-original-title'), el.getAttribute('data-title'),
+    ].find(v => v && v.trim());
+    return value ? value.replace(/\s+/g, ' ').trim().slice(0, 80) : '';
+  };
   const targetFor = event => {
     const raw = event.target;
     return raw.closest('input,textarea,select,button,a,[role="button"],[role="checkbox"],[contenteditable="true"]') || raw;
@@ -39,6 +54,7 @@
     const el = targetFor(e);
     state.result = {
       selector: cssFor(el), tag: el.tagName.toLowerCase(), inputType: el.type || '', role: el.getAttribute('role') || '',
+      target: semantic(el),
       label: (el.labels?.[0]?.innerText || el.getAttribute('aria-label') || el.placeholder || el.getAttribute('name') || el.innerText || el.tagName).trim().slice(0,150),
       options: el.options ? [...el.options].map(o => ({label:o.text, value:o.value})) : []
     };

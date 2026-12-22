@@ -51,6 +51,12 @@ extension AgentProviderTab on AgentProvider {
   };
 }
 
+extension AgentAccountLabel on AgentAccount {
+  /// "Claude Code" (conta padrão) ou "Claude Code · Trabalho" (extra).
+  String get label =>
+      isDefault ? provider.tabLabel : '${provider.tabLabel} · $name';
+}
+
 extension AgentAccessIcon on AgentAccess {
   IconData get icon => switch (this) {
     AgentAccess.manual => Icons.pan_tool_outlined,
@@ -499,6 +505,9 @@ String agentToolLabel(String name) {
     'ExitPlanMode' => 'Plano pronto',
     'read_spreadsheet' => 'Ler planilha',
     'read_document' => 'Ler documento',
+    'memory_search' => 'Pesquisar na memória compartilhada',
+    'memory_read' => 'Ler da memória compartilhada',
+    'memory_save' => 'Gravar na memória compartilhada',
     'computer_screenshot' => 'Ver a tela',
     'computer_windows' => 'Listar janelas',
     'computer_cursor' => 'Posição do mouse',

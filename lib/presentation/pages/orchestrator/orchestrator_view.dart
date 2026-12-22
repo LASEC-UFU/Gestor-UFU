@@ -22,6 +22,7 @@ class OrchestratorView extends StatefulWidget {
     this.onPrepareProject,
     this.memoryPanel,
     this.onProfileLogin,
+    this.onProfileLogout,
     super.key,
   });
 
@@ -29,6 +30,9 @@ class OrchestratorView extends StatefulWidget {
 
   /// Abre o login oficial do CLI para um perfil de conta.
   final Future<void> Function(OrqProfile profile)? onProfileLogin;
+
+  /// Sai (logout) de um perfil de conta neste computador.
+  final Future<void> Function(OrqProfile profile)? onProfileLogout;
 
   /// "Preparar projeto (.ai)" (cria a pasta .ai com specs e skills).
   final Future<String> Function(String projectPath)? onPrepareProject;
@@ -146,9 +150,10 @@ class _OrchestratorViewState extends State<OrchestratorView> {
             () => setState(() => _board = true),
           ),
           const SizedBox(width: 10),
+          _coordinatorSelector(vs),
+          const SizedBox(width: 8),
           Expanded(
             child: Text(
-              'Coordenador: ${_orq.settings.coordinator.tabLabel} · '
               '${project.isEmpty ? 'sem pasta de projeto' : project} · '
               '${_orq.memory.statusLabel}',
               overflow: TextOverflow.ellipsis,
@@ -178,6 +183,58 @@ class _OrchestratorViewState extends State<OrchestratorView> {
             onPressed: _openSettings,
           ),
         ],
+      ),
+    );
+  }
+
+  /// Conta do coordenador (qualquer conta, inclusive várias do mesmo
+  /// provedor): trocar quando os tokens de uma acabarem; a conversa segue
+  /// pelo histórico.
+  Widget _coordinatorSelector(VsColors vs) {
+    final current = _orq.settings.coordinatorAccount;
+    return PopupMenuButton<AgentAccount>(
+      tooltip: 'Conta do coordenador',
+      enabled: !_orq.coordinatorBusy,
+      initialValue: current,
+      onSelected: (account) async {
+        _orq.settings.coordinatorAccount = account;
+        await _run(_orq.saveSettings);
+      },
+      itemBuilder: (context) => [
+        for (final account in _orq.settings.accounts)
+          PopupMenuItem(
+            value: account,
+            child: Row(
+              children: [
+                Icon(
+                  account.id == current.id
+                      ? Icons.check_rounded
+                      : Icons.smart_toy_outlined,
+                  size: 16,
+                ),
+                const SizedBox(width: 8),
+                Text(account.label, style: const TextStyle(fontSize: 13)),
+              ],
+            ),
+          ),
+      ],
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: vs.chip,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: vs.border),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Coordenador: ${current.label}',
+              style: TextStyle(fontSize: 11.5, color: vs.text),
+            ),
+            Icon(Icons.expand_more_rounded, size: 15, color: vs.muted),
+          ],
+        ),
       ),
     );
   }
@@ -1206,6 +1263,7 @@ class _OrchestratorViewState extends State<OrchestratorView> {
         onPrepareProject: widget.onPrepareProject,
         memoryPanel: widget.memoryPanel,
         onProfileLogin: widget.onProfileLogin,
+        onProfileLogout: widget.onProfileLogout,
       ),
     );
     if (saved == true) await _orq.saveSettings();
@@ -1226,10 +1284,12 @@ class _OrqSettingsDialog extends StatefulWidget {
     this.onPrepareProject,
     this.memoryPanel,
     this.onProfileLogin,
+    this.onProfileLogout,
   });
 
   final OrqSettings settings;
   final Future<void> Function(OrqProfile profile)? onProfileLogin;
+  final Future<void> Function(OrqProfile profile)? onProfileLogout;
   final Future<String> Function(String projectPath)? onPrepareProject;
   final Widget Function(BuildContext context)? memoryPanel;
 
@@ -1256,15 +1316,14 @@ class _OrqSettingsDialogState extends State<_OrqSettingsDialog> {
   void _addProfile() {
     final name = _profileName.text.trim();
     if (name.isEmpty) return;
-    final base = name
-        .toLowerCase()
-        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
-        .replaceAll(RegExp(r'^-+|-+$'), '');
-    var id = '$_profileProvider-${base.isEmpty ? 'conta' : base}';
-    var n = 2;
-    while (s.profile(id) != null) {
-      id = '$_profileProvider-${base.isEmpty ? 'conta' : base}-${n++}';
-    }
+    final provider = AgentProvider.values.firstWhere(
+      (p) => p.name == _profileProvider,
+    );
+    final id = AgentAccount.newId(
+      provider,
+      name,
+      (id) => s.profile(id) != null,
+    );
     setState(() {
       s.profiles = [
         ...s.profiles,
@@ -1333,17 +1392,22 @@ class _OrqSettingsDialogState extends State<_OrqSettingsDialog> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               section('Agentes'),
-              DropdownButtonFormField<AgentProvider>(
-                initialValue: s.coordinator,
+              DropdownButtonFormField<String>(
+                initialValue: s.coordinatorAccount.id,
                 decoration: const InputDecoration(
-                  labelText: 'Coordenador (planeja, só leitura)',
+                  labelText: 'Coordenador (planeja, só leitura) e conta',
                 ),
                 items: [
-                  for (final p in AgentProvider.values)
-                    DropdownMenuItem(value: p, child: Text(p.tabLabel)),
+                  for (final account in s.accounts)
+                    DropdownMenuItem(
+                      value: account.id,
+                      child: Text(account.label),
+                    ),
                 ],
-                onChanged: (v) =>
-                    setState(() => s.coordinator = v ?? s.coordinator),
+                onChanged: (id) => setState(() {
+                  final account = id == null ? null : s.account(id);
+                  if (account != null) s.coordinatorAccount = account;
+                }),
               ),
               DropdownButtonFormField<String>(
                 initialValue: s.coordinatorEffort,
@@ -1442,7 +1506,7 @@ class _OrqSettingsDialogState extends State<_OrqSettingsDialog> {
                   ),
                 ],
               ),
-              section('Perfis (outras contas do Claude Code e do Codex)'),
+              section('Contas extras do Claude Code e do Codex'),
               for (final profile in s.profiles)
                 Row(
                   children: [
@@ -1459,15 +1523,24 @@ class _OrqSettingsDialogState extends State<_OrqSettingsDialog> {
                         onPressed: () => widget.onProfileLogin!(profile),
                         child: const Text('Entrar'),
                       ),
+                    if (widget.onProfileLogout != null)
+                      IconButton(
+                        tooltip: 'Sair da conta (logout) neste computador',
+                        icon: const Icon(Icons.logout_rounded, size: 16),
+                        onPressed: () => widget.onProfileLogout!(profile),
+                      ),
                     IconButton(
                       tooltip: 'Remover perfil',
                       icon: const Icon(Icons.close_rounded, size: 16),
-                      onPressed: () => setState(
-                        () => s.profiles = [
+                      onPressed: () => setState(() {
+                        s.profiles = [
                           for (final other in s.profiles)
                             if (other.id != profile.id) other,
-                        ],
-                      ),
+                        ];
+                        if (s.coordinatorProfile == profile.id) {
+                          s.coordinatorProfile = '';
+                        }
+                      }),
                     ),
                   ],
                 ),
@@ -1510,9 +1583,12 @@ class _OrqSettingsDialogState extends State<_OrqSettingsDialog> {
                 ],
               ),
               const Text(
-                'Cada perfil usa uma pasta própria (CLAUDE_CONFIG_DIR ou '
-                'CODEX_HOME). Depois de adicionar, salve e clique em "Entrar" '
-                'para fazer o login oficial do CLI nessa conta.',
+                'Cada conta usa uma pasta própria (CLAUDE_CONFIG_DIR ou '
+                'CODEX_HOME) e aparece também no seletor da aba Agente. '
+                'Depois de adicionar, salve e clique em "Entrar" para fazer o '
+                'login oficial do CLI nessa conta. Quando os tokens de uma '
+                'acabarem, troque a conta do coordenador ou transfira a '
+                'tarefa para outra conta.',
                 style: TextStyle(fontSize: 11),
               ),
               section('Projeto (neste computador)'),

@@ -659,11 +659,10 @@ packages:
   puppeteer:
     dependency: "direct main"
     description:
-      name: puppeteer
-      sha256: "7a990c68d33882b642214c351f66492d9a738afa4226a098ab70642357337fa2"
-      url: "https://pub.dev"
-    source: hosted
-    version: "3.16.0"
+      path: "third_party/puppeteer"
+      relative: true
+    source: path
+    version: "3.29.0"
   qr:
     dependency: transitive
     description:

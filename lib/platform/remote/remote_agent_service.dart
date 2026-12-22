@@ -97,11 +97,15 @@ class RemoteAgentService {
     if (!_stateLoaded) await _loadState();
     final settings = await AgentSettings.load();
     final provider = _remoteProvider ?? settings.provider;
-    final mode = settings.modeFor(provider);
-    final model = settings.modelFor(provider, mode);
+    // A conta selecionada na aba Agente, se for deste provedor.
+    final account = provider == settings.provider
+        ? settings.selectedAccount
+        : AgentAccount.standard(provider);
+    final mode = settings.modeOf(account.id);
+    final model = settings.modelOf(account.id, provider, mode);
     AgentBackend backend;
     if (mode == AgentAuthMode.apiKey) {
-      final key = await AgentSettings.readApiKey(provider);
+      final key = await AgentSettings.readAccountApiKey(account.id);
       if (key == null) {
         throw AgentException(
           'O provedor do Agente ainda não tem uma chave de API configurada no Windows.',
@@ -163,6 +167,7 @@ class RemoteAgentService {
     backend
       ..access = AgentAccess.gestor
       ..toolFilter = _gestorTools
+      ..profileEnvironment = account.environment
       ..effort = settings.effort
       ..systemPrompt = AgentSkills.systemPrompt(AgentSkills.general);
     backend.restoreState(_savedBackendState);

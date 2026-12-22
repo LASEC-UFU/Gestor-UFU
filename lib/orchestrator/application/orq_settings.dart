@@ -31,10 +31,11 @@ class OrqUpstream {
   );
 }
 
-/// Perfil de conta de um agente CLI (port de `workerProfiles.js`): outra
-/// conta do Claude Code (`CLAUDE_CONFIG_DIR`) ou do Codex (`CODEX_HOME` com
-/// credenciais em arquivo na pasta do perfil). O login é feito pelo CLI
-/// oficial; o Gestor não lê credenciais.
+/// Conta extra de um agente CLI (port de `workerProfiles.js`): outra conta
+/// do Claude Code (`CLAUDE_CONFIG_DIR`) ou do Codex (`CODEX_HOME` com
+/// credenciais em arquivo na pasta da conta). A lista fica no banco
+/// compartilhado e aparece no seletor da aba Agente e no Orquestrador; o
+/// login é feito pelo CLI oficial em cada computador ([AgentAccount]).
 class OrqProfile {
   const OrqProfile({
     required this.id,
@@ -52,31 +53,24 @@ class OrqProfile {
 
   static const supported = {'claude', 'chatgpt'};
 
-  /// Pasta do perfil (fica só neste computador).
-  String get directory => p.join(
-    Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
-    'GestorUFU',
-    'orquestrador',
-    'perfis',
-    id,
+  AgentProvider get agentProvider => AgentProvider.values.firstWhere(
+    (p) => p.name == provider,
+    orElse: () => AgentProvider.claude,
   );
 
+  /// A mesma conta vista pela aba Agente.
+  AgentAccount get account =>
+      AgentAccount(id: id, provider: agentProvider, name: name);
+
+  /// Pasta do perfil (fica só neste computador).
+  String get directory => AgentAccount.directoryFor(id);
+
   /// Variáveis que fazem o CLI usar a conta deste perfil.
-  Map<String, String> get environment => provider == 'claude'
-      ? {'CLAUDE_CONFIG_DIR': directory}
-      : {'CODEX_HOME': directory};
+  Map<String, String> get environment => account.environment;
 
   /// Cria a pasta; no Codex, guarda as credenciais em arquivo na pasta do
   /// perfil (opção documentada), separadas das demais contas.
-  Future<void> prepare() async {
-    await Directory(directory).create(recursive: true);
-    if (provider == 'chatgpt') {
-      final config = File(p.join(directory, 'config.toml'));
-      if (!await config.exists()) {
-        await config.writeAsString('cli_auth_credentials_store = "file"\n');
-      }
-    }
-  }
+  Future<void> prepare() => account.prepare();
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -113,6 +107,7 @@ class OrqSettings {
     this.aiMemory = true,
     List<OrqProfile>? profiles,
     this.coordinatorEffort = 'medium',
+    this.coordinatorProfile = '',
   }) : workers = workers ?? AgentProvider.values.toSet(),
        projectPaths = projectPaths ?? {},
        upstreams = upstreams ?? [],
@@ -148,11 +143,45 @@ class OrqSettings {
   /// precisa de esforço alto; "medium" equilibra qualidade e tokens.
   String coordinatorEffort;
 
+  /// Conta extra usada pelo coordenador ('' = conta padrão do provedor).
+  String coordinatorProfile;
+
   OrqProfile? profile(String id) {
     for (final profile in profiles) {
       if (profile.id == id) return profile;
     }
     return null;
+  }
+
+  /// Todas as contas: a padrão de cada provedor e as extras, agrupadas.
+  List<AgentAccount> get accounts => [
+    for (final provider in AgentProvider.values) ...[
+      AgentAccount.standard(provider),
+      for (final profile in profiles)
+        if (profile.agentProvider == provider &&
+            OrqProfile.supported.contains(profile.provider))
+          profile.account,
+    ],
+  ];
+
+  AgentAccount? account(String id) {
+    for (final account in accounts) {
+      if (account.id == id) return account;
+    }
+    return null;
+  }
+
+  /// Conta do coordenador (volta à padrão se a extra foi removida).
+  AgentAccount get coordinatorAccount {
+    final extra = profile(coordinatorProfile);
+    return extra != null && extra.agentProvider == coordinator
+        ? extra.account
+        : AgentAccount.standard(coordinator);
+  }
+
+  set coordinatorAccount(AgentAccount value) {
+    coordinator = value.provider;
+    coordinatorProfile = value.isDefault ? '' : value.id;
   }
 
   static String get machine => Platform.localHostname;
@@ -226,6 +255,7 @@ class OrqSettings {
       ],
       aiMemory: raw['aiMemory'] != false,
       coordinatorEffort: '${raw['coordinatorEffort'] ?? 'medium'}',
+      coordinatorProfile: '${raw['coordinatorProfile'] ?? ''}',
       profiles: [
         for (final item in raw['profiles'] as List? ?? const [])
           if (item is Map) OrqProfile.fromJson(Map<String, dynamic>.from(item)),
@@ -268,5 +298,6 @@ class OrqSettings {
         'aiMemory': aiMemory,
         'profiles': [for (final profile in profiles) profile.toJson()],
         'coordinatorEffort': coordinatorEffort,
+        'coordinatorProfile': coordinatorProfile,
       });
 }

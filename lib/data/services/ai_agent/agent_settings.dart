@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
+import 'package:path/path.dart' as paths;
 
 enum AgentProvider { claude, chatgpt, gemini, copilot }
 
@@ -114,6 +116,106 @@ extension AgentProviderLabel on AgentProvider {
     AgentProvider.gemini => 'gemini-2.5-pro',
     AgentProvider.copilot => '',
   };
+
+  /// Argumentos que apagam o login guardado pelo CLI (null = o CLI não tem
+  /// comando de logout; ver [AgentAccount]).
+  List<String>? get logoutArgs => switch (this) {
+    AgentProvider.claude => const ['auth', 'logout'],
+    AgentProvider.chatgpt => const ['logout'],
+    AgentProvider.gemini => null,
+    AgentProvider.copilot => null,
+  };
+}
+
+/// Conta de um agente. Cada provedor tem a conta padrão (id = nome do
+/// provedor), que usa a configuração normal do CLI. O Claude Code e o Codex
+/// aceitam também contas extras, cada uma com a sua pasta de configuração
+/// (`CLAUDE_CONFIG_DIR` ou `CODEX_HOME`): assim várias contas ficam logadas
+/// ao mesmo tempo e, quando os tokens de uma acabam, dá para usar outra. O
+/// login é feito pelo próprio CLI; o Gestor não lê as credenciais.
+class AgentAccount {
+  const AgentAccount({
+    required this.id,
+    required this.provider,
+    this.name = '',
+  });
+
+  factory AgentAccount.standard(AgentProvider provider) =>
+      AgentAccount(id: provider.name, provider: provider);
+
+  final String id;
+  final AgentProvider provider;
+
+  /// Nome dado pelo usuário às contas extras (ex.: "Trabalho").
+  final String name;
+
+  bool get isDefault => id == provider.name;
+
+  /// Provedores cujo CLI aceita outra pasta de conta.
+  static bool supportsExtra(AgentProvider provider) =>
+      provider == AgentProvider.claude || provider == AgentProvider.chatgpt;
+
+  /// Pasta das contas extras (só neste computador). Mantém o local dos
+  /// antigos "perfis" do Orquestrador para não perder os logins feitos.
+  static String directoryFor(String id) => paths.join(
+    Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
+    'GestorUFU',
+    'orquestrador',
+    'perfis',
+    id,
+  );
+
+  String? get directory => isDefault ? null : directoryFor(id);
+
+  /// Variáveis que fazem o CLI usar esta conta.
+  Map<String, String> get environment {
+    final dir = directory;
+    if (dir == null) return const {};
+    return switch (provider) {
+      AgentProvider.claude => {'CLAUDE_CONFIG_DIR': dir},
+      AgentProvider.chatgpt => {'CODEX_HOME': dir},
+      _ => const {},
+    };
+  }
+
+  /// Cria a pasta da conta extra; no Codex, guarda as credenciais em
+  /// arquivo dentro dela (opção documentada), separadas das outras contas.
+  Future<void> prepare() async {
+    final dir = directory;
+    if (dir == null) return;
+    await Directory(dir).create(recursive: true);
+    if (provider == AgentProvider.chatgpt) {
+      final config = File(paths.join(dir, 'config.toml'));
+      if (!await config.exists()) {
+        await config.writeAsString('cli_auth_credentials_store = "file"\n');
+      }
+    }
+  }
+
+  /// Gera um id novo e único para uma conta extra chamada [name].
+  static String newId(
+    AgentProvider provider,
+    String name,
+    bool Function(String id) taken,
+  ) {
+    final base = name
+        .toLowerCase()
+        .replaceAll(RegExp(r'[^a-z0-9]+'), '-')
+        .replaceAll(RegExp(r'^-+|-+$'), '');
+    final stem = '${provider.name}-${base.isEmpty ? 'conta' : base}';
+    var id = stem;
+    var n = 2;
+    while (taken(id) || id == provider.name) {
+      id = '$stem-${n++}';
+    }
+    return id;
+  }
+
+  @override
+  bool operator ==(Object other) => other is AgentAccount && other.id == id;
+
+  @override
+  int get hashCode => id.hashCode;
 }
 
 /// Preferências do agente guardadas no cofre do Windows (Credential Manager),
@@ -122,6 +224,7 @@ extension AgentProviderLabel on AgentProvider {
 class AgentSettings {
   AgentSettings({
     this.provider = AgentProvider.claude,
+    String? account,
     Map<String, String>? modes,
     Map<String, String>? models,
     Map<String, String>? cliPaths,
@@ -129,20 +232,35 @@ class AgentSettings {
     this.access = AgentAccess.manual,
     this.workDir = '',
     this.effort = '',
-  }) : modes = modes ?? {},
+  }) : account = account ?? provider.name,
+       modes = modes ?? {},
        models = models ?? {},
        cliPaths = cliPaths ?? {},
        signedOut = signedOut ?? {};
 
+  /// Provedor da conta selecionada.
   AgentProvider provider;
 
-  /// Modo de autenticação escolhido para cada provedor.
+  /// Conta selecionada na aba Agente ([AgentAccount.id]).
+  String account;
+
+  /// Conta selecionada (com as variáveis da pasta, se for conta extra).
+  AgentAccount get selectedAccount =>
+      AgentAccount(id: account, provider: provider);
+
+  void select(AgentAccount value) {
+    account = value.id;
+    provider = value.provider;
+  }
+
+  /// Modo de autenticação escolhido para cada conta (a conta padrão de cada
+  /// provedor usa o nome do provedor como chave).
   final Map<String, String> modes;
   final Map<String, String> models;
   final Map<String, String> cliPaths;
 
-  /// Provedores que o usuário desconectou manualmente: não reconectam
-  /// sozinhos até um novo login.
+  /// Contas que o usuário desconectou manualmente: não reconectam sozinhas
+  /// até um novo login.
   final Set<String> signedOut;
 
   AgentAccess access;
@@ -164,48 +282,69 @@ class AgentSettings {
     _ => 'Padrão',
   };
 
-  AgentAuthMode modeFor(AgentProvider p) => AgentAuthMode.values.firstWhere(
-    (m) => m.name == modes[p.name],
+  /// Modo da conta [accountId].
+  AgentAuthMode modeOf(String accountId) => AgentAuthMode.values.firstWhere(
+    (m) => m.name == modes[accountId],
     orElse: () => AgentAuthMode.cli,
   );
 
-  AgentAuthMode get mode => modeFor(provider);
-  set mode(AgentAuthMode value) => modes[provider.name] = value.name;
+  /// Modo da conta padrão de [p].
+  AgentAuthMode modeFor(AgentProvider p) => modeOf(p.name);
+
+  void setModeOf(String accountId, AgentAuthMode value) =>
+      modes[accountId] = value.name;
+
+  /// Modo da conta selecionada.
+  AgentAuthMode get mode => modeOf(account);
+  set mode(AgentAuthMode value) => setModeOf(account, value);
 
   /// Conecta sozinho ao abrir (como a extensão do VS Code), exceto se o
-  /// usuário desconectou este provedor.
-  bool get autoConnect => !signedOut.contains(provider.name);
-  set autoConnect(bool value) =>
-      value ? signedOut.remove(provider.name) : signedOut.add(provider.name);
+  /// usuário desconectou a conta selecionada.
+  bool get autoConnect => autoConnectOf(account);
+  set autoConnect(bool value) => setAutoConnect(account, value);
 
-  String _slot(AgentProvider p, AgentAuthMode m) => '${p.name}.${m.name}';
+  bool autoConnectOf(String accountId) => !signedOut.contains(accountId);
+  void setAutoConnect(String accountId, bool value) =>
+      value ? signedOut.remove(accountId) : signedOut.add(accountId);
 
-  String modelFor(AgentProvider p, AgentAuthMode m) {
-    final saved = models[_slot(p, m)]?.trim() ?? '';
-    if (saved.isNotEmpty) return saved;
+  /// Modelo da conta [accountId] (do provedor [p]). Contas extras sem
+  /// modelo próprio usam o da conta padrão do provedor.
+  String modelOf(String accountId, AgentProvider p, AgentAuthMode m) {
+    final own = models['$accountId.${m.name}']?.trim() ?? '';
+    if (own.isNotEmpty) return own;
+    final shared = models['${p.name}.${m.name}']?.trim() ?? '';
+    if (shared.isNotEmpty) return shared;
     return m == AgentAuthMode.apiKey ? p.defaultApiModel : '';
   }
 
+  String modelFor(AgentProvider p, AgentAuthMode m) => modelOf(p.name, p, m);
+
+  void setModelOf(String accountId, AgentAuthMode m, String value) =>
+      models['$accountId.${m.name}'] = value.trim();
+
   void setModel(AgentProvider p, AgentAuthMode m, String value) =>
-      models[_slot(p, m)] = value.trim();
+      setModelOf(p.name, m, value);
 
   String cliPathFor(AgentProvider p) => cliPaths[p.name]?.trim() ?? '';
 
   static const _storage = FlutterSecureStorage();
   static const _settingsKey = 'gestor_ufu_ai_agent_settings_v1';
-  static String _apiKeyKey(AgentProvider p) =>
-      'gestor_ufu_ai_agent_api_key_${p.name}';
+  static String _apiKeyKey(String accountId) =>
+      'gestor_ufu_ai_agent_api_key_$accountId';
 
   static Future<AgentSettings> load() async {
     try {
       final raw = await _storage.read(key: _settingsKey);
       if (raw == null) return AgentSettings();
       final json = jsonDecode(raw) as Map<String, dynamic>;
+      final provider = AgentProvider.values.firstWhere(
+        (p) => p.name == json['provider'],
+        orElse: () => AgentProvider.claude,
+      );
+      final account = '${json['account'] ?? ''}'.trim();
       return AgentSettings(
-        provider: AgentProvider.values.firstWhere(
-          (p) => p.name == json['provider'],
-          orElse: () => AgentProvider.claude,
-        ),
+        provider: provider,
+        account: account.isEmpty ? provider.name : account,
         modes: {
           ...Map<String, String>.from(json['modes'] as Map? ?? {}),
           // Versões anteriores guardavam um único modo para todos.
@@ -233,6 +372,7 @@ class AgentSettings {
     key: _settingsKey,
     value: jsonEncode({
       'provider': provider.name,
+      'account': account,
       'modes': modes,
       'models': models,
       'cliPaths': cliPaths,
@@ -243,20 +383,30 @@ class AgentSettings {
     }),
   );
 
-  static Future<String?> readApiKey(AgentProvider p) async {
+  /// Chave de API da conta padrão de [p].
+  static Future<String?> readApiKey(AgentProvider p) => readAccountApiKey(p.name);
+
+  static Future<void> writeApiKey(AgentProvider p, String? value) =>
+      writeAccountApiKey(p.name, value);
+
+  /// Chave de API da conta [accountId] (cada conta tem a sua).
+  static Future<String?> readAccountApiKey(String accountId) async {
     try {
-      final value = await _storage.read(key: _apiKeyKey(p));
+      final value = await _storage.read(key: _apiKeyKey(accountId));
       return value == null || value.trim().isEmpty ? null : value.trim();
     } catch (_) {
       return null;
     }
   }
 
-  static Future<void> writeApiKey(AgentProvider p, String? value) async {
+  static Future<void> writeAccountApiKey(
+    String accountId,
+    String? value,
+  ) async {
     if (value == null || value.trim().isEmpty) {
-      await _storage.delete(key: _apiKeyKey(p));
+      await _storage.delete(key: _apiKeyKey(accountId));
     } else {
-      await _storage.write(key: _apiKeyKey(p), value: value.trim());
+      await _storage.write(key: _apiKeyKey(accountId), value: value.trim());
     }
   }
 }

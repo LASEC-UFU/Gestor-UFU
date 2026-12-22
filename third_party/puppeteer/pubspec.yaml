@@ -1,0 +1,32 @@
+name: puppeteer
+description: A high-level API to control headless Chrome over the DevTools Protocol. This is a port of Puppeteer in Dart.
+version: 3.29.0
+homepage: https://github.com/xvrh/puppeteer-dart
+publish_to: none
+# Cópia do puppeteer 3.29.0 usada pelo Gestor UFU (ver README.gestor.md):
+# corrige a troca de contexto de quadros internos e aceita as versões de
+# archive/petitparser exigidas pelo pacote excel.
+
+funding:
+  - https://www.buymeacoffee.com/xvrh
+  - https://github.com/sponsors/xvrh
+
+platforms:
+  linux:
+  macos:
+  web:
+  windows:
+
+environment:
+  sdk: '^3.9.0'
+
+dependencies:
+  archive: '>=3.6.1 <5.0.0'
+  async: ^2.5.0
+  collection: ^1.15.0
+  http: '>=0.13.0 <2.0.0'
+  logging: ^1.0.0
+  path: ^1.8.0
+  petitparser: '>=6.0.0 <8.0.0'
+  pool: ^1.5.0
+  web: ^1.1.0
