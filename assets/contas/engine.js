@@ -9,7 +9,7 @@ const Contas = (() => {
   const normalized = s => String(s).replace(/\s/g,'').toUpperCase();
   const clone = value => JSON.parse(JSON.stringify(value));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility(); }
+    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows(); }
     get sheet() { return this.data.sheets[this.data.active||0]; }
     reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.ruleIndex=null; }
     migrateLegacy() {
@@ -31,7 +31,7 @@ const Contas = (() => {
     checkpoint() { this.undoStack.push(JSON.stringify(this.data)); if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[]; }
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
-    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=value.slice(1);next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=note;if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;this.reset(); }
+    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=value.slice(1);next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=note;if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
     previousMonthValue(r,c) {
       if(r<=3||c<5||c>39||(c-5)%3===2)throw Error('Selecione uma célula de previsto ou realizado.');
       let source=this.sheet,column=c-3;
@@ -119,8 +119,68 @@ const Contas = (() => {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let hide=false,inPanel=false;
       for(let r=1;r<=limit;r++){const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
     }
+    panelBounds(row,s=this.sheet) {
+      const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>a-b);
+      const index=starts.findIndex((start,i)=>start<row&&row<(starts[i+1]||Infinity));
+      if(index<0)return null;
+      return {start:starts[index],end:starts[index+1]||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells||{}).map(key=>coord(key)[0]))+1};
+    }
+    panelLineRows(bounds,s=this.sheet) {
+      const empty=new Set(s.panelEmptyRows||[]),rows=[];for(let row=bounds.start+1;row<bounds.end;row++)if(String(this.cell(row,3,s).v??'').trim()||empty.has(row))rows.push(row);return rows;
+    }
+    panelAccountRows(bounds,s=this.sheet) {
+      const rows=[];for(let row=bounds.start+1;row<bounds.end;row++)if(String(this.cell(row,3,s).v??'').trim())rows.push(row);return rows;
+    }
+    adjustFormulaRows(formula,ownerName,targetName,at,delta) {
+      formula=String(formula);const protectedRanges=[];
+      if(delta<0&&ownerName.toLocaleLowerCase()===targetName.toLocaleLowerCase())formula=formula.replace(/(\$?[A-Z]{1,3})(\$?)(\d+):(\$?[A-Z]{1,3})(\$?)(\d+)/g,(token,startCol,startAbs,startNum,endCol,endAbs,endNum,offset,source)=>{
+        if((source.slice(0,offset).match(/(?<!")"/g)||[]).length%2)return token;const start=Number(startNum),end=Number(endNum);let nextStart=start,nextEnd=end;
+        if(at<start){nextStart--;nextEnd--;}else if(at<=end)nextEnd=Math.max(start,end-1);
+        const value=`${startCol}${startAbs}${nextStart}:${endCol}${endAbs}${nextEnd}`,id=protectedRanges.push(value)-1;return `__ROW_RANGE_${id}__`;
+      });
+      formula=formula.replace(/((?:'[^']+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]{1,3})(\$?)(\d+)/g,(token,prefix='',column='',absolute='',number,offset,source)=>{
+        if((source.slice(0,offset).match(/(?<!")"/g)||[]).length%2)return token;
+        const referenced=(prefix?prefix.slice(0,-1).replace(/^'|'$/g,'').replace(/''/g,"'"):ownerName);
+        if(referenced.toLocaleLowerCase()!==targetName.toLocaleLowerCase())return token;
+        const row=Number(number);if(row<at)return token;return `${prefix}${column}${absolute}${Math.max(1,row+delta)}`;
+      });
+      return formula.replace(/__ROW_RANGE_(\d+)__/g,(_,id)=>protectedRanges[Number(id)]);
+    }
+    shiftSheetRows(at,delta,s=this.sheet) {
+      const targetName=s.name;
+      for(const sheet of this.data.sheets)for(const cell of Object.values(sheet.cells||{}))if(cell.f)cell.f=this.adjustFormulaRows(cell.f,sheet.name,targetName,at,delta);
+      const cells={};for(const[key,cell]of Object.entries(s.cells||{})){const[row,column]=coord(key),next=row>=at?row+delta:row;if(next>0)cells[ref(next,column)]=cell;}s.cells=cells;
+      const rows={};for(const[key,value]of Object.entries(s.rows||{})){const row=Number(key),next=row>=at?row+delta:row;if(next>0)rows[next]=value;}s.rows=rows;
+      const mapRange=text=>{const[a,b]=range(text),first=[a[0],a[1]],last=[b[0],b[1]];if(delta>0){if(first[0]>=at)first[0]+=delta;if(last[0]>=at)last[0]+=delta;}else{if(first[0]>at)first[0]+=delta;if(last[0]>at)last[0]+=delta;}return `${ref(...first)}:${ref(...last)}`;};
+      s.merges=(s.merges||[]).map(mapRange);for(const rule of s.cf||[]){if(rule.ranges)rule.ranges=rule.ranges.split(/\s+/).map(mapRange).join(' ');if(rule.formula)rule.formula=rule.formula.map(formula=>this.adjustFormulaRows(formula,s.name,targetName,at,delta));}
+      s.collapsed=(s.collapsed||[]).map(row=>row>=at?row+delta:row);
+      s.panelEmptyRows=(s.panelEmptyRows||[]).flatMap(row=>delta>0?(row>=at?[row+delta]:[row]):(row>at?[row+delta]:row===at?[]:[row]));
+      const dimension=/^(.*?)(\d+)$/.exec(s.dimension||'A1');if(dimension)s.dimension=dimension[1]+Math.max(1,Number(dimension[2])+delta);
+      for(const rule of this.data.rules||[])if((!rule.sheet||rule.sheet===s.name)&&rule.row>=at)rule.row+=delta;this.reset();
+    }
+    setEmptyPanelRow(row,s=this.sheet,copyRow=row) {
+      const copy=(column,value)=>{const old=this.cell(copyRow,column,s);s.cells[ref(row,column)]={v:value,s:old.s||0,...(old.custom?{custom:{...old.custom}}:{})};};
+      copy(2,'');copy(3,'');copy(4,'');for(let month=0;month<12;month++){copy(5+month*3,0);copy(6+month*3,0);copy(7+month*3,'');}
+      s.panelEmptyRows=[...new Set([...(s.panelEmptyRows||[]),row])];
+    }
+    ensurePanelRows() {
+      for(const s of this.data.sheets){const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>b-a);
+        for(const start of starts){const next=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)&&coord(key)[0]>start).map(([key])=>coord(key)[0]).sort((a,b)=>a-b)[0];const end=next||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells||{}).map(key=>coord(key)[0]))+1;const bounds={start,end};if(!this.panelLineRows(bounds,s).length){const row=start+1;this.shiftSheetRows(row,1,s);this.setEmptyPanelRow(row,s,row+1);}}
+        s.panelRowsEnsured=true;
+      }
+    }
+    insertPanelRow(row,position='below') {
+      const bounds=this.panelBounds(row);if(!bounds)throw Error('Clique com o botão direito em uma linha dentro de um card.');
+      const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1);this.shiftSheetRows(target,1,this.sheet);this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);return target;
+    }
+    deletePanelRow(row) {
+      const bounds=this.panelBounds(row);if(!bounds)throw Error('A linha selecionada não pertence a um card.');
+      if(this.panelAccountRows(bounds).length<=1){this.setEmptyPanelRow(row,this.sheet,row);return {cleared:true};}
+      this.shiftSheetRows(row,-1,this.sheet);return {cleared:false};
+    }
     addPanel(name,labels,bg,fg) {
-      if(!name.trim()||!labels.length)throw Error('Informe nome e contas do painel.');
+      if(!name.trim())throw Error('Informe o nome do painel.');
+      labels=labels.map(value=>String(value).trim()).filter(Boolean);if(!labels.length)labels=[''];
       let r=Math.max(range(this.sheet.dimension)[1][0],...Object.keys(this.sheet.cells).map(k=>coord(k)[0]))+2;
       this.edit(r,2,'-');this.edit(r,3,name,undefined,{bg,fg,bold:true});
       for(let m=0;m<12;m++){for(let offset=0;offset<2;offset++){const c=5+3*m+offset;this.edit(r,c,`=SUM(${ref(r+1,c)}:${ref(r+labels.length,c)})`,undefined,{bg,fg,bold:true});
@@ -129,6 +189,7 @@ const Contas = (() => {
       }}
       if(!this.cell(4,3).v)this.edit(4,3,'Balanço Geral');if(!this.cell(5,3).v)this.edit(5,3,'Balanço do Mês');
       labels.forEach((name,i)=>{this.edit(r+i+1,3,name,undefined,{bg,fg});for(let m=0;m<12;m++)this.edit(r+i+1,5+3*m,0);});
+      if(labels.length===1&&!labels[0])this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r+1])];
       this.sheet.dimension='A1:AM'+(r+labels.length);return r;
     }
     parseNotes(text) {
