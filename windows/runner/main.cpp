@@ -18,8 +18,7 @@ BOOL CALLBACK FocusExistingWindow(HWND hwnd, LPARAM) {
   DWORD pid = 0;
   ::GetWindowThreadProcessId(hwnd, &pid);
   if (pid == ::GetCurrentProcessId()) return TRUE;
-  // Só janelas que a pessoa vê (ou minimizadas): nunca reexibe uma oculta.
-  if (!::IsWindowVisible(hwnd) && !::IsIconic(hwnd)) return TRUE;
+  // Match the runner even when its window is hidden in the notification area.
   wchar_t class_name[64] = {};
   if (!::GetClassNameW(hwnd, class_name, 64) ||
       wcscmp(class_name, L"FLUTTER_RUNNER_WIN32_WINDOW") != 0) {
@@ -28,8 +27,7 @@ BOOL CALLBACK FocusExistingWindow(HWND hwnd, LPARAM) {
   wchar_t title[256] = {};
   ::GetWindowTextW(hwnd, title, 256);
   if (wcsncmp(title, L"Gestor UFU", 10) != 0) return TRUE;
-  if (::IsIconic(hwnd)) ::ShowWindow(hwnd, SW_RESTORE);
-  ::SetForegroundWindow(hwnd);
+  ::PostMessageW(hwnd, WM_APP + 2, 0, 0);
   return FALSE;
 }
 

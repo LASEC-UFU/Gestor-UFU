@@ -31,6 +31,7 @@ constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme"
 static int g_active_window_count = 0;
 
 constexpr UINT kTrayCallbackMessage = WM_APP + 1;
+constexpr UINT kShowExistingInstanceMessage = WM_APP + 2;
 constexpr UINT kTrayIconId = 1;
 constexpr UINT kTrayOpenCommand = 1001;
 constexpr UINT kTrayExitCommand = 1002;
@@ -186,6 +187,13 @@ Win32Window::MessageHandler(HWND hwnd,
                             WPARAM const wparam,
                             LPARAM const lparam) noexcept {
   switch (message) {
+    case kShowExistingInstanceMessage:
+      if (quit_on_close_) {
+        ShowFromTray();
+        return 0;
+      }
+      break;
+
     case WM_CLOSE:
       if (quit_on_close_) {
         if (!tray_icon_added_ && !AddTrayIcon(hwnd)) {
