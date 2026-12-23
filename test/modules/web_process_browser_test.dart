@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -279,6 +280,11 @@ void main() {
         request.response.write(
           '<!doctype html><html><body><h1 id="opened">Form opened</h1></body></html>',
         );
+      } else if (request.uri.path == '/unit-panel') {
+        request.response.write('''<!doctype html><html><body>
+<a id="unit" href="#" onclick="document.getElementById('units').hidden=false; return false;">FEELT</a>
+<div id="units" hidden><input id="feelt" type="radio" name="unit" value="FEELT"><label for="feelt">FEELT</label></div>
+</body></html>''');
       } else if (request.uri.path == '/ajax_contato') {
         // A busca do SEI leva algum tempo: a lista chega depois da digitação.
         await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -488,34 +494,92 @@ void main() {
     if (available) await page.goto(url);
   });
 
-  test('follows a same-tab link href when click does not navigate', () async {
-    if (!available) {
-      markTestSkipped('Edge/Chrome not installed.');
-      return;
-    }
-    final driver = PuppeteerWebBrowserDriver(
-      pageFactory: (_) => Future.value(page),
-    );
-    await page.goto('$base/route');
-    await driver.open(
-      WebProcess(id: 'navigation', name: 'Navigation', url: '$base/route'),
-    );
-    await driver.perform(
-      const WebStep(
-        id: 'start',
-        action: WebAction.click,
-        selector: '#iniciar',
-        timeoutSeconds: 5,
-      ),
-      '',
-    );
-    expect(page.url, '$base/destination');
-    expect(
-      await page.evaluate<String>('() => document.body.innerText'),
-      contains('Form opened'),
-    );
-    expect(driver.takeNotes().join(' '), contains('destino do link'));
-  }, timeout: const Timeout(Duration(minutes: 1)));
+  test(
+    'follows a same-tab link href when click does not navigate',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome not installed.');
+        return;
+      }
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      await page.goto('$base/route');
+      await driver.open(
+        WebProcess(id: 'navigation', name: 'Navigation', url: '$base/route'),
+      );
+      await driver.perform(
+        const WebStep(
+          id: 'start',
+          action: WebAction.click,
+          selector: '#iniciar',
+          timeoutSeconds: 5,
+        ),
+        '',
+      );
+      expect(page.url, '$base/destination');
+      expect(
+        await page.evaluate<String>('() => document.body.innerText'),
+        contains('Form opened'),
+      );
+      expect(driver.takeNotes().join(' '), contains('destino do link'));
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
+
+  test(
+    'link fragmento abre painel sem voltar a URL inicial',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome não instalado.');
+        return;
+      }
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      await page.goto('$base/unit-panel');
+      await driver.open(
+        WebProcess(id: 'unit', name: 'Unit', url: '$base/unit-panel'),
+      );
+      await driver.beginRecord();
+      await driver.perform(
+        const WebStep(id: 'open', action: WebAction.click, selector: '#unit'),
+        '',
+      );
+      expect(page.url, '$base/unit-panel');
+      expect(
+        await page.evaluate<bool>(
+          '() => !document.getElementById("units").hidden',
+        ),
+        isTrue,
+      );
+      await driver.perform(
+        const WebStep(
+          id: 'choose',
+          action: WebAction.check,
+          selector: '#feelt',
+        ),
+        '',
+      );
+      // Repetir a escolha da unidade já ativa mantém o rádio marcado.
+      await driver.perform(
+        const WebStep(
+          id: 'choose-again',
+          action: WebAction.check,
+          selector: '#feelt',
+        ),
+        '',
+      );
+      expect(
+        await page.evaluate<bool>(
+          '() => document.getElementById("feelt").checked',
+        ),
+        isTrue,
+      );
+      expect(driver.takeNotes().join(' '), isNot(contains('destino do link')));
+    },
+    timeout: const Timeout(Duration(minutes: 1)),
+  );
 
   group('texto formatado no editor multi-root em nova janela', () {
     const template =
@@ -1278,80 +1342,94 @@ void main() {
     timeout: const Timeout(Duration(minutes: 2)),
   );
 
-  test('seleção em iframe e anexo oculto funcionam sem enviar dados', () async {
-    if (!available) {
-      markTestSkipped('Edge/Chrome não instalado.');
-      return;
-    }
-    final driver = PuppeteerWebBrowserDriver(
-      pageFactory: (_) => Future.value(page),
-    );
-    await driver.open(WebProcess(id: 'iframe', name: 'Quadro local', url: url));
-    final frame = page.frames.firstWhere((f) => f.parentFrame != null);
-    final picking = driver.pick(() => false);
-    await frame.waitForSelector('[data-gestor-web-picker="instructions"]');
-    await frame.click('#interno');
-    final element = await picking;
-    expect(element.selector, '#interno');
-    expect(element.framePath, [0]);
-    await driver.perform(
-      WebStep(
-        id: 'fill',
-        action: WebAction.fill,
-        selector: element.selector,
-        framePath: element.framePath,
-      ),
-      'Texto no quadro',
-    );
-    expect(
-      await frame.evaluate<String>(
-        '() => document.querySelector("#interno").value',
-      ),
-      'Texto no quadro',
-    );
-    final file = File('${directory.path}/anexo.txt');
-    await file.writeAsString('Arquivo de teste');
-    await driver.perform(
-      const WebStep(id: 'upload', action: WebAction.upload, selector: '#anexo'),
-      file.path,
-    );
-    expect(
-      await page.evaluate<String>(
-        '() => document.querySelector("#anexo").files[0].name',
-      ),
-      'anexo.txt',
-    );
-    expect(posted, isEmpty);
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  test(
+    'seleção em iframe e anexo oculto funcionam sem enviar dados',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome não instalado.');
+        return;
+      }
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      await driver.open(
+        WebProcess(id: 'iframe', name: 'Quadro local', url: url),
+      );
+      final frame = page.frames.firstWhere((f) => f.parentFrame != null);
+      final picking = driver.pick(() => false);
+      await frame.waitForSelector('[data-gestor-web-picker="instructions"]');
+      await frame.click('#interno');
+      final element = await picking;
+      expect(element.selector, '#interno');
+      expect(element.framePath, [0]);
+      await driver.perform(
+        WebStep(
+          id: 'fill',
+          action: WebAction.fill,
+          selector: element.selector,
+          framePath: element.framePath,
+        ),
+        'Texto no quadro',
+      );
+      expect(
+        await frame.evaluate<String>(
+          '() => document.querySelector("#interno").value',
+        ),
+        'Texto no quadro',
+      );
+      final file = File('${directory.path}/anexo.txt');
+      await file.writeAsString('Arquivo de teste');
+      await driver.perform(
+        const WebStep(
+          id: 'upload',
+          action: WebAction.upload,
+          selector: '#anexo',
+        ),
+        file.path,
+      );
+      expect(
+        await page.evaluate<String>(
+          '() => document.querySelector("#anexo").files[0].name',
+        ),
+        'anexo.txt',
+      );
+      expect(posted, isEmpty);
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
-  test('Esc cancela a escolha de elemento e remove o seletor visual', () async {
-    if (!available) {
-      markTestSkipped('Edge/Chrome não instalado.');
-      return;
-    }
-    final driver = PuppeteerWebBrowserDriver(
-      pageFactory: (_) => Future.value(page),
-    );
-    await driver.open(
-      WebProcess(id: 'cancel', name: 'Seleção local', url: url),
-    );
-    final picking = driver.pick(() => false);
-    final expectation = expectLater(
-      picking,
-      throwsA(
-        isA<CommandException>().having((e) => e.code, 'code', 'cancelado'),
-      ),
-    );
-    await page.waitForSelector('[data-gestor-web-picker="instructions"]');
-    await page.evaluate(
-      '() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}))',
-    );
-    await expectation;
-    expect(
-      await page.$OrNull('[data-gestor-web-picker="instructions"]'),
-      isNull,
-    );
-  }, timeout: const Timeout(Duration(minutes: 2)));
+  test(
+    'Esc cancela a escolha de elemento e remove o seletor visual',
+    () async {
+      if (!available) {
+        markTestSkipped('Edge/Chrome não instalado.');
+        return;
+      }
+      final driver = PuppeteerWebBrowserDriver(
+        pageFactory: (_) => Future.value(page),
+      );
+      await driver.open(
+        WebProcess(id: 'cancel', name: 'Seleção local', url: url),
+      );
+      final picking = driver.pick(() => false);
+      final expectation = expectLater(
+        picking,
+        throwsA(
+          isA<CommandException>().having((e) => e.code, 'code', 'cancelado'),
+        ),
+      );
+      await page.waitForSelector('[data-gestor-web-picker="instructions"]');
+      await page.evaluate(
+        '() => document.dispatchEvent(new KeyboardEvent("keydown", {key:"Escape",bubbles:true}))',
+      );
+      await expectation;
+      expect(
+        await page.$OrNull('[data-gestor-web-picker="instructions"]'),
+        isNull,
+      );
+    },
+    timeout: const Timeout(Duration(minutes: 2)),
+  );
 
   test(
     'reconectado a um navegador já aberto, a captura guarda o HTML da página',
@@ -1364,15 +1442,21 @@ void main() {
       // conexão anterior (o Gestor antes de atualizar, outra ferramenta) usa
       // a aba e sai, deixando o seu mundo utilitário na página.
       final profile = '${directory.path}/perfil_reconexao';
-      // O navegador já abre no site (como a janela do SEI deixada aberta).
+      // Start blank, then navigate once through the first connection. Racing
+      // two navigations during Edge startup makes the fixture nondeterministic.
       final edge =
           await Process.start((await BrowserService.findExecutable())!, [
             '--remote-debugging-port=0',
             '--user-data-dir=$profile',
             '--headless=new',
             '--no-first-run',
-            '$base/sei',
+            'about:blank',
           ]);
+      unawaited(edge.stdout.drain<void>());
+      unawaited(edge.stderr.drain<void>());
+      addTearDown(() {
+        edge.kill();
+      });
       for (var i = 0; i < 80; i++) {
         if (await File('$profile/DevToolsActivePort').exists()) break;
         await Future<void>.delayed(const Duration(milliseconds: 250));
@@ -1382,6 +1466,19 @@ void main() {
         headless: true,
       );
       final aba = await BrowserService.firstPage(anterior);
+      await aba.bringToFront();
+      // A conexão anterior estabelece a página da fixture antes de sair.
+      // O Edge pode manter uma aba inicial vazia durante a inicialização.
+      await aba.goto('$base/sei', wait: Until.domContentLoaded);
+      expect(
+        await aba.evaluate<String>('document.body.innerHTML'),
+        contains('Requerimento'),
+        reason: 'Main world should see the fixture at ${aba.url}',
+      );
+      await aba.waitForSelector(
+        '#arvore',
+        timeout: const Duration(seconds: 20),
+      );
       expect(await aba.content, contains('Requerimento'));
       anterior.disconnect();
 

@@ -1,10 +1,27 @@
 import 'package:gestor_ufu/platform/module/gestor_module.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/web_recovery_skill.dart';
 
 const webProcessSkill = ModuleSkill(
   title: 'Criar Ações na Web',
   summary:
       'Criar pela interface ou pela IA processos reutilizáveis com ações em componentes HTML e lotes JSON.',
-  body: '''
+  body: '''$webRecoverySkill
+## Recuperação automática
+Configurar processo permite ativar recuperação, agente, aprendizado e atualização
+de etapas; limitar tentativas, chamadas por execução, tempo e contexto enviado.
+Usa o provedor/modelo da conta selecionada no Agente; não fornece ferramentas
+irrestritas ao modelo. A IA escolhe um componente observado ou se abstém.
+Etapas podem ter postcondition {selector,text,framePath,timeoutSeconds},
+validada exclusivamente no quadro indicado, e alternatives [{selector,framePath}].
+Para ações com efeito, uma correção só é executada com pós-condição cadastrada.
+Resultado externo incerto nunca é reenviado sem verificação ou autorização explícita.
+Histórico de recuperação mostra versões e Restaurar versão revoga o aprendizado.
+Pela IA: acoesWeb.historicoRecuperacao {processId} e
+acoesWeb.reverterRecuperacao {processId,eventId}.
+Um limite esgotado preserva o progresso para Retomar; senhas/MFA/CAPTCHA
+continuam exigindo a pessoa no site. Nunca marque liberação ou assinatura
+como concluída porque apenas preencheu seus campos.
+
 ## Processo configurável
 O botão Proposição de PIVIC abre um cadastro guiado persistente por proposta,
 com PDF, chamada, coordenador, unidade, até três alunos, roteiro de oito etapas,

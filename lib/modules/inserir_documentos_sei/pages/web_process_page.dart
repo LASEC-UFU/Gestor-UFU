@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_process_service.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_recovery.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/pages/rich_text_preview.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
@@ -280,6 +281,9 @@ class _WebProcessPageState extends State<WebProcessPage> {
     );
     var capture = item?.captureArtifacts ?? true;
     var autoApplyFixes = item?.autoApplyFixes ?? false;
+    var recovery = item?.recovery ?? const WebRecoverySettings();
+    void changeRecovery(Map<String, dynamic> change) => recovery =
+        WebRecoverySettings.fromJson({...recovery.toJson(), ...change});
     final form = GlobalKey<FormState>();
     final result = await _editorDialog<Map<String, dynamic>>(
       builder: (context) => StatefulBuilder(
@@ -400,6 +404,68 @@ class _WebProcessPageState extends State<WebProcessPage> {
                       value: autoApplyFixes,
                       onChanged: (v) => update(() => autoApplyFixes = v),
                     ),
+                    SwitchListTile(
+                      title: const Text('Recuperação automática'),
+                      subtitle: const Text(
+                        'Preserva o progresso e tenta corrigir falhas operacionais com limites.',
+                      ),
+                      value: recovery.enabled,
+                      onChanged: (v) =>
+                          update(() => changeRecovery({'enabled': v})),
+                    ),
+                    SwitchListTile(
+                      title: const Text('Acionar o agente configurado'),
+                      subtitle: const Text(
+                        'Usa a mesma conta e modelo do Agente de IA, com contexto reduzido e sem credenciais.',
+                      ),
+                      value: recovery.agent,
+                      onChanged: (v) =>
+                          update(() => changeRecovery({'agent': v})),
+                    ),
+                    SwitchListTile(
+                      title: const Text('Aprender correções validadas'),
+                      value: recovery.learning,
+                      onChanged: (v) =>
+                          update(() => changeRecovery({'learning': v})),
+                    ),
+                    SwitchListTile(
+                      title: const Text(
+                        'Atualizar etapas após validar a correção',
+                      ),
+                      subtitle: const Text(
+                        'As versões anteriores ficam no Histórico de recuperação.',
+                      ),
+                      value: recovery.updateProcess,
+                      onChanged: (v) =>
+                          update(() => changeRecovery({'updateProcess': v})),
+                    ),
+                    for (final field in const {
+                      'attempts': ('Tentativas por etapa', 0, 4),
+                      'agentCalls': ('Chamadas à IA por execução', 0, 2),
+                      'seconds': ('Tempo de recuperação (segundos)', 5, 180),
+                      'contextChars': (
+                        'Limite de contexto (caracteres)',
+                        2000,
+                        24000,
+                      ),
+                    }.entries)
+                      TextFormField(
+                        initialValue: '${recovery.toJson()[field.key]}',
+                        decoration: InputDecoration(labelText: field.value.$1),
+                        keyboardType: TextInputType.number,
+                        validator: (v) {
+                          final n = int.tryParse(v ?? '');
+                          return n == null ||
+                                  n < field.value.$2 ||
+                                  n > field.value.$3
+                              ? 'Use ${field.value.$2} a ${field.value.$3}.'
+                              : null;
+                        },
+                        onChanged: (v) {
+                          final n = int.tryParse(v);
+                          if (n != null) changeRecovery({field.key: n});
+                        },
+                      ),
                   ],
                 ),
               ),
@@ -427,6 +493,7 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           .round(),
                   'captureArtifacts': capture,
                   'autoApplyFixes': autoApplyFixes,
+                  'recovery': recovery.toJson(),
                 });
               },
               child: const Text('Salvar processo'),
@@ -571,6 +638,15 @@ class _WebProcessPageState extends State<WebProcessPage> {
     final timeout = TextEditingController(text: '${old?.timeoutSeconds ?? 30}');
     final saveAs = TextEditingController(text: old?.saveAs ?? '');
     final skipIf = TextEditingController(text: old?.skipIfField ?? '');
+    final postSelector = TextEditingController(
+      text: old?.postcondition?.selector ?? '',
+    );
+    final postText = TextEditingController(
+      text: old?.postcondition?.text ?? '',
+    );
+    final postFrames = TextEditingController(
+      text: (old?.postcondition?.framePath ?? []).join(' > '),
+    );
     var runOnResume = old?.runOnResume ?? false;
     var createsRecord = old?.createsRecord ?? false;
     var acceptDialog = old?.acceptDialog ?? false;
@@ -896,6 +972,29 @@ class _WebProcessPageState extends State<WebProcessPage> {
                         hintText: 'Ex.: processo_sei',
                       ),
                     ),
+                    TextFormField(
+                      controller: postSelector,
+                      decoration: const InputDecoration(
+                        labelText: 'Pós-condição: seletor único (opcional)',
+                        helperText:
+                            'Confirma o resultado antes de aprender ou repetir uma ação com efeito externo.',
+                      ),
+                    ),
+                    TextFormField(
+                      controller: postText,
+                      decoration: const InputDecoration(
+                        labelText: 'Pós-condição: texto esperado',
+                        hintText: 'Aceita {{campo}}',
+                      ),
+                    ),
+                    TextFormField(
+                      controller: postFrames,
+                      decoration: const InputDecoration(
+                        labelText: 'Pós-condição: quadros separados por >',
+                        helperText:
+                            'Vazio: página principal. A validação usa somente este quadro.',
+                      ),
+                    ),
                     SwitchListTile(
                       contentPadding: EdgeInsets.zero,
                       value: runOnResume,
@@ -986,6 +1085,20 @@ class _WebProcessPageState extends State<WebProcessPage> {
                           runOnResume: runOnResume,
                           createsRecord: createsRecord,
                           skipIfField: webFieldName(skipIf.text),
+                          alternatives: old?.alternatives ?? const [],
+                          postcondition: postSelector.text.trim().isEmpty
+                              ? null
+                              : WebPostcondition(
+                                  selector: postSelector.text.trim(),
+                                  text: postText.text,
+                                  framePath: postFrames.text
+                                      .split('>')
+                                      .map((v) => v.trim())
+                                      .where((v) => v.isNotEmpty)
+                                      .toList(),
+                                  timeoutSeconds:
+                                      old?.postcondition?.timeoutSeconds ?? 5,
+                                ),
                           acceptDialog: _answersDialogs(action) && acceptDialog,
                         ),
                       );
@@ -996,7 +1109,18 @@ class _WebProcessPageState extends State<WebProcessPage> {
         ),
       ),
     );
-    for (final c in [name, selector, target, value, timeout, saveAs, skipIf]) {
+    for (final c in [
+      name,
+      selector,
+      target,
+      value,
+      timeout,
+      saveAs,
+      skipIf,
+      postSelector,
+      postText,
+      postFrames,
+    ]) {
       c.dispose();
     }
     if (result == null) return;
@@ -1607,6 +1731,11 @@ class _WebProcessPageState extends State<WebProcessPage> {
       ),
       const SizedBox(height: 16),
       _documentTemplateCard(item),
+      OutlinedButton.icon(
+        onPressed: () => _recoveryHistory(item),
+        icon: const Icon(Icons.history),
+        label: const Text('Histórico de recuperação'),
+      ),
       const SizedBox(height: 16),
       const Text(
         '1. Configure as etapas na ordem desejada.\n2. Importe ou cadastre os dados do lote.\n3. Confira e execute os registros pendentes.',
@@ -1614,7 +1743,61 @@ class _WebProcessPageState extends State<WebProcessPage> {
     ],
   );
 
+  Future<void> _recoveryHistory(WebProcess item) async {
+    final events = await service.recovery.history(item.id);
+    if (!mounted) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Histórico de recuperação'),
+        content: SizedBox(
+          width: 750,
+          height: 450,
+          child: events.isEmpty
+              ? const Text('Nenhuma recuperação registrada.')
+              : ListView(
+                  children: [
+                    for (final event in events)
+                      ListTile(
+                        title: Text('${event['stepId']} · ${event['state']}'),
+                        subtitle: Text(
+                          '${event['at']}\n${event['code'] ?? ''}\n${event['before'] ?? ''}\n${event['after'] ?? ''}',
+                        ),
+                        trailing: event['state'] == 'validated'
+                            ? TextButton(
+                                onPressed: service.busy
+                                    ? null
+                                    : () async {
+                                        Navigator.pop(dialogContext);
+                                        await _guard(() async {
+                                          await service.rollbackRecovery(
+                                            item.id,
+                                            event['id'] as String,
+                                          );
+                                          _message(
+                                            'Versão anterior restaurada e aprendizado revogado.',
+                                          );
+                                        });
+                                      },
+                                child: const Text('Restaurar versão'),
+                              )
+                            : null,
+                      ),
+                  ],
+                ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext),
+            child: const Text('Fechar'),
+          ),
+        ],
+      ),
+    );
+  }
+
   String _stepOptions(WebStep step) => [
+    if (step.postcondition != null) ' · valida pós-condição',
     if (step.window == 'nova') ' · nova aba',
     if (step.window == 'original') ' · aba original',
     if (step.action == WebAction.fillEditor)
@@ -2191,10 +2374,14 @@ class _WebProcessPageState extends State<WebProcessPage> {
                     initialValue: _selected,
                     isExpanded: true,
                     decoration: const InputDecoration(labelText: 'Processo'),
-                    items: service.projects.map(
-                        (p) =>
-                            DropdownMenuItem(value: p.id, child: Text(p.name)),
-                      ).toList(),
+                    items: service.projects
+                        .map(
+                          (p) => DropdownMenuItem(
+                            value: p.id,
+                            child: Text(p.name),
+                          ),
+                        )
+                        .toList(),
                     onChanged: service.busy
                         ? null
                         : (id) {

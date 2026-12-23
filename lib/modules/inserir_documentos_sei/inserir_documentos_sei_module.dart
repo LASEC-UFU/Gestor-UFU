@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:gestor_ufu/platform/contracts/ai_text.dart';
 import 'package:go_router/go_router.dart';
 
 import 'package:gestor_ufu/platform/module/gestor_module.dart';
@@ -18,7 +19,10 @@ class InserirDocumentosSeiModule extends GestorModule {
 
   @override
   Future<void> activate(GestorServices services) async {
-    _service = WebProcessService(services.store);
+    _service = WebProcessService(
+      services.store,
+      ai: services.contract<AiTextService>(),
+    );
     await _service.load();
   }
 

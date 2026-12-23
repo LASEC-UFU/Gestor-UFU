@@ -7,6 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:uuid/uuid.dart';
+import 'package:gestor_ufu/platform/contracts/ai_text.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_recovery.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_recovery_service.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/application/web_browser_driver.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
@@ -21,6 +24,7 @@ class WebProcessService extends ChangeNotifier {
     Future<void> Function(Duration)? delay,
     this.stepGrace = const Duration(seconds: 60),
     this.captureLimit = const Duration(seconds: 90),
+    this.ai,
   }) : driver = driver ?? PuppeteerWebBrowserDriver(),
        _delay = delay ?? Future<void>.delayed;
 
@@ -32,6 +36,8 @@ class WebProcessService extends ChangeNotifier {
   /// Tempo máximo de uma captura (HTML, imagem): passado, a captura fica
   /// anotada como indisponível e a execução segue.
   final Duration captureLimit;
+  final AiTextService? ai;
+  late final recovery = WebRecoveryService(store, driver, ai: ai);
 
   /// Tempo que a operação em andamento ainda tem para terminar depois de
   /// [stop] antes de ser abandonada.
@@ -481,6 +487,7 @@ class WebProcessService extends ChangeNotifier {
 
   Future<PickedWebElement> pickElement(String id) async {
     _idle();
+    recovery.beginRun();
     busy = true;
     _cancelled = false;
     activeProjectId = id;
@@ -745,6 +752,284 @@ class WebProcessService extends ChangeNotifier {
     await _persist();
   }
 
+  static bool _externalEffect(WebStep s) =>
+      s.createsRecord ||
+      const {
+        WebAction.click,
+        WebAction.key,
+        WebAction.upload,
+        WebAction.saveEditor,
+        WebAction.navigate,
+        WebAction.fillEditor,
+      }.contains(s.action);
+
+  Future<bool> _postcondition(
+    WebStep step,
+    Map<String, String> values,
+    CommandExecutionContext? context,
+  ) async {
+    final post = step.postcondition;
+    if (post == null || post.selector.trim().isEmpty) return false;
+    try {
+      return await _watch(
+        driver.verifyPostcondition(post, fillWebTemplate(post.text, values)),
+        limit: Duration(seconds: post.timeoutSeconds + 2),
+        what: 'validar pós-condição',
+        context: context,
+      );
+    } on CommandException catch (e) {
+      if (e.code == 'cancelado') rethrow;
+      return false;
+    }
+  }
+
+  /// One dispatcher for conventional execution and recovery: fixes become
+  /// durable only after the action AND its observational postcondition pass.
+  Future<({String? read, WebStep step})> _performRecovering(
+    WebProcess item,
+    WebStep original,
+    Map<String, String> values,
+    CommandExecutionContext? context,
+  ) async {
+    var effective = original;
+    Future<String?> perform(WebStep s) async {
+      effective = s;
+      _check(context);
+      final read = await _watch(
+        driver.perform(
+          s,
+          s.resolve(values, documentTemplate: item.documentTemplate),
+        ),
+        limit: Duration(seconds: s.timeoutSeconds * 2) + stepGrace,
+        what: 'etapa ${s.label}',
+        context: context,
+        interruptible: !s.createsRecord,
+      );
+      final fix = driver.takeFix();
+      if (s.postcondition != null &&
+          !await _postcondition(s, values, context)) {
+        throw const CommandException(
+          'poscondicao_nao_confirmada',
+          'A ação foi enviada, mas sua pós-condição não foi confirmada. Confira o resultado antes de repetir.',
+        );
+      }
+      if (fix != null) {
+        effective = await _recordFix(item.id, s, fix);
+        _stage(
+          'Componente localizado por alternativa validada (${fix.reason}).',
+          context,
+        );
+      }
+      return read;
+    }
+
+    Object failure;
+    try {
+      final read = await perform(original);
+      return (read: read, step: effective);
+    } catch (e) {
+      failure = e;
+    }
+    final initialFailure = failure;
+    final settings = item.recovery;
+    if (!webReadOnly(original) && original.postcondition == null) {
+      throw failure;
+    }
+    if (!settings.enabled ||
+        settings.attempts == 0 ||
+        webSensitiveIntent(original)) {
+      throw failure;
+    }
+    var code = failure is CommandException ? failure.code : 'erro_navegador';
+    // Never replay an uncertain mutation. Its explicit postcondition may
+    // establish success even when the browser did not return a response.
+    if (!webFailureBeforeAction(code) && !webReadOnly(original)) {
+      if (await _postcondition(original, values, context)) {
+        await recovery.event(
+          item.id,
+          original.id,
+          'confirmed_after_uncertainty',
+          code: code,
+        );
+        _stage('Resultado já confirmado no site; ação não repetida.', context);
+        return (read: null, step: original);
+      }
+      throw failure;
+    }
+    final deadline = DateTime.now().add(Duration(seconds: settings.seconds));
+    for (var attempt = 0; attempt < settings.attempts; attempt++) {
+      _check(context);
+      if (DateTime.now().isAfter(deadline)) break;
+      WebStep? proposed;
+      // Cheap bounded retry first, without another action if the first was
+      // sent. The locator itself already polls frames and loading overlays.
+      if (attempt == 0) {
+        _stage(
+          'Recuperação automática: aguardando componente/carregamento.',
+          context,
+        );
+        await recovery.event(
+          item.id,
+          original.id,
+          'deterministic_retry',
+          code: code,
+        );
+        await _delay(const Duration(milliseconds: 500));
+        proposed = original;
+      } else {
+        try {
+          proposed = await _watch(
+            recovery.propose(
+              cancelled: _abort?.future,
+              process: item,
+              step: original,
+              code: code,
+              values: values,
+              stage: (text) => _stage(text, context),
+              check: () => _check(context),
+            ),
+            limit: deadline.difference(DateTime.now()),
+            what: 'diagnóstico de recuperação',
+            context: context,
+          );
+        } on CommandException catch (e) {
+          if (e.code == 'cancelado') rethrow;
+          await recovery.event(
+            item.id,
+            original.id,
+            'diagnosis_unavailable',
+            code: e.code,
+          );
+          break;
+        } catch (_) {
+          break;
+        }
+      }
+      if (proposed == null) break;
+      try {
+        final remaining = deadline.difference(DateTime.now());
+        if (remaining <= Duration.zero) break;
+        final read = await _watch(
+          perform(proposed),
+          limit: remaining,
+          what: 'recuperação da etapa',
+          context: context,
+          interruptible: !proposed.createsRecord,
+        );
+        _check(context);
+        if (!identical(proposed, original)) {
+          try {
+            // No model changes to action, values or external destinations.
+            final current = project(item.id);
+            await recovery.validated(item, original, proposed, values);
+            if (settings.updateProcess) {
+              _replace(
+                current.copyWith(
+                  steps: [
+                    for (final s in current.steps)
+                      s.id == original.id ? proposed : s,
+                  ],
+                ),
+              );
+              await _persist();
+            }
+            _stage(
+              'Correção validada. Aprendizado registrado. Processo retomado.',
+              context,
+            );
+          } catch (_) {
+            _stage(
+              'Ação validada; histórico indisponível. A ação não será repetida.',
+              context,
+            );
+          }
+        } else {
+          try {
+            await recovery.event(item.id, original.id, 'transient_recovered');
+          } catch (_) {}
+          _stage('Falha transitória recuperada. Processo retomado.', context);
+        }
+        return (read: read, step: effective);
+      } catch (e) {
+        failure = e;
+        code = e is CommandException ? e.code : 'erro_navegador';
+        await recovery.rejected(original);
+        await recovery.event(
+          item.id,
+          original.id,
+          'recovery_failed',
+          code: code,
+        );
+        if (!webFailureBeforeAction(code) && !webReadOnly(original)) break;
+      }
+    }
+    _stage(
+      'Aguardando intervenção humana: progresso preservado; recuperação segura indisponível.',
+      context,
+    );
+    if (initialFailure is CommandException && failure is CommandException) {
+      final marker = initialFailure.message.indexOf(' O site mostrou:');
+      if (marker >= 0 && !failure.message.contains('O site mostrou:')) {
+        failure = CommandException(
+          failure.code,
+          '${failure.message}${initialFailure.message.substring(marker)}',
+        );
+      }
+    }
+    throw failure;
+  }
+
+  Future<WebStep> rollbackRecovery(String id, String eventId) async {
+    _idle();
+    final item = project(id);
+    final entry = (await recovery.history(
+      id,
+    )).where((e) => e['id'] == eventId).firstOrNull;
+    if (entry == null ||
+        entry['state'] != 'validated' ||
+        entry['before'] is! Map) {
+      throw const CommandException(
+        'ajuste_ausente',
+        'Versão de recuperação não encontrada.',
+      );
+    }
+    final step = item.steps.where((s) => s.id == entry['stepId']).firstOrNull;
+    if (step == null ||
+        jsonEncode(WebRecoveryService.location(step)) !=
+            jsonEncode(entry['after'])) {
+      throw const CommandException(
+        'versao_divergente',
+        'A etapa mudou depois desta correção. Reverta primeiro a versão mais recente.',
+      );
+    }
+    final restored = WebStep.fromJson({
+      ...step.toJson(),
+      ...Map<String, dynamic>.from(entry['before'] as Map),
+    });
+    // Revoke the matching general learning before restoring the process.
+    for (final key in await store.keys(
+      '${WebRecoveryService.prefix}knowledge.',
+    )) {
+      final k = await store.readJson(key);
+      if (k is Map &&
+          k['selector'] == step.selector &&
+          k['target'] == step.target) {
+        await store.writeJson(key, {...k, 'disabled': true});
+      }
+    }
+    await saveSteps(id, [
+      for (final s in item.steps) s.id == step.id ? restored : s,
+    ]);
+    await recovery.event(
+      id,
+      step.id,
+      'rolled_back',
+      before: WebRecoveryService.location(step),
+      after: WebRecoveryService.location(restored),
+    );
+    return restored;
+  }
+
   int _stepIndexOrThrow(WebProcess item, String stepId) {
     final index = item.stepIndex(stepId);
     if (index < 0) {
@@ -849,6 +1134,17 @@ class WebProcessService extends ChangeNotifier {
     }
     List<int> plan(WebRecord row) =>
         item.runPlan(start: starts[row.id]!, end: end);
+    if (!allowDuplicate) {
+      for (final row in rows) {
+        if (row.uncertainStepId.isNotEmpty &&
+            !plan(row).any((i) => item.steps[i].id == row.uncertainStepId)) {
+          throw const CommandException(
+            'resultado_incerto',
+            'Há uma operação anterior sem resultado confirmado. Retome nessa etapa e confira sua pós-condição antes de avançar.',
+          );
+        }
+      }
+    }
     final missing = [
       for (final row in rows)
         if (item.missingFieldsForRun(row, plan(row)) case final fields
@@ -883,6 +1179,7 @@ class WebProcessService extends ChangeNotifier {
       _replace(item.copyWith(records: rows));
       await _persist();
     }
+    recovery.beginRun();
     busy = true;
     _cancelled = false;
     _abort = Completer<void>();
@@ -979,7 +1276,7 @@ class WebProcessService extends ChangeNotifier {
           if (item.captureArtifacts) await _capture(output, 'antes', context);
           for (var n = 0; n < steps.length; n++) {
             final s = steps[n];
-            final step = adjusted[item.steps[s].id] ?? item.steps[s];
+            var step = adjusted[item.steps[s].id] ?? item.steps[s];
             repositioning = s < first ? s : null;
             failedAt = s < first ? first : s;
             _check(context);
@@ -1008,35 +1305,46 @@ class WebProcessService extends ChangeNotifier {
                   await _capture(output, 'antes', context, currentOnly: true);
                 }
               }
-              final String? read;
+              String? read;
               try {
-                // Etapa que cria cadastro não é abandonada no meio por Parar:
-                // o cadastro pode ter sido feito e o progresso precisa dizer.
-                read = await _watch(
-                  driver.perform(
+                if (current.uncertainStepId == step.id && !allowDuplicate) {
+                  if (!await _postcondition(step, values, context)) {
+                    throw const CommandException(
+                      'resultado_incerto',
+                      'A etapa pode ter sido enviada antes da interrupção. Confira o site antes de repetir.',
+                    );
+                  }
+                  _stage(
+                    'Resultado anterior confirmado; ação não repetida.',
+                    context,
+                  );
+                } else {
+                  // Durable checkpoint BEFORE dispatch, including an uncertain
+                  // external-effect marker that survives a killed application.
+                  current = current.copyWith(
+                    failedStepId: step.id,
+                    failedStepIndex: s,
+                    uncertainStepId: current.uncertainStepId.isNotEmpty
+                        ? current.uncertainStepId
+                        : _externalEffect(step)
+                        ? step.id
+                        : '',
+                  );
+                  await _rowResult(id, current);
+                  final result = await _performRecovering(
+                    item,
                     step,
-                    step.resolve(
-                      values,
-                      documentTemplate: item.documentTemplate,
-                    ),
-                  ),
-                  limit: Duration(seconds: step.timeoutSeconds * 2) + stepGrace,
-                  what: 'etapa ${s + 1} · ${step.label}',
-                  context: context,
-                  interruptible: !step.createsRecord,
-                );
+                    values,
+                    context,
+                  );
+                  read = result.read;
+                  step = result.step;
+                  adjusted[step.id] = step;
+                }
               } finally {
                 for (final note in driver.takeNotes()) {
                   _stage('Etapa ${s + 1}: $note.', context);
                 }
-              }
-              final fix = driver.takeFix();
-              if (fix != null) {
-                adjusted[step.id] = await _recordFix(id, step, fix);
-                _stage(
-                  'Etapa ${s + 1}: ${item.autoApplyFixes ? 'ajustada automaticamente' : 'ajuste sugerido na aba Etapas'} (${fix.reason}).',
-                  context,
-                );
               }
               if (read != null) {
                 extracted[step.extractKey] = read;
@@ -1060,6 +1368,11 @@ class WebProcessService extends ChangeNotifier {
             current = current.copyWith(
               values: Map.of(values),
               extracted: Map.of(extracted),
+              uncertainStepId: current.uncertainStepId == step.id
+                  ? ''
+                  : current.uncertainStepId,
+              failedStepId: '',
+              failedStepIndex: -1,
               lastCompletedStepId: s < first ? null : step.id,
               lastCompletedStepIndex: s < first ? null : s,
               message: 'Etapa ${s + 1}/$total concluída',
@@ -1116,6 +1429,10 @@ class WebProcessService extends ChangeNotifier {
             success++;
           }
         } catch (error) {
+          final clearUncertain =
+              error is CommandException &&
+              webFailureBeforeAction(error.code) &&
+              current.uncertainStepId == current.failedStepId;
           final cancelled =
               _cancelled || (context?.cancellationRequested ?? false);
           var message = error is CommandException
@@ -1142,12 +1459,19 @@ class WebProcessService extends ChangeNotifier {
             id,
             current
                 .result(
-                  cancelled ? 'review' : 'failed',
+                  cancelled ||
+                          (current.uncertainStepId.isNotEmpty &&
+                              !clearUncertain)
+                      ? 'review'
+                      : 'failed',
                   message,
                   outputPath: output,
                   extracted: extracted,
                 )
                 .copyWith(
+                  uncertainStepId: clearUncertain
+                      ? ''
+                      : current.uncertainStepId,
                   values: Map.of(values),
                   failedStepId: failedAt == null ? '' : item.steps[failedAt].id,
                   failedStepIndex: failedAt ?? -1,

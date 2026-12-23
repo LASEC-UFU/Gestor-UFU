@@ -104,6 +104,10 @@ abstract class AgentBackend {
   /// O que o agente pode fazer além das ferramentas do Gestor.
   AgentAccess access = AgentAccess.gestor;
 
+  /// Text-only module requests have no reason to read attachments, run shell
+  /// commands, use a browser or invoke native CLI tools.
+  bool allowNativeTools = true;
+
   /// Pasta de trabalho dos CLIs fora do modo "Só o Gestor".
   String workDir = '';
 
@@ -855,10 +859,9 @@ abstract class CliAgentBackend extends AgentBackend {
     final process = await _start(args);
     await process.stdin.close();
     final output = StringBuffer();
-    final listening = _merge(process)
-        .transform(utf8.decoder)
-        .listen(output.write)
-        .asFuture<void>();
+    final listening = _merge(
+      process,
+    ).transform(utf8.decoder).listen(output.write).asFuture<void>();
     int code;
     try {
       code = await process.exitCode.timeout(const Duration(seconds: 60));
@@ -1124,10 +1127,10 @@ class ClaudeCliBackend extends CliAgentBackend {
         AgentAccess.gestor => [
           '--strict-mcp-config',
           '--tools',
-          'Read',
+          allowNativeTools ? 'Read' : '',
           '--allowedTools',
           'mcp__${AgentMcpServer.serverName}',
-          'Read',
+          if (allowNativeTools) 'Read',
         ],
         // Como no VS Code: leitura e web liberadas; o resto segue o modo
         // escolhido e, quando precisa, pede aprovação no chat.
@@ -1684,6 +1687,16 @@ class CodexCliBackend extends CliAgentBackend {
       for (final extra in extraMcpServers.entries)
         'mcp_servers.${extra.key}.url': extra.value,
       if (access != AgentAccess.gestor) 'web_search': 'live',
+      if (!allowNativeTools) ...{
+        'features.shell_tool': false,
+        'features.unified_exec': false,
+        'features.apps': false,
+        'features.browser_use': false,
+        'features.computer_use': false,
+        'features.multi_agent': false,
+        'features.multi_agent_v2': false,
+        'web_search': 'disabled',
+      },
     },
   };
 
@@ -1927,7 +1940,10 @@ class GeminiCliBackend extends CliAgentBackend {
   @override
   Future<String> workingDirectory() async {
     final dir = access == AgentAccess.gestor
-        ? p.join(Directory.systemTemp.path, 'gestor_ufu_gemini')
+        ? p.join(
+            Directory.systemTemp.path,
+            allowNativeTools ? 'gestor_ufu_gemini' : 'gestor_ufu_gemini_text',
+          )
         : await _userWorkDir();
     await Directory(dir).create(recursive: true);
     String? url;
@@ -1955,6 +1971,25 @@ class GeminiCliBackend extends CliAgentBackend {
         servers[extra.key] = {'type': 'http', 'url': extra.value};
       }
       settings['mcpServers'] = servers;
+      if (!allowNativeTools) {
+        settings['tools'] = {
+          'exclude': [
+            'run_shell_command',
+            'read_file',
+            'read_many_files',
+            'list_directory',
+            'glob',
+            'search_file_content',
+            'write_file',
+            'replace',
+            'google_web_search',
+            'web_fetch',
+            'save_memory',
+            'delegate_to_agent',
+            'ask_user',
+          ],
+        };
+      }
       await config.writeAsString(jsonEncode(settings));
     }
     return dir;
@@ -2028,6 +2063,7 @@ class GeminiCliBackend extends CliAgentBackend {
     final args = <String>[
       '--output-format',
       'stream-json',
+      if (!allowNativeTools) ...['--extensions', 'none'],
       if (model.isNotEmpty) ...['--model', model],
       if (sessionId != null) ...['--resume', sessionId!],
       '--prompt',
@@ -2130,6 +2166,7 @@ class CopilotCliBackend extends CliAgentBackend {
   List<String> get _args => [
     '--acp',
     '--no-auto-update',
+    if (!allowNativeTools) ...['--deny-tool', '*'],
     '--allow-tool',
     AgentMcpServer.serverName,
     ...switch (access) {
@@ -2275,7 +2312,9 @@ class CopilotCliBackend extends CliAgentBackend {
         : <String, dynamic>{'acao': '${toolCall['title'] ?? ''}'};
     final title = '${toolCall['title'] ?? toolCall['kind'] ?? 'Ferramenta'}';
     bool allowed;
-    if (access == AgentAccess.bypass) {
+    if (!allowNativeTools) {
+      allowed = false;
+    } else if (access == AgentAccess.bypass) {
       allowed = true;
     } else if (access == AgentAccess.gestor) {
       allowed = title.contains(AgentMcpServer.serverName);

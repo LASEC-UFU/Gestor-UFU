@@ -8,6 +8,7 @@ import 'package:puppeteer/puppeteer.dart';
 
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/rich_text_check.dart';
 import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_process.dart';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_recovery.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/services/browser_service.dart';
 
@@ -43,6 +44,24 @@ abstract class WebBrowserDriver {
   /// Ajuste da última etapa: o componente foi achado por outro caminho
   /// (outro quadro, nome visível). Devolvido uma única vez.
   WebStepFix? takeFix() => null;
+
+  /// Privacy-limited DOM/accessibility observation. Never returns input
+  /// values, document text, cookies, query strings or password fields.
+  Future<Map<String, Object?>> recoveryObservation(WebStep step) async => {};
+
+  Future<bool> verifyPostcondition(WebPostcondition post, String text) async {
+    await perform(
+      WebStep(
+        id: 'verify_postcondition',
+        action: text.isEmpty ? WebAction.wait : WebAction.waitText,
+        selector: post.selector,
+        framePath: post.framePath,
+        timeoutSeconds: post.timeoutSeconds,
+      ),
+      text,
+    );
+    return true;
+  }
 
   /// Observações da última etapa para o log da execução.
   List<String> takeNotes() => const [];
@@ -226,6 +245,9 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   Future<void> beginRecord() async {
     final origin = _origin ?? _page;
     _current = origin;
+    // Eventos de mouse e teclado podem ser descartados numa aba em segundo
+    // plano. Cada registro começa na aba efetivamente ativa do navegador.
+    await _bounded(origin.bringToFront(), 'ativar a aba do registro');
     _typedField = null;
     _stepDialogs = [];
     _previousDialogs = [];
@@ -505,11 +527,14 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   /// de tamanho zero), clique pelo DOM.
   Future<void> _click(Frame frame, ElementHandle element) async {
     final beforeUrl = frame.url;
-    final link = await element.evaluate<Map>(r'''el => {
+    final link =
+        await element.evaluate<Map>(r'''el => {
       const a = el.closest('a[href]');
-      return a ? {href: a.href, target: (a.target || '').trim().toLowerCase()} : {};
-    }''') ?? {};
+      return a ? {href: a.href, rawHref: (a.getAttribute('href') || '').trim(), target: (a.target || '').trim().toLowerCase()} : {};
+    }''') ??
+        {};
     final href = '${link['href'] ?? ''}';
+    final rawHref = '${link['rawHref'] ?? ''}';
     final target = '${link['target'] ?? ''}';
     await _actAndSettle(frame, () async {
       try {
@@ -530,6 +555,8 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     final uri = Uri.tryParse(href);
     final sameTab = target.isEmpty || target == '_self';
     if (identical(frame, _page.mainFrame) &&
+        rawHref.isNotEmpty &&
+        !rawHref.startsWith('#') &&
         sameTab &&
         beforeUrl.isNotEmpty &&
         frame.url == beforeUrl &&
@@ -1046,6 +1073,62 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
   }
 
   @override
+  Future<Map<String, Object?>> recoveryObservation(WebStep step) async {
+    final candidates = <Map<String, Object?>>[];
+    var authentication = false;
+    for (final frame in _page.frames.where((f) => !f.isDetached)) {
+      final data = await frame
+          .evaluate<Map>(_recoveryObservationJs, args: [step.target])
+          .timeout(const Duration(seconds: 3));
+      authentication |= data['authentication'] == true;
+      final path = await _pathFor(frame);
+      for (final item in data['candidates'] as List? ?? []) {
+        candidates.add({
+          ...Map<String, Object?>.from(item as Map),
+          'framePath': path,
+        });
+      }
+    }
+    final uri = Uri.parse(_page.url ?? 'about:blank');
+    return {
+      'url': uri
+          .replace(
+            userInfo: '',
+            queryParameters: {'acao': ?uri.queryParameters['acao']},
+            fragment: '',
+          )
+          .toString(),
+      'authentication': authentication,
+      'candidates': candidates.take(60).toList(),
+    };
+  }
+
+  @override
+  Future<bool> verifyPostcondition(WebPostcondition post, String text) async {
+    final token = _token;
+    final deadline = DateTime.now().add(Duration(seconds: post.timeoutSeconds));
+    do {
+      _alive(token);
+      final frame = await _resolvePath(post.framePath);
+      if (frame != null) {
+        final valid = await frame.evaluate<bool>(
+          '(selector, text) => {'
+          '$_helpersJs'
+          r'''
+          const items = [...document.querySelectorAll(selector)];
+          return items.length === 1 && shown(items[0]) &&
+            (!text || collapse(items[0].innerText || '').includes(collapse(text)));
+        }''',
+          args: [post.selector, text],
+        );
+        if (valid) return true;
+      }
+      await Future<void>.delayed(const Duration(milliseconds: 200));
+    } while (DateTime.now().isBefore(deadline));
+    return false;
+  }
+
+  @override
   void abandon() => _token = Object();
 
   /// A etapa dona de [token] ainda vale; senão `cancelado` (foi abandonada
@@ -1394,6 +1477,20 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     String name, {
     bool frames = false,
   }) async {
+    // A text-type password such as SEI #pwdSenha must be protected too.
+    // Inspect only structural attributes; never read a credential's value.
+    for (final frame in page.frames.where((f) => !f.isDetached)) {
+      final credentials = await frame
+          .evaluate<bool>(r'''() =>
+        [...document.querySelectorAll('input')].some(e => e.type === 'password' ||
+          /senha|password|passwd|pwd|token|secret/i.test(e.id + ' ' + e.name))
+      ''')
+          .timeout(const Duration(seconds: 3));
+      if (credentials) {
+        _eventNotes.add('captura omitida: formulário com credenciais');
+        return;
+      }
+    }
     await File(
       p.join(directory, '$name.url'),
     ).writeAsString(page.url ?? '', encoding: utf8);
@@ -1505,6 +1602,37 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
     _network.clear();
   }
 }
+
+const _recoveryObservationJs =
+    '(wanted) => {'
+    '$_helpersJs'
+    r'''
+  const secret = /senha|password|passwd|pwd|captcha|token|secret|credential/i;
+  const controls = [...document.querySelectorAll('button,a,input,textarea,select,[role="button"],[role="status"],[role="alert"],output')];
+  const authentication = controls.some(el => shown(el) && (el.type === 'password' || secret.test(el.id + ' ' + el.name)));
+  const candidates = [];
+  for (const el of controls) {
+    if (el.type === 'password' || secret.test(el.id + ' ' + (el.name || ''))) continue;
+    const tag = el.tagName.toLowerCase();
+    // Input values (even text-type passwords) and arbitrary surrounding text
+    // are never part of a diagnostic. Labels/names are enough for recovery.
+    const label = el.labels?.[0]?.innerText || '';
+    const name = collapse(el.getAttribute('aria-label') || el.getAttribute('title') || label ||
+      (['button','a'].includes(tag) ? el.innerText : el.getAttribute('placeholder')) || '').slice(0,100);
+    if (secret.test(name)) continue;
+    const selector = cssFor(el);
+    let unique = false;
+    try { unique = document.querySelectorAll(selector).length === 1; } catch (_) {}
+    const visible = shown(el) || (['checkbox','radio'].includes(el.type) && el.labels?.length && shown(el.labels[0]));
+    if (!visible || el.disabled || el.getAttribute('aria-disabled') === 'true') continue;
+    const form = el.closest('form');
+    const tokens = fold(wanted).split(/\W+/).filter(x=>x.length>2);
+    const score = tokens.filter(x=>fold(name).includes(x)).length;
+    candidates.push({selector, name, tag, type: el.type || '', role: el.getAttribute('role') || '',
+      form: form?.id || form?.getAttribute('name') || '', visible: true, unique, sensitive: false, score});
+  }
+  return {authentication, candidates: candidates.sort((a,b)=>b.score-a.score).slice(0,40)};
+}''';
 
 const _keys = {
   'Enter': Key.enter,

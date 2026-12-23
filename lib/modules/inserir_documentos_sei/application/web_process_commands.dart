@@ -9,6 +9,36 @@ import 'package:gestor_ufu/platform/command/module_command.dart';
 const webStepSchema = {
   'type': 'object',
   'properties': {
+    'postcondition': {
+      'type': 'object',
+      'description':
+          'Confirmação observacional obrigatória para corrigir automaticamente ações com efeitos. Seletor único no quadro exato; text aceita {{campo}}.',
+      'properties': {
+        'selector': {'type': 'string'},
+        'text': {'type': 'string'},
+        'framePath': {
+          'type': 'array',
+          'items': {'type': 'string'},
+        },
+        'timeoutSeconds': {'type': 'integer', 'minimum': 1, 'maximum': 30},
+      },
+      'required': ['selector'],
+    },
+    'alternatives': {
+      'type': 'array',
+      'description':
+          'Localizações alternativas autorizadas para recuperação, sem alterar ação ou dados.',
+      'items': {
+        'type': 'object',
+        'properties': {
+          'selector': {'type': 'string'},
+          'framePath': {
+            'type': 'array',
+            'items': {'type': 'string'},
+          },
+        },
+      },
+    },
     'id': {'type': 'string'},
     'name': {'type': 'string'},
     'action': {
@@ -337,6 +367,37 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
   );
   return [
     command(
+      'historicoRecuperacao',
+      'Histórico de recuperações e versões',
+      (input) async => CommandResult.ok(
+        data: {
+          'events': await service.recovery.history(
+            input.requireString('processId'),
+          ),
+        },
+      ),
+      properties: {'processId': pid},
+      required: ['processId'],
+    ),
+    command(
+      'reverterRecuperacao',
+      'Restaurar versão anterior de uma etapa',
+      (input) async => CommandResult.ok(
+        data: {
+          'step': (await service.rollbackRecovery(
+            input.requireString('processId'),
+            input.requireString('eventId'),
+          )).toJson(),
+        },
+      ),
+      properties: {
+        'processId': pid,
+        'eventId': {'type': 'string'},
+      },
+      required: ['processId', 'eventId'],
+      mutates: true,
+    ),
+    command(
       'listar',
       'Listar processos de automação web',
       (input) async {
@@ -444,6 +505,11 @@ List<ModuleCommand> webProcessCommands(WebProcessService service) {
               'type': 'boolean',
               'description':
                   'true: quando o componente é achado por outro caminho (outro quadro, target), a etapa é corrigida na hora (com desfazer). Padrão false: fica como sugestão (step.fix) para aceitar ou descartar com ajusteEtapa.',
+            },
+            'recovery': {
+              'type': 'object',
+              'description':
+                  'enabled/agent/learning/updateProcess (booleanos), attempts (0-4), agentCalls (0-2 por execução), seconds (5-180), contextChars (2000-24000). Sem recovery, usa padrões compatíveis.',
             },
             'delayMinMs': {'type': 'integer'},
             'delayMaxMs': {'type': 'integer'},

@@ -1,0 +1,35 @@
+name: Web recovery integration
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'lib/modules/inserir_documentos_sei/**'
+      - 'lib/platform/contracts/ai_text.dart'
+      - 'lib/data/services/ai_agent/agent_text_service.dart'
+      - 'third_party/puppeteer/**'
+      - 'test/modules/web*'
+      - 'tool/check_web_recovery.ps1'
+      - '.github/workflows/web-recovery-check.yml'
+  pull_request:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  web-recovery:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.41.9'
+          channel: stable
+          cache: true
+      - name: Executor, recovery, learning and real browser regressions
+        shell: pwsh
+        run: ./tool/check_web_recovery.ps1 -ReportPath "${{ runner.temp }}/web-recovery-tests.txt"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: web-recovery-test-results
+          path: '${{ runner.temp }}/web-recovery-tests.txt'

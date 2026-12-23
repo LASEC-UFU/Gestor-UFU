@@ -1,4 +1,5 @@
 import 'dart:math';
+import 'package:gestor_ufu/modules/inserir_documentos_sei/domain/web_recovery.dart';
 
 import 'package:gestor_ufu/platform/command/module_command.dart';
 
@@ -173,6 +174,8 @@ class WebStep {
     this.target = '',
     this.acceptDialog = false,
     this.fix,
+    this.postcondition,
+    this.alternatives = const [],
   });
 
   final String id, name, selector, value, transform;
@@ -191,6 +194,8 @@ class WebStep {
 
   /// Ajuste de seletor/quadro descoberto na execução (sugerido ou aplicado).
   final WebStepFix? fix;
+  final WebPostcondition? postcondition;
+  final List<Map<String, dynamic>> alternatives;
   final int timeoutSeconds;
 
   /// Uma de [webStepWindows].
@@ -253,6 +258,8 @@ class WebStep {
     'target': target,
     'acceptDialog': acceptDialog,
     if (fix != null) 'fix': fix!.toJson(),
+    if (postcondition != null) 'postcondition': postcondition!.toJson(),
+    if (alternatives.isNotEmpty) 'alternatives': alternatives,
   };
 
   /// Cópia com outro componente, quadro ou ajuste ([clearFix] remove o
@@ -296,6 +303,15 @@ class WebStep {
       skipIfField: webFieldName(json['skipIfField'] as String? ?? ''),
       target: (json['target'] as String? ?? '').trim(),
       acceptDialog: json['acceptDialog'] as bool? ?? false,
+      postcondition: json['postcondition'] is Map
+          ? WebPostcondition.fromJson(
+              Map<String, dynamic>.from(json['postcondition'] as Map),
+            )
+          : null,
+      alternatives: (json['alternatives'] as List? ?? [])
+          .whereType<Map>()
+          .map((v) => Map<String, dynamic>.from(v))
+          .toList(),
       fix: json['fix'] is Map
           ? WebStepFix.fromJson(Map<String, dynamic>.from(json['fix'] as Map))
           : null,
@@ -422,6 +438,7 @@ class WebRecord {
     this.failedStepId = '',
     this.failedStepIndex = -1,
     this.restartConfirmed = false,
+    this.uncertainStepId = '',
   });
   final String id, status, message, outputPath, completedAt;
   final Map<String, String> values, extracted;
@@ -438,6 +455,10 @@ class WebRecord {
   /// A pessoa confirmou executar de novo desde o início um registro que já
   /// criou cadastro no site (reabrir com allowDuplicate).
   final bool restartConfirmed;
+
+  /// Written BEFORE dispatch, cleared only after confirmed success or proof
+  /// that the component action was never sent. Survives app termination.
+  final String uncertainStepId;
 
   bool get hasProgress =>
       lastCompletedStepId.isNotEmpty ||
@@ -488,6 +509,7 @@ class WebRecord {
     String? failedStepId,
     int? failedStepIndex,
     bool? restartConfirmed,
+    String? uncertainStepId,
   }) => WebRecord(
     id: id,
     values: values ?? this.values,
@@ -502,6 +524,7 @@ class WebRecord {
     failedStepId: failedStepId ?? this.failedStepId,
     failedStepIndex: failedStepIndex ?? this.failedStepIndex,
     restartConfirmed: restartConfirmed ?? this.restartConfirmed,
+    uncertainStepId: uncertainStepId ?? this.uncertainStepId,
   );
 
   Map<String, dynamic> toJson() => {
@@ -517,6 +540,7 @@ class WebRecord {
     'failedStepId': failedStepId,
     'failedStepIndex': failedStepIndex,
     'restartConfirmed': restartConfirmed,
+    'uncertainStepId': uncertainStepId,
   };
   factory WebRecord.fromJson(Map<String, dynamic> json) => WebRecord(
     id: json['id'] as String,
@@ -535,6 +559,7 @@ class WebRecord {
     failedStepId: json['failedStepId'] as String? ?? '',
     failedStepIndex: json['failedStepIndex'] as int? ?? -1,
     restartConfirmed: json['restartConfirmed'] as bool? ?? false,
+    uncertainStepId: json['uncertainStepId'] as String? ?? '',
   );
 }
 
@@ -581,11 +606,13 @@ class WebProcess {
     this.delayMaxMs = 2800,
     this.documentTemplate = '',
     this.autoApplyFixes = false,
+    this.recovery = const WebRecoverySettings(),
   });
 
   /// Ajustes de componente descobertos na execução são gravados direto na
   /// etapa (com desfazer). Padrão: só sugerir.
   final bool autoApplyFixes;
+  final WebRecoverySettings recovery;
   final String id, name, url, successText, outputDirectory;
   final List<WebStep> steps;
   final List<WebRecord> records;
@@ -604,6 +631,7 @@ class WebProcess {
     ...savedFields,
     for (final step in steps)
       if (step.skipIfField.isNotEmpty) step.skipIfField,
+    for (final step in steps) ...templateFields(step.postcondition?.text ?? ''),
   }.toList();
 
   /// Campos gravados pela própria execução (etapas read com saveAs).
@@ -666,6 +694,11 @@ class WebProcess {
       if (step.action == WebAction.read && step.saveAs.isNotEmpty) {
         available.add(step.saveAs);
       }
+      missing.addAll(
+        templateFields(
+          step.postcondition?.text ?? '',
+        ).where((f) => !available.contains(f)),
+      );
     }
     return missing.toList();
   }
@@ -814,6 +847,7 @@ class WebProcess {
         delayMaxMs: delayMaxMs,
         documentTemplate: documentTemplate,
         autoApplyFixes: autoApplyFixes,
+        recovery: recovery,
       );
 
   Map<String, dynamic> toJson() => {
@@ -827,6 +861,7 @@ class WebProcess {
     'delayMaxMs': delayMaxMs,
     'documentTemplate': documentTemplate,
     'autoApplyFixes': autoApplyFixes,
+    'recovery': recovery.toJson(),
     'steps': steps.map((s) => s.toJson()).toList(),
     'records': records.map((r) => r.toJson()).toList(),
   };
@@ -838,6 +873,9 @@ class WebProcess {
     outputDirectory: json['outputDirectory'] as String? ?? '',
     documentTemplate: json['documentTemplate'] as String? ?? '',
     autoApplyFixes: json['autoApplyFixes'] as bool? ?? false,
+    recovery: WebRecoverySettings.fromJson(
+      Map<String, dynamic>.from(json['recovery'] as Map? ?? {}),
+    ),
     captureArtifacts: json['captureArtifacts'] as bool? ?? true,
     delayMinMs: json['delayMinMs'] as int? ?? 1500,
     delayMaxMs: json['delayMaxMs'] as int? ?? 2800,
@@ -862,6 +900,15 @@ class WebProcess {
     }
     final ids = <String>{};
     for (final step in steps) {
+      if (step.postcondition case final post?) {
+        if (post.selector.trim().isEmpty ||
+            post.framePath.any((v) => '$v'.isEmpty)) {
+          throw const CommandException(
+            'etapa_invalida',
+            'Informe o seletor e os quadros da pós-condição.',
+          );
+        }
+      }
       if (step.id.isEmpty || !ids.add(step.id)) {
         throw const CommandException(
           'etapa_invalida',

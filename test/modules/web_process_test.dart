@@ -1614,7 +1614,8 @@ void main() {
         expect(result['failed'], 1);
         expect(fast.busy, isFalse);
         final row = fast.project(item.id).records.single;
-        expect(row.status, 'failed');
+        expect(row.status, 'review');
+        expect(row.uncertainStepId, 'salvar');
         expect(row.failedStepId, 'salvar');
         expect(row.lastCompletedStepId, 'nome');
         expect(row.message, contains('não respondeu'));

@@ -14,6 +14,53 @@ import 'package:gestor_ufu/presentation/controllers/theme_controller.dart';
 import 'web_process_test.dart' show FakeWebBrowser;
 
 void main() {
+  testWidgets('recovery settings and history are available and persist', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({});
+    ModuleRegistry.instance.clear();
+    installModules();
+    addTearDown(ModuleRegistry.instance.clear);
+    tester.view.physicalSize = const Size(1440, 1000);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+    final service = WebProcessService(
+      KeyValueStore(),
+      driver: FakeWebBrowser(),
+    );
+    await service.saveProcess({
+      'name': 'Recovery fixture',
+      'url': 'https://example.com',
+    });
+    await tester.pumpWidget(
+      ChangeNotifierProvider(
+        create: (_) => ThemeController(isLight: true),
+        child: MaterialApp(home: WebProcessPage(service: service)),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Configurar processo'));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Recuperação automática'));
+    await tester.tap(
+      find.widgetWithText(SwitchListTile, 'Recuperação automática'),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Salvar processo'));
+    await tester.pumpAndSettle();
+    expect(service.projects.single.recovery.enabled, false);
+    await tester.ensureVisible(find.text('Histórico de recuperação'));
+    await tester.tap(find.text('Histórico de recuperação'));
+    await tester.pumpAndSettle();
+    expect(find.text('Nenhuma recuperação registrada.'), findsOneWidget);
+    await tester.tap(find.text('Fechar'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    await tester.pumpWidget(const SizedBox.shrink());
+    service.dispose();
+  });
+
   testWidgets('interface cria processo, ação com ID/valor e registro do lote', (
     tester,
   ) async {

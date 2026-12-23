@@ -13,3 +13,15 @@ abstract interface class AiTextService {
   /// configurado ou falhar.
   Future<String> gerar({required String sistema, required String prompt});
 }
+
+/// Optional bounded request. Implementations dispose the request backend on
+/// deadline or cancellation, so a stopped automation cannot leave a CLI/API
+/// request consuming resources in the background.
+abstract interface class BoundedAiTextService implements AiTextService {
+  Future<String> gerarLimitado({
+    required String sistema,
+    required String prompt,
+    required Duration limite,
+    Future<void>? cancelado,
+  });
+}

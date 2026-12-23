@@ -8,7 +8,7 @@ import 'package:gestor_ufu/platform/contracts/ai_text.dart';
 /// Implementação de [AiTextService] com o provedor configurado na janela do
 /// Agente de IA. Cada pedido usa um back-end novo, sem ferramentas e sem
 /// histórico (pedido avulso), descartado ao final.
-class AgentTextService implements AiTextService {
+class AgentTextService implements BoundedAiTextService {
   const AgentTextService();
 
   @override
@@ -21,9 +21,27 @@ class AgentTextService implements AiTextService {
   }
 
   @override
-  Future<String> gerar({
+  Future<String> gerar({required String sistema, required String prompt}) =>
+      _gerar(sistema: sistema, prompt: prompt);
+
+  @override
+  Future<String> gerarLimitado({
     required String sistema,
     required String prompt,
+    required Duration limite,
+    Future<void>? cancelado,
+  }) => _gerar(
+    sistema: sistema,
+    prompt: prompt,
+    limite: limite,
+    cancelado: cancelado,
+  );
+
+  Future<String> _gerar({
+    required String sistema,
+    required String prompt,
+    Duration? limite,
+    Future<void>? cancelado,
   }) async {
     // Conta selecionada na aba Agente (pode ser uma conta extra).
     final settings = await AgentSettings.load();
@@ -94,38 +112,97 @@ class AgentTextService implements AiTextService {
       };
     }
     backend
-      ..access = AgentAccess.gestor
-      ..toolFilter = const {}
       ..profileEnvironment = account.environment
       ..systemPrompt = sistema;
 
-    final blocos = <StringBuffer>[StringBuffer()];
     try {
-      await backend.send(prompt, const [], (event) {
-        switch (event) {
-          case AgentTextEvent(:final text):
-            blocos
-              ..add(StringBuffer(text))
-              ..add(StringBuffer());
-          case AgentTextDeltaEvent(:final text):
-            blocos.last.write(text);
-          case AgentTextBreakEvent():
-            if (blocos.last.isNotEmpty) blocos.add(StringBuffer());
-          default:
-            break;
-        }
-      });
+      return await runAgentTextRequest(
+        backend,
+        prompt,
+        limite: limite,
+        cancelado: cancelado,
+        maxChars: limite == null ? null : 4000,
+      );
     } finally {
-      await backend.dispose();
       await mcp?.stop();
     }
-    final textos = [
-      for (final b in blocos)
-        if (b.toString().trim().isNotEmpty) b.toString().trim(),
-    ];
-    if (textos.isEmpty) {
-      throw AgentException('O agente não devolveu texto.');
-    }
-    return textos.join('\n\n');
   }
+}
+
+/// Execute one text-only request, with resource cleanup on every exit path.
+Future<String> runAgentTextRequest(
+  AgentBackend backend,
+  String prompt, {
+  Duration? limite,
+  Future<void>? cancelado,
+  int? maxChars,
+}) async {
+  backend
+    ..access = AgentAccess.gestor
+    ..allowNativeTools = false
+    ..toolFilter = const {};
+  final blocos = <StringBuffer>[StringBuffer()];
+  var completed = false;
+  var chars = 0;
+  final rejected = Completer<void>();
+  bool accept(String text) {
+    chars += text.length;
+    if (maxChars != null && chars > maxChars) {
+      if (!rejected.isCompleted) {
+        rejected.completeError(
+          AgentException('Limite de resposta do diagnóstico excedido.'),
+        );
+      }
+    }
+    return !rejected.isCompleted;
+  }
+
+  try {
+    final sending = backend.send(prompt, const [], (event) {
+      switch (event) {
+        case AgentTextEvent(:final text):
+          if (!accept(text)) break;
+          blocos
+            ..add(StringBuffer(text))
+            ..add(StringBuffer());
+        case AgentTextDeltaEvent(:final text):
+          if (!accept(text)) break;
+          blocos.last.write(text);
+        case AgentTextBreakEvent():
+          if (blocos.last.isNotEmpty) blocos.add(StringBuffer());
+        case AgentToolEvent():
+          if (!rejected.isCompleted) {
+            rejected.completeError(
+              AgentException('O diagnóstico não permite ferramentas nativas.'),
+            );
+          }
+        default:
+          break;
+      }
+    });
+    await Future.any<void>([
+      if (limite == null) sending else sending.timeout(limite),
+      rejected.future,
+      if (cancelado != null)
+        cancelado.then<void>(
+          (_) => throw AgentException('Pedido de recuperação cancelado.'),
+        ),
+    ]);
+    if (rejected.isCompleted) await rejected.future;
+    completed = true;
+  } finally {
+    try {
+      if (!completed) await backend.cancel();
+    } finally {
+      await backend.dispose();
+    }
+  }
+  final textos = [
+    for (final b in blocos)
+      if (b.toString().trim().isNotEmpty) b.toString().trim(),
+  ];
+  if (textos.isEmpty) {
+    throw AgentException('O agente não devolveu texto.');
+  }
+  return textos.join('\n\n');
 }
