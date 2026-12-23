@@ -8,6 +8,13 @@
 #hoverTooltip{position:fixed;z-index:2147483647;display:none;max-width:280px;padding:7px 10px;border-radius:5px;background:#172033;color:#fff;box-shadow:0 4px 16px #0004;font:12px/1.4 'Segoe UI',sans-serif;white-space:normal;pointer-events:none}
 .row-selectable{cursor:pointer!important}.row-selectable:hover{background:#dce9f8!important}
 #selectedNote{flex-shrink:0;min-height:34px;padding:8px 12px;background:#fff8db;border-bottom:1px solid #e8d99b;color:#4a3b12;white-space:pre-wrap;overflow-wrap:anywhere;max-height:120px;overflow:auto}#selectedNote.empty{visibility:hidden}
+#selectedNote{position:absolute;width:1px;height:1px;min-height:0;padding:0;border:0;overflow:hidden;clip-path:inset(50%)}
+#cellNoteTooltip{display:none;position:fixed;z-index:1002;width:max-content;max-width:min(420px,calc(100vw - 16px));max-height:70vh;overflow:auto;padding:10px 13px;background:#fffce4;border:1px solid #bfae67;box-shadow:3px 4px 10px #0003;color:#302b1a;font:13px/1.5 'Segoe UI',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;pointer-events:auto}
+.cell-notes-detail>td{padding:0;height:auto;white-space:normal;overflow:visible;background:#f4f7fb;border-bottom:2px solid #98b5dc}
+.cell-notes-panel{padding:10px 12px;background:#fffef3;border-left:3px solid #d8bd64;width:min(650px,calc(100vw - 42px));font:13px 'Segoe UI',sans-serif;white-space:normal;user-select:text}
+.cell-notes-heading{display:flex;align-items:center;gap:8px;margin-bottom:8px}.cell-notes-heading strong{flex:1}.cell-notes-controls{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.cell-notes-list{display:flex;flex-direction:column;gap:5px;max-height:360px;overflow:auto}
+.cell-notes-line{display:grid;grid-template-columns:104px minmax(100px,1fr) 65px 65px 32px;gap:5px;align-items:end;border-bottom:1px solid #e1dfc6;padding-bottom:6px}.cell-notes-line label{min-width:0;font-size:11px;color:#586171}.cell-notes-line input,.cell-notes-line textarea{width:100%;min-width:0;padding:6px;font-size:13px}.cell-notes-line textarea{min-height:38px;resize:vertical}.cell-notes-line .free-note{grid-column:1/5}.cell-notes-line button{padding:6px}.cell-notes-hint{display:block;margin-top:7px;color:#647080}
+@media(max-width:650px){.cell-notes-line{grid-template-columns:minmax(70px,1fr) minmax(80px,1fr) 50px 50px 30px}.cell-notes-panel{width:calc(100vw - 26px);padding:8px}}
 </style></head><body>
 <div class="tools" id="formulaBar" role="toolbar" aria-label="Barra de fórmulas e formatação">
   <button class="icon-button" data-ui="toggleCommands" aria-controls="commandPanel" aria-expanded="true" title="Recolher comandos (Ctrl+F1)" aria-label="Recolher comandos"></button>
@@ -45,6 +52,7 @@
 <script>/*ENGINE*/</script><script>
 'use strict';
 let book=null,selection=[7,5],anchor=[7,5],pendingIndex=0,dirtyTimer;
+let cellNotes=null,notesRevision=0,cellNoteTimer=null,cellNoteTarget=null;
 const $=id=>document.getElementById(id);
 const host=(type,data)=>window.chrome?.webview?.postMessage({type,data});
 const status=text=>$('status').textContent=text;
@@ -119,7 +127,7 @@ function setSheetZoom(percent){
  book.data.settings.zoomPercent=next;render();grid.scrollTop=top*next/previous;grid.scrollLeft=left*next/previous;
  if(draft){active.value=draft.value;active.setSelectionRange(draft.start,draft.end);}[$('background').value,$('foreground').value]=colors;updateColorSwatches();persist();
 }
-function undoBook(redo=false){const collapsed=document.body.classList.contains('commands-collapsed'),zoom=sheetZoom();book.undo(redo);book.data.settings.commandsCollapsed=collapsed;book.data.settings.zoomPercent=zoom;render();persist();}
+function undoBook(redo=false){const collapsed=document.body.classList.contains('commands-collapsed'),zoom=sheetZoom();book.undo(redo);notesRevision++;book.data.settings.commandsCollapsed=collapsed;book.data.settings.zoomPercent=zoom;render();persist();}
 function initializeCommandPanel(){
  for(const button of document.querySelectorAll('#commandPanel [data-action],#commandPanel [data-host],#formulaBar [data-action]')){
   const badge=button.querySelector('.badge'),label=button.textContent.trim(),key=button.dataset.action||button.dataset.host;button.setAttribute('aria-label',label||commandDescriptions[key]);setTooltip(button,commandDescriptions[key]||label);button.classList.add('icon-button');button.replaceChildren(commandIcon(key));if(badge){badge.setAttribute('aria-hidden','true');button.appendChild(badge);}
@@ -139,15 +147,91 @@ function initializeCommandPanel(){
  },true);
 }
 window.saved=()=>status('Alterações salvas');window.saveError=text=>fail(Error('Falha ao salvar: '+text));
-window.loadBook=data=>{const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(Boolean(book.data.settings.commandsCollapsed),false);render();status('Pasta carregada');if(migrated)persist();};
-function mutate(action){try{book.checkpoint();action();book.reset();render();persist();}catch(e){book.undo();render();fail(e);}}
+window.loadBook=data=>{notesRevision++;const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(Boolean(book.data.settings.commandsCollapsed),false);render();status('Pasta carregada');if(migrated)persist();};
+function mutate(action){try{book.checkpoint();action();notesRevision++;book.reset();render();persist();return true;}catch(e){book.undo();render();fail(e);return false;}}
+// Cell detail rows are only a view: no physical spreadsheet rows are inserted.
+function noteState(r,c){
+ const note=String(book.cell(r,c).note||''),structured=r>5&&c>=5&&c<=39&&(c-5)%3<2;
+ const lines=(note?note.split(/\r?\n/):['']).map(raw=>{const parsed=book.parseNotes(raw)[0];return{raw,parsed,structured:!!parsed||(!raw&&structured),changed:false,value:parsed?(parsed.amount/100).toFixed(2).replace('.',','):'',description:parsed?.description||'',installment:String(parsed?.installment||1),total:String(parsed?.total||1)};});
+ return{r,c,sheet:book.sheet.name,revision:notesRevision,original:note,lines,dirty:false,structured};
+}
+function closeCellNotes(){if(cellNotes?.dirty&&!confirm('Descartar as alterações ainda não salvas desta anotação?'))return false;cellNotes=null;render();return true;}
+function openCellNotes(r,c){
+ if(cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name)return closeCellNotes();
+ if(cellNotes?.dirty&&!confirm('Descartar as alterações ainda não salvas antes de abrir outra anotação?'))return;
+ hideCellNoteTooltip();cellNotes=noteState(r,c);render();document.querySelector('.cell-notes-panel')?.scrollIntoView({block:'nearest',inline:'nearest'});document.querySelector('.cell-notes-panel input,.cell-notes-panel textarea')?.focus({preventScroll:true});
+}
+function encodedCellNotes(state){if(!state.dirty)return state.original;return state.lines.map(line=>{
+ if(!line.changed)return line.raw;
+ if(!line.structured)return line.raw;
+ if(!line.description.trim()&&!line.value.trim())return '';
+ const amount=Contas.money(line.value),installment=Number(line.installment),total=Number(line.total);
+ if(!line.description.trim()||!Number.isSafeInteger(amount)||!Number.isInteger(installment)||!Number.isInteger(total)||installment<1||total<installment||total>600)throw Error('Confira valor, descrição e parcelas (1 a 600).');
+ return book.noteLine({...line.parsed,amount,description:line.description.trim(),installment,total,day:line.parsed?.day||1,month:line.parsed?.month||Math.floor((state.c-5)/3)+1});
+}).join('\n');}
+function saveCellNotes(sum=false){
+ const state=cellNotes;if(!state)return;
+ try{
+  if(state.sheet!==book.sheet.name||state.revision!==notesRevision||state.original!==String(book.cell(state.r,state.c).note||''))throw Error('A planilha mudou durante a edição. Copie seu rascunho e reabra a anotação antes de salvar.');
+  const note=encodedCellNotes(state);
+  if(sum&&book.cell(state.r,state.c).f)throw Error('Uma anotação não pode substituir a fórmula da célula.');
+  const ok=mutate(()=>{book.edit(state.r,state.c,undefined,note);if(sum)book.recalcNotes(state.r,state.c,false);state.original=note;state.dirty=false;state.revision=notesRevision+1;});
+  if(ok)status(sum?'Anotações salvas e valor desta célula recalculado.':'Anotações salvas. Valor e fórmula preservados.');
+ }catch(error){fail(error);}
+}
+function appendCellNotes(table,cols,r){
+ if(!cellNotes||cellNotes.r!==r||cellNotes.sheet!==book.sheet.name)return;
+ if(!cellNotes.dirty&&cellNotes.revision!==notesRevision)cellNotes=noteState(r,cellNotes.c);
+ const state=cellNotes,tr=document.createElement('tr'),td=document.createElement('td'),panel=document.createElement('section');
+ tr.className='cell-notes-detail';tr.dataset.noteCell=Contas.ref(state.r,state.c);td.colSpan=cols.length+1;panel.className='cell-notes-panel';panel.setAttribute('aria-label','Anotações da célula '+tr.dataset.noteCell);
+ // Anchor under the selected column; other months have no editable cells here.
+ panel.style.marginLeft=(42*sheetZoom()/100+cols.filter(c=>c<state.c).reduce((n,c)=>n+width(c),0))+'px';
+ const heading=document.createElement('div');heading.className='cell-notes-heading';const title=document.createElement('strong');title.textContent='Anotações · '+tr.dataset.noteCell;heading.appendChild(title);
+ const button=(text,fn,aria)=>{const b=document.createElement('button');b.type='button';b.textContent=text;if(aria)b.setAttribute('aria-label',aria);b.onclick=fn;return b;};heading.appendChild(button('Fechar',closeCellNotes));panel.appendChild(heading);
+ const list=document.createElement('div');list.className='cell-notes-list';panel.appendChild(list);
+ function addLine(line,index){
+  const row=document.createElement('div');row.className='cell-notes-line';row.dataset.noteIndex=index;
+  const field=(key,label,type='text')=>{const box=document.createElement('label');box.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.value=line[key];input.dataset.noteField=key;input.setAttribute('aria-label',label+' da anotação '+(index+1));
+   if(type==='number'){input.min='1';input.max='600';input.step='1';}if(key==='value')input.inputMode='decimal';
+   input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;};
+   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&type!=='textarea'){e.preventDefault();const next=list.children[index+1]?.querySelector('[data-note-field="'+key+'"]');if(next)next.focus();else addBlank(line.structured,key);}};
+   box.appendChild(input);row.appendChild(box);return box;};
+  if(line.structured){field('value','Valor');field('description','Descrição');field('installment','Parcela','number');field('total','Total','number');}
+  else field('raw','Texto livre','textarea').className='free-note';
+  row.appendChild(button('×',()=>{state.lines.splice(index,1);state.dirty=true;render();},'Remover anotação '+(index+1)));list.appendChild(row);
+ }
+ function addBlank(structured=state.structured,key=structured?'value':'raw'){
+  const line={raw:'',parsed:null,structured,changed:true,value:'',description:'',installment:'1',total:'1'};state.lines.push(line);state.dirty=true;addLine(line,state.lines.length-1);list.lastElementChild.querySelector('[data-note-field="'+key+'"]')?.focus();
+ }
+ state.lines.forEach(addLine);
+ const controls=document.createElement('div');controls.className='cell-notes-controls';controls.append(button('Adicionar linha',()=>addBlank()),button('Texto livre',()=>addBlank(false)),button('Salvar anotações',()=>saveCellNotes(false)));
+ if(state.structured&&!book.cell(state.r,state.c).f)controls.appendChild(button('Salvar e somar nesta célula',()=>saveCellNotes(true)));
+ panel.appendChild(controls);const hint=document.createElement('small');hint.className='cell-notes-hint';hint.textContent='Tab muda de campo · Enter abre a próxima linha · Ctrl+Enter salva. Salvar anotações mantém o valor e a fórmula.';panel.appendChild(hint);
+ panel.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();saveCellNotes(false);}if(e.key==='Escape'){e.preventDefault();closeCellNotes();}};
+ td.appendChild(panel);tr.appendChild(td);table.appendChild(tr);
+}
+const cellNoteTooltip=document.createElement('div');cellNoteTooltip.id='cellNoteTooltip';cellNoteTooltip.setAttribute('role','tooltip');document.body.appendChild(cellNoteTooltip);
+function hideCellNoteTooltip(){clearTimeout(cellNoteTimer);cellNoteTimer=null;cellNoteTarget?.removeAttribute('aria-describedby');cellNoteTarget=null;cellNoteTooltip.style.display='none';}
+function scheduleCellNoteTooltip(td){
+ hideCellNoteTooltip();cellNoteTarget=td;cellNoteTimer=setTimeout(()=>{
+  if(!td.isConnected||!td.dataset.note)return;hideHoverTooltip();cellNoteTooltip.textContent=Contas.ref(+td.dataset.r,+td.dataset.c)+'\n'+td.dataset.note;cellNoteTooltip.style.display='block';td.setAttribute('aria-describedby','cellNoteTooltip');
+  const box=td.getBoundingClientRect(),tip=cellNoteTooltip.getBoundingClientRect();let left=box.right+10;if(left+tip.width>innerWidth-8)left=box.left-tip.width-10;
+  cellNoteTooltip.style.left=Math.max(8,Math.min(left,innerWidth-tip.width-8))+'px';cellNoteTooltip.style.top=Math.max(8,Math.min(box.top,innerHeight-tip.height-8))+'px';
+ },280);
+}
+document.addEventListener('pointerover',e=>{const td=e.target.closest?.('td.note[data-r]');if(td&&cellNoteTarget!==td)scheduleCellNoteTooltip(td);});
+document.addEventListener('pointerout',e=>{if(cellNoteTarget&&!cellNoteTarget.contains(e.relatedTarget)&&!cellNoteTooltip.contains(e.relatedTarget))hideCellNoteTooltip();});
+document.addEventListener('mousedown',e=>{if(!cellNoteTooltip.contains(e.target))hideCellNoteTooltip();});window.addEventListener('resize',hideCellNoteTooltip);$('grid').addEventListener('scroll',hideCellNoteTooltip);
 function closePanelRowMenu(){document.querySelector('.row-context-menu')?.remove();}
-function showPanelRowMenu(row,x,y){
- closePanelRowMenu();const bounds=book.panelBounds(row);if(!bounds)return;const lines=book.panelLineRows(bounds),menu=document.createElement('div');menu.className='row-context-menu';menu.setAttribute('role','menu');menu.style.left=Math.min(x,innerWidth-225)+'px';menu.style.top=Math.min(y,innerHeight-145)+'px';
+function showPanelRowMenu(row,x,y,column=0){
+ closePanelRowMenu();const bounds=book.panelBounds(row);if(!bounds&&!column)return;const lines=bounds?book.panelLineRows(bounds):[],menu=document.createElement('div');menu.className='row-context-menu';menu.setAttribute('role','menu');menu.style.left=Math.max(0,Math.min(x,innerWidth-225))+'px';menu.style.top=Math.max(0,Math.min(y,innerHeight-185))+'px';
  const add=(label,title,run)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.title=title;button.setAttribute('role','menuitem');button.onclick=()=>{closePanelRowMenu();run();};menu.appendChild(button);};
+ if(column){const opened=cellNotes?.r===row&&cellNotes?.c===column&&cellNotes.sheet===book.sheet.name;add(opened?'Fechar anotações':'Abrir anotações','Editar as anotações apenas desta célula, em linhas abaixo dela.',()=>openCellNotes(row,column));}
+ if(bounds){
  add('Inserir linha acima','Criar uma linha de conta vazia acima da linha selecionada.',()=>{let inserted;mutate(()=>{inserted=book.insertPanelRow(row,'above');});if(inserted){select(inserted,3);status('Linha inserida acima.');}});
  add('Inserir linha abaixo','Criar uma linha de conta vazia abaixo da linha selecionada.',()=>{let inserted;mutate(()=>{inserted=book.insertPanelRow(row,'below');});if(inserted){select(inserted,3);status('Linha inserida abaixo.');}});
  add(lines.length<=1?'Limpar última linha':'Excluir linha',lines.length<=1?'Limpar a linha mantendo uma linha vazia no card.':'Excluir a linha selecionada do card.',()=>{let result;mutate(()=>{result=book.deletePanelRow(row);});select(row,3);status(result?.cleared?'O card mantém uma linha vazia.':'Linha excluída.');});
+ }
  document.body.appendChild(menu);menu.querySelector('button')?.focus();
 }
 document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-menu'))closePanelRowMenu();});
@@ -158,7 +242,7 @@ function mark(){document.querySelectorAll('td.selected,td.inrange').forEach(e=>e
 function revealCell(r,c){const grid=$('grid'),cell=document.querySelector('[data-r="'+r+'"][data-c="'+c+'"]');if(!cell)return;const area=grid.getBoundingClientRect(),box=cell.getBoundingClientRect(),scale=sheetZoom()/100,s=book.sheet;let leftEdge=area.left+42*scale,topEdge=area.top+26*scale;for(let i=1;i<=s.freezeCols;i++)if(!s.cols?.[i]?.hidden)leftEdge+=width(i);for(let i=1;i<=s.freezeRows;i++)if(!s.rows?.[i]?.hidden)topEdge+=Math.max(25,Math.min(70,(s.rows?.[i]?.height||18)*1.333))*scale;if(r>s.freezeRows){if(box.top<topEdge)grid.scrollTop-=topEdge-box.top;else if(box.bottom>area.bottom)grid.scrollTop+=box.bottom-area.bottom;}if(c>s.freezeCols){if(box.left<leftEdge)grid.scrollLeft-=leftEdge-box.left;else if(box.right>area.right)grid.scrollLeft+=box.right-area.right;}}
 function numericText(value,cell,style){if(typeof value!=='number')return String(value??'');if(style?.numberFormat?.includes('R$'))return value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});if(cell.f||cell.note||cell.s&&book.data.styles[cell.s]?.format>=2)return value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});return String(value);}
 function render(){
- if(!book)return;const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=book.visibleRows(),maxCol=Math.max(39,Contas.range(s.dimension)[1][1]);
+ if(!book)return;hideCellNoteTooltip();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=book.visibleRows(),maxCol=Math.max(39,Contas.range(s.dimension)[1][1]);
  const cols=[];for(let c=1;c<=maxCol;c++)if(!s.cols?.[c]?.hidden)cols.push(c);
  const frozenRows=rows.filter(r=>r<=s.freezeRows);let top=26*scale;const tops={};for(const r of frozenRows){tops[r]=top;top+=Math.max(25,Math.min(70,(s.rows?.[r]?.height||18)*1.333))*scale;}
  const lefts={};let left=42*scale;for(const c of cols){if(c<=s.freezeCols){lefts[c]=left;left+=width(c);}}
@@ -174,9 +258,9 @@ function render(){
     if(c===2&&(cell.v==='+'||cell.v==='-')){td.textContent=(s.collapsed||[]).includes(r)?'+':'−';td.style.cursor='pointer';td.style.fontWeight='bold';}
     td.style.background=style.bg||'#ffffff';td.style.color=style.fg||'#172033';td.style.fontWeight=style.bold?'bold':'normal';td.style.fontStyle=style.italic?'italic':'normal';td.style.fontSize=((style.size||11)*scale)+'pt';if(style.font)td.style.fontFamily=style.font;td.style.textDecoration=style.underline?'underline':'none';td.style.textAlign=style.align||(typeof cell.v==='number'||cell.f?'right':'left');if(style.wrap){td.style.whiteSpace='normal';}
     const merge=mergeStarts.get(addr);if(merge){td.colSpan=cols.filter(v=>v>=merge[0][1]&&v<=merge[1][1]).length;td.rowSpan=rows.filter(v=>v>=merge[0][0]&&v<=merge[1][0]).length;}
-    if(cell.note){td.classList.add('note');td.title=cell.note;}
+    if(cell.note){td.classList.add('note');td.dataset.note=cell.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}
    }tr.appendChild(td);
-  }table.appendChild(tr);
+  }table.appendChild(tr);appendCellNotes(table,cols,r);
  }
  grid.replaceChildren(table);let stickyTop=head.getBoundingClientRect().height;const stickyRows=[];for(const tr of [...table.rows].slice(1)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];$('tabs').replaceChildren();book.data.sheets.forEach((s,i)=>{if(s.name==='BDados'||s.hidden)return;const b=document.createElement('button');b.textContent=s.name;b.className=i===book.data.active?'active':'';setTooltip(b,`Abrir a aba financeira ${s.name}.`);b.onclick=()=>{book.data.active=i;book.reset();render();persist();};$('tabs').appendChild(b);});$('pendingCount').textContent=book.data.pending.length;select(...selection);
 }
@@ -202,7 +286,7 @@ $('grid').addEventListener('click',e=>{
  const rowHeader=e.target.closest('[data-row-index]');if(rowHeader&&book){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds)selectPanelRows(row,row,bounds);return;}
  const td=e.target.closest('[data-r]');if(!td||!book)return;const r=+td.dataset.r,c=+td.dataset.c;if(c===2&&['+','-'].includes(book.cell(r,c).v)){mutate(()=>book.toggle(r));return;}select(r,c,e.shiftKey);
 });
-$('grid').addEventListener('contextmenu',e=>{const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;const row=Number(td.dataset.r||td.dataset.rowIndex),column=Number(td.dataset.c||0),bounds=book.panelBounds(row);if(!bounds||column===2)return;e.preventDefault();select(row,column||3);showPanelRowMenu(row,e.clientX,e.clientY);});
+$('grid').addEventListener('contextmenu',e=>{const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;const row=Number(td.dataset.r||td.dataset.rowIndex),column=Number(td.dataset.c||0),bounds=book.panelBounds(row);if(!bounds&&!column)return;e.preventDefault();select(row,column||3);showPanelRowMenu(row,e.clientX,e.clientY,column);});
 $('grid').addEventListener('dblclick',e=>{if(e.target.closest('[data-r]'))actions.edit();});
 function parseValue(v){if(v.startsWith('='))return v;if(/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(v))return Contas.money(v)/100;if(/^[+-]?\d+(?:[.,]\d+)?$/.test(v))return Number(v.replace(',','.'));return v;}
 $('formula').addEventListener('keydown',e=>{if(e.key==='Enter'){mutate(()=>book.edit(...selection,parseValue(e.target.value)));$('grid').focus();}});

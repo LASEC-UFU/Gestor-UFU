@@ -1,0 +1,127 @@
+"""Synthetic Edge UI checks for cell-specific notes, without app/user data."""
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+html = (ROOT / 'assets/contas/editor.html').read_text(encoding='utf-8').replace(
+    '/*ENGINE*/', (ROOT / 'assets/contas/engine.js').read_text(encoding='utf-8'))
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(channel='msedge', headless=True)
+    page = browser.new_page(viewport={'width': 1500, 'height': 900})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(html)
+    page.locator('[data-action=new]').click()
+    ROW = page.evaluate("""() => {
+      const first = book.addPanel('Teste', ['Outros', 'Fórmula'], '#ffffff', '#172033')+1;window.noteTestRow=first;
+      book.edit(first,11,150,'100,00 - 01/03 - Compra parcelada - 04/11\n50,00 - 01/03 - Avulso - 01/01');
+      book.edit(first,14,77,'Outro mês');
+      book.edit(first+1,11,'=SUM(K'+first+')*2','Nota da fórmula');render();return first;
+    }""".replace("04/11\n50", "04/11\\n50"))
+    output = ROOT / 'build/notes-ui'
+    output.mkdir(parents=True, exist_ok=True)
+    original_dimension = page.evaluate('book.sheet.dimension')
+    original_rows = page.locator('#grid table tr').count()
+
+    def cell(row=ROW, col=11):
+        target = page.locator(f'[data-r="{row}"][data-c="{col}"]')
+        target.scroll_into_view_if_needed()
+        return target
+
+    def open_notes(row=ROW, col=11):
+        cell(row, col).click(button='right')
+        page.get_by_role('menuitem', name='Abrir anotações', exact=True).click()
+
+    cell().hover()
+    page.wait_for_timeout(400)
+    tip = page.locator('#cellNoteTooltip')
+    assert tip.is_visible()
+    assert 'Compra parcelada' in tip.inner_text()
+    page.screenshot(path=str(output / 'caixa-anotacao.png'))
+    assert cell().get_attribute('title') is None
+    page.mouse.move(10, 5)
+    assert not tip.is_visible()
+    open_notes()
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
+    assert page.locator('#grid table tr').count() == original_rows + 1
+    assert page.locator('.cell-notes-line').count() == 2
+    assert page.locator('.cell-notes-panel input[data-note-field=installment]').first.input_value() == '4'
+    assert page.locator('.cell-notes-panel input[data-note-field=total]').first.input_value() == '11'
+    assert page.locator('.cell-notes-panel input[type=date]').count() == 0
+    assert 'Outro mês' not in page.locator('.cell-notes-panel').inner_text()
+
+    page.locator('[data-note-field=value]').first.fill('120,00')
+    page.get_by_role('button', name='Salvar anotações', exact=True).click()
+    assert page.evaluate('book.value(noteTestRow,11)') == 150
+    assert page.evaluate('book.value(noteTestRow,14)') == 77
+    assert page.evaluate('book.cell(noteTestRow+1,11).f') == f'SUM(K{ROW})*2'
+    assert page.evaluate('book.sheet.dimension') == original_dimension
+    assert page.evaluate('book.cell(noteTestRow,11).note').startswith('120.00 - 01/03')
+    page.get_by_role('button', name='Salvar e somar nesta célula').click()
+    assert page.evaluate('book.value(noteTestRow,11)') == 170
+    assert page.evaluate('book.value(noteTestRow,14)') == 77
+    page.locator('[data-action=undo]').click()
+    assert page.evaluate('book.value(noteTestRow,11)') == 150
+    page.locator('[data-action=redo]').click()
+    assert page.evaluate('book.value(noteTestRow,11)') == 170
+
+    page.screenshot(path=str(output / 'anotacoes-inline.png'))
+    page.screenshot(path=str(output / 'anotacoes-inline.png'))
+    page.locator('[data-note-field=description]').first.fill('Rascunho preservado')
+    page.once('dialog', lambda dialog: dialog.dismiss())
+    cell(ROW,14).click(button='right')
+    page.get_by_role('menuitem', name='Abrir anotações', exact=True).click()
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
+    assert page.locator('[data-note-field=description]').first.input_value() == 'Rascunho preservado'
+    page.once('dialog', lambda dialog: dialog.accept())
+    page.get_by_role('button', name='Fechar', exact=True).click()
+
+    open_notes(ROW,14)
+    page.locator('[data-note-field=raw]').fill('<img src=x onerror="window.bad=1">\nObservação livre')
+    page.locator('[data-note-field=raw]').press('Control+Enter')
+    assert page.evaluate('book.value(noteTestRow,14)') == 77
+    page.get_by_role('button', name='Fechar', exact=True).click()
+    cell(ROW,14).hover()
+    page.wait_for_timeout(400)
+    assert tip.is_visible()
+    assert '<img' in tip.inner_text()
+    assert tip.locator('img').count() == 0
+    assert page.evaluate('window.bad') is None
+    bounds = tip.bounding_box()
+    assert bounds['x'] >= 0 and bounds['x']+bounds['width'] <= 1500
+    assert bounds['y'] >= 0 and bounds['y']+bounds['height'] <= 900
+
+    open_notes(ROW+1,11)
+    assert page.get_by_role('button', name='Salvar e somar nesta célula').count() == 0
+    page.locator('[data-note-field=raw]').fill('Fórmula preservada')
+    page.locator('[data-note-field=raw]').press('Control+Enter')
+    assert page.evaluate('book.cell(noteTestRow+1,11).f') == f'SUM(K{ROW})*2'
+    page.get_by_role('button', name='Fechar', exact=True).click()
+
+    open_notes()
+    page.locator('[data-note-field=total]').first.fill('2')
+    page.get_by_role('button', name='Salvar anotações', exact=True).click()
+    assert 'Confira' in page.locator('#notice').inner_text()
+    assert '04/11' in page.evaluate('book.cell(noteTestRow,11).note')
+    page.locator('[data-note-field=total]').first.fill('11')
+    page.locator('[data-note-field=description]').first.press('Enter')
+    assert page.evaluate("document.activeElement.closest('.cell-notes-line').dataset.noteIndex") == '1'
+    page.get_by_role('button', name='Adicionar linha', exact=True).click()
+    page.locator('[data-note-field=value]').last.fill('10,00')
+    page.locator('[data-note-field=description]').last.fill('Linha nova')
+    page.locator('[data-note-field=description]').last.press('Control+Enter')
+    assert 'Linha nova' in page.evaluate('book.cell(noteTestRow,11).note')
+    assert page.evaluate('book.value(noteTestRow,11)') == 170
+    page.evaluate("mutate(()=>book.edit(noteTestRow,14,88))")
+    page.locator('[data-note-field=description]').first.fill('Não sobrescrever')
+    page.evaluate("mutate(()=>book.edit(noteTestRow,14,99))")
+    page.get_by_role('button', name='Salvar anotações', exact=True).click()
+    assert 'planilha mudou' in page.locator('#notice').inner_text().lower()
+    assert 'Não sobrescrever' not in page.evaluate('book.cell(noteTestRow,11).note')
+    assert not errors, errors
+    output = ROOT / 'build/notes-ui'
+    output.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(output / 'conflito-protegido.png'))
+    browser.close()
+    print('PASS: hover, menu, edição inline, isolamento, fórmulas, soma explícita, undo/redo, teclado, rascunho, conflito e texto seguro.')
