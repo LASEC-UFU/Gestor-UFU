@@ -66,36 +66,61 @@ class RemoteAgentService {
     }
   }
 
+  static List<Map<String, Object?>> displayMessages(
+    AgentConversation? conversation,
+  ) => [
+    if (conversation != null)
+      for (final entry in conversation.entries)
+        if ({
+          AgentEntryKind.user,
+          AgentEntryKind.agent,
+          AgentEntryKind.error,
+          AgentEntryKind.tool,
+          AgentEntryKind.thought,
+          AgentEntryKind.info,
+        }.contains(entry.kind))
+          {
+            'role': entry.kind == AgentEntryKind.user
+                ? 'user'
+                : entry.kind == AgentEntryKind.agent
+                ? 'assistant'
+                : entry.kind == AgentEntryKind.tool
+                ? 'tool'
+                : entry.kind == AgentEntryKind.thought
+                ? 'thought'
+                : entry.kind == AgentEntryKind.info
+                ? 'info'
+                : 'error',
+            'text': entry.text,
+            'running': entry.running,
+            if (entry.kind == AgentEntryKind.tool) ...{
+              'name': entry.toolName,
+              'input': entry.toolInput,
+              'result': entry.toolResult,
+              'isError': entry.toolError,
+            },
+            'time': entry.time.toUtc().toIso8601String(),
+          },
+  ];
+
   void _replaceHistory(AgentConversation? conversation) {
     _history
       ..clear()
-      ..addAll([
-        if (conversation != null)
-          for (final entry in conversation.entries)
-            if ({
-              AgentEntryKind.user,
-              AgentEntryKind.agent,
-              AgentEntryKind.error,
-              AgentEntryKind.tool,
-            }.contains(entry.kind))
-              {
-                'role': entry.kind == AgentEntryKind.user
-                    ? 'user'
-                    : entry.kind == AgentEntryKind.agent
-                    ? 'assistant'
-                    : entry.kind == AgentEntryKind.tool
-                    ? 'tool'
-                    : 'error',
-                'text': entry.text,
-                if (entry.kind == AgentEntryKind.tool) ...{
-                  'name': entry.toolName,
-                  'input': entry.toolInput,
-                  'result': entry.toolResult,
-                  'isError': entry.toolError,
-                },
-                'time': entry.time.toUtc().toIso8601String(),
-              },
-      ]);
+      ..addAll(displayMessages(conversation));
+  }
+
+  Future<Map<String, Object?>> snapshot(String id, {String? revision}) async {
+    final view = await _conversations.view(id);
+    if (view == null)
+      throw AgentException('Conversa inexistente neste computador.');
+    return {
+      'id': id,
+      'title': view.title,
+      'revision': view.revision,
+      'busy': _conversations.isActive(id),
+      'unchanged': revision == view.revision,
+      if (revision != view.revision) 'messages': displayMessages(view),
+    };
   }
 
   Future<List<Map<String, Object?>>> messageHistory() async {
@@ -326,6 +351,8 @@ class RemoteAgentService {
     _cancelRequested = false;
     _lastError = null;
     String? lockedId;
+    Timer? liveTimer;
+    var savedFinal = false;
     try {
       if (!_stateLoaded) await _loadState();
       if (_conversation == null) {
@@ -394,11 +421,40 @@ class RemoteAgentService {
             .substring(0, text.trim().split('\n').first.length.clamp(0, 100));
       current.entries.add(AgentEntry(AgentEntryKind.user, text.trim()));
       await _persistState();
+      DateTime? thinkingSince;
+      AgentEntry? openText;
+      void flushThinking() {
+        final started = thinkingSince;
+        thinkingSince = null;
+        if (started != null) {
+          final seconds = DateTime.now().difference(started).inSeconds;
+          if (seconds >= 1)
+            current.entries.add(AgentEntry(AgentEntryKind.thought, '$seconds'));
+        }
+      }
+
+      void publish() => _conversations.publish(
+        current,
+        'remote',
+        thinking: thinkingSince != null,
+      );
+      publish();
+      liveTimer = Timer.periodic(const Duration(seconds: 1), (_) => publish());
       final prompt = '${_pendingContext ?? ''}${text.trim()}';
       _pendingContext = null;
       await _backend!.send(prompt, const [], (event) {
         switch (event) {
           case AgentTextEvent(:final text):
+            flushThinking();
+            final entry = openText ??= AgentEntry(
+              AgentEntryKind.agent,
+              '',
+              running: true,
+            );
+            if (!current.entries.contains(entry)) current.entries.add(entry);
+            entry.buffer
+              ..clear()
+              ..write(text);
             output
               ..clear()
               ..write(text);
@@ -410,6 +466,14 @@ class RemoteAgentService {
               }),
             );
           case AgentTextDeltaEvent(:final text):
+            flushThinking();
+            final entry = openText ??= AgentEntry(
+              AgentEntryKind.agent,
+              '',
+              running: true,
+            );
+            if (!current.entries.contains(entry)) current.entries.add(entry);
+            entry.buffer.write(text);
             output.write(text);
             unawaited(
               onEvent?.call({
@@ -419,6 +483,9 @@ class RemoteAgentService {
               }),
             );
           case AgentToolEvent(:final id, :final name, :final input):
+            flushThinking();
+            openText?.running = false;
+            openText = null;
             _history.add({
               'role': 'tool',
               'text': id,
@@ -468,12 +535,16 @@ class RemoteAgentService {
               }),
             );
           case AgentThinkingEvent():
+            thinkingSince ??= DateTime.now();
             unawaited(
               onEvent?.call({'type': 'agent_status', 'status': 'thinking'}),
             );
           case AgentInfoEvent(:final text):
+            current.entries.add(AgentEntry(AgentEntryKind.info, text));
             unawaited(onEvent?.call({'type': 'agent_status', 'status': text}));
           case AgentTextBreakEvent():
+            openText?.running = false;
+            openText = null;
             output.writeln();
         }
       });
@@ -481,21 +552,35 @@ class RemoteAgentService {
       if (output.isEmpty) {
         throw AgentException('O agente não devolveu resposta.');
       }
-      _history.add({
-        'role': 'assistant',
-        'text': output.toString().trim(),
-        'time': DateTime.now().toUtc().toIso8601String(),
-      });
-      current.entries.add(
-        AgentEntry(AgentEntryKind.agent, output.toString().trim()),
-      );
+      flushThinking();
+      openText?.running = false;
+      _replaceHistory(current);
       await _persistState();
+      savedFinal = true;
       return true;
     } catch (error) {
       if (_cancelRequested) return false;
       _lastError = '$error';
       rethrow;
     } finally {
+      liveTimer?.cancel();
+      if (liveTimer != null && !savedFinal && _conversation != null) {
+        // Preserve the text already received even when cancelled/disconnected.
+        // The read-only mirror must not revert a partial answer to user-only.
+        for (final entry in _conversation!.entries) {
+          entry.running = false;
+        }
+        if (_lastError != null)
+          _conversation!.entries.add(
+            AgentEntry(AgentEntryKind.error, _lastError!),
+          );
+        _replaceHistory(_conversation);
+        try {
+          await _persistState();
+        } catch (_) {
+          _lastError ??= 'Não foi possível salvar a resposta parcial.';
+        }
+      }
       if (lockedId != null) {
         _conversations.release(lockedId, 'remote');
         await _lease.release('agente', lockedId);

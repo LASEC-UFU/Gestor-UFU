@@ -75,6 +75,36 @@ class AgentDataHost {
           conversation.revision = args['revision'] as String?;
           await AgentConversationStore.instance.save(conversation);
           return conversation.revision;
+        case 'historyView':
+          final view = await AgentConversationStore.instance.view(
+            '${args['id']}',
+          );
+          if (view == null) return null;
+          return jsonEncode({
+            ...view.toJson(),
+            'entries': [
+              for (final entry in view.entries)
+                {...entry.toJson(), if (entry.running) 'running': true},
+            ],
+          });
+        case 'historyPublish':
+          final conversation = AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode('${args['json']}') as Map),
+          );
+          final running = args['running'] as List? ?? const [];
+          for (
+            var i = 0;
+            i < conversation.entries.length && i < running.length;
+            i++
+          ) {
+            conversation.entries[i].running = running[i] == true;
+          }
+          AgentConversationStore.instance.publish(
+            conversation,
+            'desktop',
+            thinking: args['thinking'] == true,
+          );
+          return true;
         case 'tool':
           return runTool(
             args['name'] as String,

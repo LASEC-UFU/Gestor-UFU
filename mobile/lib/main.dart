@@ -17,6 +17,7 @@ import 'features/agent/conversation_picker.dart';
 import 'features/agent/agent_timeline.dart';
 import 'features/agent/agent_message.dart';
 import 'features/agent/agent_tool_card.dart';
+import 'features/agent/agent_activity.dart';
 import 'core/command_form_values.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
@@ -172,6 +173,27 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   final _speech = stt.SpeechToText();
   final _input = TextEditingController();
   final _messages = <_ChatMessage>[];
+  Timer? _conversationRefresh;
+  bool _refreshingConversation = false;
+  bool _observingTurn = false;
+  bool _foreground = true;
+  String? _snapshotId, _snapshotRevision;
+  DateTime? _thinkingSince;
+
+  void _finishThinking() {
+    final start = _thinkingSince;
+    _thinkingSince = null;
+    if (start == null) return;
+    _messages.removeWhere(
+      (message) =>
+          message.role == 'info' &&
+          message.text == 'Pensando…' &&
+          message.tool?['running'] == true,
+    );
+    final seconds = DateTime.now().difference(start).inSeconds;
+    if (seconds >= 1) _messages.add(_ChatMessage('thought', '$seconds'));
+  }
+
   List<Map<String, dynamic>> _modules = [];
   List<Map<String, dynamic>> _agentProviders = [];
   String? _agentProvider;
@@ -224,6 +246,10 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _conversationRefresh = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_refreshConversation()),
+    );
     unawaited(_restore());
     _remoteTerminal.onOutput = (data) {
       final socket = _terminalSocket;
@@ -243,9 +269,60 @@ class _RemoteHomePageState extends State<RemoteHomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed && _api != null && !_connecting) {
       _reconnect?.cancel();
       unawaited(_connect());
+    }
+  }
+
+  Future<void> _refreshConversation() async {
+    final api = _api;
+    final id = _conversationId;
+    if (!mounted ||
+        !_foreground ||
+        !_connected ||
+        _selectedTab != 3 ||
+        _sending ||
+        _openingConversation ||
+        _refreshingConversation ||
+        api == null ||
+        id == null)
+      return;
+    _refreshingConversation = true;
+    try {
+      final result = await api.agentConversationSnapshot(
+        id,
+        revision: _snapshotId == id ? _snapshotRevision : null,
+      );
+      if (!mounted ||
+          _sending ||
+          _openingConversation ||
+          _conversationId != id ||
+          !identical(api, _api) ||
+          result['id'] != id)
+        return;
+      setState(() {
+        _observingTurn = result['busy'] == true;
+        _snapshotId = id;
+        _snapshotRevision = result['revision'] as String?;
+        if (result['unchanged'] != true && result['messages'] is List) {
+          _messages
+            ..clear()
+            ..addAll(
+              (result['messages'] as List).whereType<Map>().map(
+                _ChatMessage.fromMap,
+              ),
+            );
+          _assistantDraft = '';
+        }
+        if (result['title'] is String)
+          _conversationTitle = result['title'] as String;
+      });
+    } catch (_) {
+      // Preserve messages and drafts during an interrupted route or old host.
+    } finally {
+      _refreshingConversation = false;
     }
   }
 
@@ -581,7 +658,14 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     }
     switch (event['type']) {
       case 'agent_status':
+        if (event['status'] == 'thinking' && _thinkingSince == null) {
+          _thinkingSince = DateTime.now();
+          _messages.add(
+            const _ChatMessage('info', 'Pensando…', tool: {'running': true}),
+          );
+        }
         if ({'complete', 'failed', 'cancelled'}.contains(event['status'])) {
+          _finishThinking();
           for (var i = 0; i < _messages.length; i++) {
             final message = _messages[i];
             if (message.role == 'tool' && message.tool?['running'] == true) {
@@ -622,6 +706,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           _sending = false;
         }
       case 'agent_text':
+        _finishThinking();
         if (event['final'] == true) {
           _assistantDraft = '${event['text'] ?? ''}';
           _messages.add(_ChatMessage('assistant', _assistantDraft));
@@ -631,9 +716,11 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           _assistantDraft += '${event['text'] ?? ''}';
         }
       case 'agent_error':
+        _finishThinking();
         _messages.add(_ChatMessage('error', '${event['message']}'));
         _sending = false;
       case 'agent_tool':
+        _finishThinking();
         if (_assistantDraft.isNotEmpty) {
           _messages.add(_ChatMessage('assistant', _assistantDraft));
           _assistantDraft = '';
@@ -781,6 +868,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         _api == null ||
         !_connected ||
         _sending ||
+        _observingTurn ||
         _openingConversation)
       return;
     setState(() {
@@ -833,6 +921,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               setState(() {
                 _conversationDrafts[_conversationId ?? '_new'] = _input.text;
                 _conversationId = result['id'] as String?;
+                _observingTurn = false;
+                _snapshotId = null;
                 _input.text =
                     _conversationDrafts[_conversationId ?? '_new'] ?? '';
                 _conversationTitle =
@@ -1402,6 +1492,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _reconnect?.cancel();
+    _conversationRefresh?.cancel();
     _socket?.close();
     unawaited(_api?.close());
     if (_speechReady) unawaited(_speech.stop());
@@ -3972,14 +4063,37 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   );
 
   Widget _agentBubble(_ChatMessage message) => message.role == 'tool'
-      ? AgentToolCard(
-          name: '${message.tool?['name'] ?? 'Comando'}',
-          input: Map<String, dynamic>.from(
-            message.tool?['input'] as Map? ?? {},
-          ),
-          result: message.tool?['result']?.toString(),
+      ? AgentActivity(
           running: message.tool?['running'] == true,
           isError: message.tool?['isError'] == true,
+          success:
+              message.tool?['result'] != null &&
+              message.tool?['isError'] != true,
+          child: AgentToolCard(
+            name: '${message.tool?['name'] ?? 'Comando'}',
+            input: Map<String, dynamic>.from(
+              message.tool?['input'] as Map? ?? {},
+            ),
+            result: message.tool?['result']?.toString(),
+            running: message.tool?['running'] == true,
+            isError: message.tool?['isError'] == true,
+          ),
+        )
+      : {'thought', 'info'}.contains(message.role)
+      ? AgentActivity(
+          running: message.tool?['running'] == true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              message.role == 'thought'
+                  ? 'Pensou por ${message.text}s'
+                  : message.text,
+              style: TextStyle(
+                color: AgentChatColors(context).muted,
+                fontSize: 13,
+              ),
+            ),
+          ),
         )
       : AgentChatMessage(
           role: message.role,
@@ -4048,6 +4162,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                       ? 'Ouvindo…'
                       : _sending
                       ? 'Agente trabalhando no computador…'
+                      : _observingTurn
+                      ? 'Conversa em andamento no computador…'
                       : (_agentProviderLabel ?? 'Agente no computador'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -4070,7 +4186,11 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               const SizedBox(width: 6),
               IconButton.filled(
                 visualDensity: VisualDensity.compact,
-                onPressed: _sending ? _cancelAgentMessage : () => _send(),
+                onPressed: _sending
+                    ? _cancelAgentMessage
+                    : _observingTurn
+                    ? null
+                    : () => _send(),
                 tooltip: _sending ? 'Interromper o agente' : 'Enviar',
                 icon: Icon(
                   _sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
@@ -4364,7 +4484,9 @@ class _ChatMessage {
   factory _ChatMessage.fromMap(Map item) => _ChatMessage(
     '${item['role']}',
     '${item['text'] ?? ''}',
-    tool: item['role'] == 'tool' ? Map<String, dynamic>.from(item) : null,
+    tool: {'tool', 'info', 'thought'}.contains(item['role'])
+        ? Map<String, dynamic>.from(item)
+        : null,
   );
   final String role;
   final String text;

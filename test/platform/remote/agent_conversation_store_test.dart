@@ -109,26 +109,118 @@ void main() {
   test('identificador não pode apontar para caminho arbitrário', () async {
     await expectLater(store.load('../secret'), throwsFormatException);
   });
-  test('histórico remoto preserva cartões, entrada, resultado e erro', () async {
-    final directory = await Directory.systemTemp.createTemp('gestor-tool-test-');
-    try {
+  test(
+    'preview acompanha turno sem alterar revisão durável e some na liberação',
+    () async {
       final conversation = fixture();
-      conversation.entries.insert(1, AgentEntry(AgentEntryKind.tool, 'test-call',
-        toolName: 'run_command', toolInput: {'command': 'ajustaHorarios.listar'},
-        toolResult: 'Resultado sintético', toolError: true));
       await store.save(conversation);
-      final service = RemoteAgentService(conversations: store,
-        stateFile: File('${directory.path}/remote.json'));
-      final view = await service.openConversation(conversation.id);
-      final card = (view['messages'] as List)[1] as Map;
-      expect(card['role'], 'tool');
-      expect(card['input'], {'command': 'ajustaHorarios.listar'});
-      expect(card['result'], 'Resultado sintético');
-      expect(card['isError'], true);
-      expect(jsonEncode(view), isNot(contains('synthetic-private-state')));
-      await service.dispose();
-    } finally { await directory.delete(recursive: true); }
-  });
+      final revision = conversation.revision;
+      expect(store.acquire(conversation.id, 'desktop'), true);
+      conversation.entries.add(
+        AgentEntry(AgentEntryKind.agent, 'Trecho ao vivo', running: true),
+      );
+      store.publish(conversation, 'remote');
+      expect((await store.view(conversation.id))!.entries.length, 2);
+      store.publish(conversation, 'desktop', thinking: true);
+      final view = (await store.view(conversation.id))!;
+      expect(view.entries[2].text, 'Trecho ao vivo');
+      expect(view.entries[2].running, true);
+      expect(view.entries.last.text, 'Pensando…');
+      expect((await store.load(conversation.id))!.revision, revision);
+      expect((await store.load(conversation.id))!.entries.length, 2);
+      store.release(conversation.id, 'remote');
+      expect(store.isActive(conversation.id), true);
+      store.release(conversation.id, 'desktop');
+      expect((await store.view(conversation.id))!.entries.length, 2);
+    },
+  );
+  test(
+    'snapshot por ID não muda seleção, inclui atividades e evita retransmissão',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'gestor-snapshot-test-',
+      );
+      try {
+        final a = fixture();
+        await store.save(a);
+        final b = AgentConversation(
+          id: 'other',
+          provider: 'chatgpt',
+          mode: 'cli',
+          entries: [
+            AgentEntry(AgentEntryKind.user, 'Outra conversa'),
+            AgentEntry(AgentEntryKind.thought, '3'),
+            AgentEntry(AgentEntryKind.info, 'Etapa sintética'),
+          ],
+        );
+        await store.save(b);
+        store.acquire(b.id, 'desktop');
+        store.publish(b, 'desktop');
+        final service = RemoteAgentService(
+          conversations: store,
+          stateFile: File('${directory.path}/remote.json'),
+        );
+        await service.openConversation(a.id);
+        final snapshot = await service.snapshot(b.id);
+        expect(service.conversationId, a.id);
+        expect((snapshot['messages'] as List)[1]['role'], 'thought');
+        expect((snapshot['messages'] as List)[2]['role'], 'info');
+        expect(
+          jsonEncode(snapshot),
+          isNot(contains('synthetic-private-state')),
+        );
+        final unchanged = await service.snapshot(
+          b.id,
+          revision: snapshot['revision'] as String,
+        );
+        expect(unchanged['unchanged'], true);
+        expect(unchanged.containsKey('messages'), false);
+        store.acquire(b.id, 'desktop');
+        expect((await service.snapshot(b.id))['busy'], true);
+        store.release(b.id, 'desktop');
+        await service.dispose();
+      } finally {
+        await directory.delete(recursive: true);
+      }
+    },
+  );
+  test(
+    'histórico remoto preserva cartões, entrada, resultado e erro',
+    () async {
+      final directory = await Directory.systemTemp.createTemp(
+        'gestor-tool-test-',
+      );
+      try {
+        final conversation = fixture();
+        conversation.entries.insert(
+          1,
+          AgentEntry(
+            AgentEntryKind.tool,
+            'test-call',
+            toolName: 'run_command',
+            toolInput: {'command': 'ajustaHorarios.listar'},
+            toolResult: 'Resultado sintético',
+            toolError: true,
+          ),
+        );
+        await store.save(conversation);
+        final service = RemoteAgentService(
+          conversations: store,
+          stateFile: File('${directory.path}/remote.json'),
+        );
+        final view = await service.openConversation(conversation.id);
+        final card = (view['messages'] as List)[1] as Map;
+        expect(card['role'], 'tool');
+        expect(card['input'], {'command': 'ajustaHorarios.listar'});
+        expect(card['result'], 'Resultado sintético');
+        expect(card['isError'], true);
+        expect(jsonEncode(view), isNot(contains('synthetic-private-state')));
+        await service.dispose();
+      } finally {
+        await directory.delete(recursive: true);
+      }
+    },
+  );
   test('contexto sem estado nativo ou em outro host exige transcrição', () {
     final conversation = fixture();
     expect(conversation.effectiveAccount, 'chatgpt');

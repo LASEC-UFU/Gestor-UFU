@@ -455,6 +455,25 @@ class RemoteApi implements MachineSession {
     return data;
   }
 
+  Future<Map<String, dynamic>> agentConversationSnapshot(
+    String id, {
+    String? revision,
+  }) async {
+    final query = Uri(
+      queryParameters: {'id': id, if (revision != null) 'revision': revision},
+    ).query;
+    final response = await _request(
+      'GET',
+      '/api/v1/agent/conversation?$query',
+      headers: _headers,
+      timeout: const Duration(seconds: 10),
+    );
+    if (response.statusCode != 200) {
+      throw const HttpException('Não foi possível atualizar a conversa.');
+    }
+    return Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+  }
+
   Future<Map<String, dynamic>> agentConfiguration() async {
     final response = await _request(
       'GET',

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'agent_message.dart';
+import 'agent_activity.dart';
 
 /// Read-only command evidence. Expanding never executes the command again.
 class AgentToolCard extends StatelessWidget {
@@ -21,7 +22,7 @@ class AgentToolCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final colors = AgentChatColors(context);
-    final label = name.replaceFirst('mcp__gestor_ufu__', '');
+    final label = agentActivityLabel(name);
     final command = input['command']?.toString();
     return Container(
       margin: const EdgeInsets.symmetric(vertical: 6),
@@ -36,22 +37,36 @@ class AgentToolCard extends StatelessWidget {
           tilePadding: const EdgeInsets.symmetric(horizontal: 12),
           childrenPadding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
           title: Text(
-            command ?? label,
+            label,
             style: TextStyle(
               color: colors.text,
               fontSize: 13,
               fontWeight: FontWeight.w700,
             ),
           ),
-          subtitle: Text(
-            running
-                ? 'Executando…'
-                : isError
-                ? 'Erro'
-                : result == null
-                ? 'Resultado não registrado'
-                : 'Concluído · toque para ver',
-            style: TextStyle(color: isError ? colors.error : colors.muted),
+          subtitle: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (command != null)
+                Text(
+                  command,
+                  style: TextStyle(
+                    color: colors.text,
+                    fontFamily: 'monospace',
+                    fontSize: 12,
+                  ),
+                ),
+              Text(
+                running
+                    ? 'Executando…'
+                    : isError
+                    ? 'Erro'
+                    : result == null
+                    ? 'Resultado não registrado'
+                    : 'Concluído · toque para ver',
+                style: TextStyle(color: isError ? colors.error : colors.muted),
+              ),
+            ],
           ),
           children: [
             _section(

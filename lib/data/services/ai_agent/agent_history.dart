@@ -66,6 +66,7 @@ class AgentEntry {
         : null,
     toolResult: json['toolResult'] as String?,
     toolError: json['toolError'] == true,
+    running: json['running'] == true,
   );
 }
 
@@ -244,6 +245,29 @@ class AgentHistory {
     } catch (_) {
       return null;
     }
+  }
+
+  static Future<AgentConversation?> view(String id) async {
+    final raw = await _channel.invokeMethod<String>('historyView', {'id': id});
+    return raw == null
+        ? null
+        : AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode(raw) as Map),
+          );
+  }
+
+  static Future<void> publish(
+    AgentConversation conversation, {
+    bool thinking = false,
+  }) async {
+    await _channel.invokeMethod<bool>('historyPublish', {
+      'json': jsonEncode({
+        ...conversation.toJson(),
+        'entries': [for (final entry in conversation.entries) entry.toJson()],
+      }),
+      'running': [for (final entry in conversation.entries) entry.running],
+      'thinking': thinking,
+    });
   }
 
   static Future<void> save(AgentConversation conversation) async {

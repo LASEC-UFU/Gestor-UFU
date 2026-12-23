@@ -1,8 +1,14 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:mobile/features/agent/agent_tool_card.dart';
+import 'package:mobile/features/agent/agent_activity.dart';
 
 void main() {
+  test('atividades usam os nomes do desktop', () {
+    expect(agentActivityLabel('mcp__gestor_ufu__run_command'), 'Comando');
+    expect(agentActivityLabel('Edit'), 'Editar arquivo');
+    expect(agentActivityLabel('read_key'), 'Ler dados');
+  });
   testWidgets('cartão IN/OUT cabe em 320px com fonte grande nos dois temas', (
     tester,
   ) async {

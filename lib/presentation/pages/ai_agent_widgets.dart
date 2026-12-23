@@ -483,6 +483,7 @@ String agentToolLabel(String name) {
       .replaceFirst('mcp__gestor_ufu__', '')
       .replaceFirst(RegExp(r'^mcp__'), '');
   return switch (short) {
+    'run_command' => 'Comando',
     'get_app_context' => 'Contexto do Gestor',
     'list_modules' => 'Listar módulos',
     'get_skill' => 'Ler skill',

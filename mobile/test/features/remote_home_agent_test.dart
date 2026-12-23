@@ -40,6 +40,19 @@ class FakeAgentApi extends RemoteApi {
       );
   final socket = FakeSocket();
   String? opened;
+  Map<String, dynamic>? snapshot;
+  @override
+  Future<Map<String, dynamic>> agentConversationSnapshot(
+    String id, {
+    String? revision,
+  }) async =>
+      snapshot ??
+      {
+        'id': id,
+        'unchanged': true,
+        'revision': 'synthetic-revision',
+        'busy': false,
+      };
   @override
   Future<void> check() async {}
   @override
@@ -147,7 +160,7 @@ void main() {
           'input': {'command': 'ajustaHorarios.listar'},
         }),
       );
-      await tester.pumpAndSettle();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(find.text('ajustaHorarios.listar'), findsOneWidget);
       expect(find.text('Executando…'), findsOneWidget);
       api.socket.controller.add(
@@ -178,6 +191,46 @@ void main() {
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       expect(find.byType(NavigationBar), findsNothing);
+      await tester.enterText(
+        find.byType(TextField),
+        'Rascunho local preservado',
+      );
+      api.snapshot = {
+        'id': 'desktop',
+        'revision': 'desktop-new-message',
+        'busy': false,
+        'messages': [
+          {'role': 'user', 'text': 'Mensagem enviada no computador'},
+        ],
+      };
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is SelectableText && w.data == 'Mensagem enviada no computador',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<TextField>(find.byType(TextField)).controller!.text,
+        'Rascunho local preservado',
+      );
+      api.snapshot = {
+        'id': 'desktop',
+        'unchanged': true,
+        'revision': 'desktop-new-message',
+        'busy': false,
+      };
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(
+        find.byWidgetPredicate(
+          (w) =>
+              w is SelectableText && w.data == 'Mensagem enviada no computador',
+        ),
+        findsOneWidget,
+      );
       await tester.pumpWidget(const SizedBox());
       await tester.pump();
     },

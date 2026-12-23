@@ -36,6 +36,40 @@ class AgentConversationStore {
   final Future<void> Function(String id, String value) write;
   final Future<List<String>> Function() listRaw;
   final _turns = <String, String>{};
+  final _live = <String, Map<String, dynamic>>{};
+  bool isActive(String id) => _turns.containsKey(id);
+
+  /// Ephemeral display only; never used as the revision for a durable save.
+  void publish(
+    AgentConversation conversation,
+    String owner, {
+    bool thinking = false,
+  }) {
+    if (_turns[conversation.id] != owner) return;
+    _live[conversation.id] =
+        jsonDecode(
+              jsonEncode({
+                ...conversation.toJson(),
+                'entries': [
+                  for (final entry in conversation.entries)
+                    {...entry.toJson(), if (entry.running) 'running': true},
+                  if (thinking)
+                    {'kind': 'info', 'text': 'Pensando…', 'running': true},
+                ],
+              }),
+            )
+            as Map<String, dynamic>;
+  }
+
+  Future<AgentConversation?> view(String id) async {
+    // Validate IDs even when the live map has no record.
+    final saved = await load(id);
+    final live = _live[id];
+    return isActive(id) && live != null
+        ? AgentConversation.fromJson(live)
+        : saved;
+  }
+
   Future<void> _writes = Future<void>.value();
 
   bool acquire(String id, String owner) {
@@ -45,7 +79,10 @@ class AgentConversationStore {
   }
 
   void release(String id, String owner) {
-    if (_turns[id] == owner) _turns.remove(id);
+    if (_turns[id] == owner) {
+      _turns.remove(id);
+      _live.remove(id);
+    }
   }
 
   bool heldByOther(String id, String owner) =>

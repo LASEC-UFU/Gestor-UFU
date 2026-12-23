@@ -137,6 +137,8 @@ class _Approval {
 /// de forma independente, então vários agentes (inclusive duas contas do
 /// mesmo provedor) podem trabalhar ao mesmo tempo, como no VS Code.
 class _Session {
+  bool localTurn = false;
+  bool backendNeedsRestore = false;
   _Session(this.account, this.conv);
 
   final AgentAccount account;
@@ -416,6 +418,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       }),
     );
     _orq.startWatchingChanges();
+    _startReadOnlyRefresh();
     unawaited(_init());
   }
 
@@ -1463,10 +1466,13 @@ class _AiAgentPageState extends State<AiAgentPage> {
       return;
     }
     var delivered = false;
+    s.localTurn = true;
     try {
       final latest = await AgentHistory.load(s.conv.id);
-      if (latest != null && latest.revision != s.conv.revision) {
+      if (latest != null &&
+          (s.backendNeedsRestore || latest.revision != s.conv.revision)) {
         if (s.backend != null) await _restoreInto(s, s.backend!, latest);
+        s.backendNeedsRestore = false;
         if (mounted) setState(() => s.conv = latest);
       }
       delivered = await _deliverOwned(s, text, attachments);
@@ -1480,6 +1486,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       await _host.invokeMethod<bool>('conversationTurnRelease', {
         'id': s.conv.id,
       });
+      s.localTurn = false;
     }
     if (delivered && !s.limitHit) _deliverQueue(s);
   }
@@ -1922,17 +1929,43 @@ class _AiAgentPageState extends State<AiAgentPage> {
     if (backend != null) await _restoreInto(s, backend, s.conv);
   }
 
-  /// Conversas só para leitura acompanham o outro computador.
+  bool _refreshingConversation = false;
+
+  /// Mirror the selected conversation without replacing drafts or model state
+  /// while a local turn is running. Previews are never written back as saves.
   void _startReadOnlyRefresh() {
-    _readOnlyRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) async {
-      final s = _s;
-      if (s.readOnlyBy == null) return;
-      final latest = await AgentHistory.load(s.conv.id);
-      if (latest == null || !mounted || s.readOnlyBy == null) return;
-      if (latest.updatedAt != s.conv.updatedAt ||
-          latest.entries.length != s.conv.entries.length) {
-        setState(() => s.conv = latest);
-        _scrollToEnd();
+    _readOnlyRefresh ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (_refreshingConversation || !mounted || _sessions.isEmpty) return;
+      _refreshingConversation = true;
+      try {
+        for (final session in List<_Session>.of(_sessions.values)) {
+          if (session.localTurn) {
+            await AgentHistory.publish(
+              session.conv,
+              thinking: session.thinking,
+            );
+          }
+        }
+        final s = _s;
+        if (s.busy || s.localTurn) return;
+        final latest = await AgentHistory.view(s.conv.id);
+        if (latest == null ||
+            !mounted ||
+            s.busy ||
+            s.localTurn ||
+            !identical(s, _s))
+          return;
+        if (latest.revision != s.conv.revision) {
+          setState(() {
+            s.conv = latest;
+            s.backendNeedsRestore = true;
+          });
+          _scrollToEnd();
+        }
+      } catch (_) {
+        // A transient IPC failure must not erase the visible conversation.
+      } finally {
+        _refreshingConversation = false;
       }
     });
   }
