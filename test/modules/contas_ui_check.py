@@ -124,11 +124,11 @@ with sync_playwright() as p:
     assert page.locator(f'[data-r="{row}"][data-c="5"]').inner_text() == '-12,99'
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
     assert page.locator('[data-r="5"][data-c="5"]').inner_text() == '-12,99'
-    assert 'Compra de teste' in page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title')
+    assert 'Compra de teste' in page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note')
     page.locator('[data-action="note"]').click()
     page.locator('#fields textarea').fill('Anotação livre preservada')
     page.locator('#submit').click()
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
     assert page.locator('#selectedNote').is_visible()
     assert 'Anotação livre preservada' in page.locator('#selectedNote').inner_text()
     page.locator(f'[data-r="{row}"][data-c="14"]').click()
@@ -171,7 +171,7 @@ with sync_playwright() as p:
     assert abs(before - after) < 1, (before, after)
     saved = page.evaluate('JSON.parse(JSON.stringify(book.data))')
     page.evaluate('(data)=>window.loadBook(data)', saved)
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
     source_year = page.evaluate('book.sheet.name')
     page.evaluate('()=>{book.edit(4,38,1000);book.edit(4,39,900);render();}')
     page.locator('[data-action="sheet"]').click()
@@ -179,7 +179,7 @@ with sync_playwright() as p:
     page.locator('#submit').click()
     assert page.evaluate('book.sheet.name') == str(int(source_year) + 1)
     assert abs(page.evaluate('book.value(4,5)') - 987.01) < .001
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
     page.evaluate('(row)=>{book.edit(Number(row),6,7,"Nota de teste");render();}', row)
     page.locator('#grid').evaluate('(el)=>{el.scrollTop=0;el.scrollLeft=0;}')
     first = page.locator(f'[data-r="{row}"][data-c="5"]').bounding_box()
@@ -195,7 +195,7 @@ with sync_playwright() as p:
     assert page.evaluate('(r)=>book.cell(Number(r),5).note', row) == ''
     page.locator('[data-action="undo"]').click()
     assert page.evaluate('(r)=>book.value(Number(r),6)', row) == 7
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
     assert not errors, errors
     page.locator('#formulaBar [data-ui="toggleCommands"]').click()
     page.keyboard.press('Control+z')
