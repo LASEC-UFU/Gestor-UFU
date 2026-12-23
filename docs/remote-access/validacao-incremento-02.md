@@ -100,3 +100,16 @@ convites ou tokens. Três testes adicionais passaram, incluindo servidor antigo,
 JSON inválido e omissão de conteúdo sensível. APK atualizado e instalado via
 ADB com sucesso. Reteste de pareamento ainda pendente; não afirmar correção da
 causa original apenas pela melhoria do diagnóstico.
+
+Reteste físico posterior: operador informou sucesso; a árvore de acessibilidade
+do pacote Android confirmou **Computador conectado**, **Máquina ativa: Meu
+computador**, **Trocar computador** e carregamento do módulo selecionado. Nenhuma
+operação de negócio foi executada pelo agente. Processo Yggstack Windows estava
+ativo. Isso comprova matrícula/sessão e consulta da interface no ambiente atual;
+não comprova sozinho que a rota utilizada era exclusivamente overlay ou rede
+móvel. Causa das recusas anteriores permanece não determinada.
+
+Bundle separado com diagnóstico do servidor pronto em
+`build/qrdiagnostic/Release/GestorUFU.exe`, gerado com mesmo runner/engine e
+plugins Windows mais novo AOT/assets via Flutter assemble. Não substituiu a
+instância em execução e não foi iniciado, pois o reteste já conectou.
