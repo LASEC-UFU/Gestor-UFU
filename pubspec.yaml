@@ -1,7 +1,7 @@
 name: gestor_ufu
 description: "Ferramentas acadêmicas UFU, incluindo gestão de disciplinas Moodle."
 publish_to: 'none'
-version: 1.1.95+96
+version: 1.1.96+97
 
 environment:
   sdk: ^3.11.3

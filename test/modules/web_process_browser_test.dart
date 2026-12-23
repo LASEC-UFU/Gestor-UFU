@@ -271,6 +271,14 @@ void main() {
         );
       } else if (request.uri.path == '/iniciar_form') {
         request.response.write(_seiFormPage);
+      } else if (request.uri.path == '/route') {
+        request.response.write(
+          '<!doctype html><html><body><a id="iniciar" href="/destination" onclick="event.preventDefault()">Start process</a></body></html>',
+        );
+      } else if (request.uri.path == '/destination') {
+        request.response.write(
+          '<!doctype html><html><body><h1 id="opened">Form opened</h1></body></html>',
+        );
       } else if (request.uri.path == '/ajax_contato') {
         // A busca do SEI leva algum tempo: a lista chega depois da digitação.
         await Future<void>.delayed(const Duration(milliseconds: 500));
@@ -479,6 +487,35 @@ void main() {
     savedDocuments.clear();
     if (available) await page.goto(url);
   });
+
+  test('follows a same-tab link href when click does not navigate', () async {
+    if (!available) {
+      markTestSkipped('Edge/Chrome not installed.');
+      return;
+    }
+    final driver = PuppeteerWebBrowserDriver(
+      pageFactory: (_) => Future.value(page),
+    );
+    await page.goto('$base/route');
+    await driver.open(
+      WebProcess(id: 'navigation', name: 'Navigation', url: '$base/route'),
+    );
+    await driver.perform(
+      const WebStep(
+        id: 'start',
+        action: WebAction.click,
+        selector: '#iniciar',
+        timeoutSeconds: 5,
+      ),
+      '',
+    );
+    expect(page.url, '$base/destination');
+    expect(
+      await page.evaluate<String>('() => document.body.innerText'),
+      contains('Form opened'),
+    );
+    expect(driver.takeNotes().join(' '), contains('destino do link'));
+  }, timeout: const Timeout(Duration(minutes: 1)));
 
   group('texto formatado no editor multi-root em nova janela', () {
     const template =

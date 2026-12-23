@@ -503,20 +503,51 @@ class PuppeteerWebBrowserDriver extends WebBrowserDriver {
 
   /// Clique de verdade (mouse) no elemento; sem área clicável (coberto ou
   /// de tamanho zero), clique pelo DOM.
-  Future<void> _click(Frame frame, ElementHandle element) =>
-      _actAndSettle(frame, () async {
-        try {
-          await element.click();
-        } catch (error) {
-          final message = '$error';
-          if (!message.contains('not visible') &&
-              !message.contains('HTMLElement') &&
-              !message.contains('clickable point')) {
-            rethrow;
-          }
-          await element.evaluate('el => el.click()');
+  Future<void> _click(Frame frame, ElementHandle element) async {
+    final beforeUrl = frame.url;
+    final link = await element.evaluate<Map>(r'''el => {
+      const a = el.closest('a[href]');
+      return a ? {href: a.href, target: (a.target || '').trim().toLowerCase()} : {};
+    }''') ?? {};
+    final href = '${link['href'] ?? ''}';
+    final target = '${link['target'] ?? ''}';
+    await _actAndSettle(frame, () async {
+      try {
+        await element.click();
+      } catch (error) {
+        final message = '$error';
+        if (!message.contains('not visible') &&
+            !message.contains('HTMLElement') &&
+            !message.contains('clickable point')) {
+          rethrow;
         }
-      });
+        await element.evaluate('el => el.click()');
+      }
+    });
+    // Alguns sites (incluindo o menu lateral do SEI) expõem links comuns,
+    // mas a ação sintética pode não disparar a navegação. Se o clique deixou
+    // a aba principal exatamente na URL anterior, segue o href real do link.
+    final uri = Uri.tryParse(href);
+    final sameTab = target.isEmpty || target == '_self';
+    if (identical(frame, _page.mainFrame) &&
+        sameTab &&
+        beforeUrl.isNotEmpty &&
+        frame.url == beforeUrl &&
+        href != beforeUrl &&
+        uri != null &&
+        (uri.scheme == 'http' || uri.scheme == 'https')) {
+      await _bounded(
+        _page.goto(
+          uri.toString(),
+          wait: Until.domContentLoaded,
+          timeout: const Duration(seconds: 20),
+        ),
+        'seguir o destino do link',
+        limit: const Duration(seconds: 22),
+      );
+      _notes.add('navegação concluída pelo destino do link');
+    }
+  }
 
   /// Executa [action] (clique ou tecla) uma única vez e dá tempo para uma
   /// navegação que ela dispare. Se algum quadro navegou ou foi recriado (o
