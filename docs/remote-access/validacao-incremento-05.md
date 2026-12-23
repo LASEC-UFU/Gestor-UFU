@@ -43,5 +43,23 @@ com a allowlist nativa Go já existente, e recusam traversal, troca de destino
 e revisão livre. Nenhuma permissão da bridge foi ampliada. A leitura utiliza
 `/api/v1/agent/conversation-view/<id>/<revisão-ou-initial>`.
 
-Pacotes previstos: Android1.1.103/code104 e Windows em
+Pacotes concluídos: Android1.1.103/code104 e Windows em
 `build/android-chat-sync/Release`. Contas Pessoais continua separado deste pacote.
+
+Android final compilado, instalado via ADB com Success e aberto no S23 Ultra,
+sem limpar o armazenamento. APK SHA256:
+`3659F86039E6847781A30C865B0482FEF09F166E774DB4D8D53BA5A985111170`.
+Código dos ajustes: `0dea8d3` e `bd7360b`. Build Windows usa define de revisão
+`GESTOR_BUILD_REV=bd7360b` para gerar um kernel independente do cache anterior;
+conteúdo atual do serviço remoto e da rota do servidor conferido no kernel.
+Respostas parciais são salvas também na interrupção/falha do backend, antes
+de liberar a prévia, para que a atualização não reverta o texto já recebido.
+
+PASS: pacote final Windows concluído e todos os seis fontes alterados do
+serviço/store/IPC/janela conferidos no kernel utilizado. app.so SHA256:
+`27190E913554348A038164141BD94993C31161B6CCC0CFE4299902E6ECFA7EC2`.
+Executável: `C:\Source Local\Gestor-UFU\build\android-chat-sync\Release\GestorUFU.exe`.
+O processo atual foi preservado porque hospeda esta conversa. Para ativar,
+fechar voluntariamente o Gestor e abrir este executável, depois selecionar
+a mesma conversa no mesmo computador pelo Android. Não precisa novo QR.
+Teste visual real nos dois sentidos continua pendente dessa troca de versão.
