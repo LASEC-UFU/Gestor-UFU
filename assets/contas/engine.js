@@ -117,7 +117,8 @@ const Contas = (() => {
     toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row))a.delete(row);else a.add(row);this.sheet.collapsed=[...a];}
     visibleRows() {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let hide=false,inPanel=false;
-      for(let r=1;r<=limit;r++){const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
+      const removed=new Set(s.removedPanelRows||[]);
+      for(let r=1;r<=limit;r++){if(removed.has(r))continue;const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
     }
     panelBounds(row,s=this.sheet) {
       const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>a-b);
@@ -155,6 +156,7 @@ const Contas = (() => {
       s.merges=(s.merges||[]).map(mapRange);for(const rule of s.cf||[]){if(rule.ranges)rule.ranges=rule.ranges.split(/\s+/).map(mapRange).join(' ');if(rule.formula)rule.formula=rule.formula.map(formula=>this.adjustFormulaRows(formula,s.name,targetName,at,delta));}
       s.collapsed=(s.collapsed||[]).map(row=>row>=at?row+delta:row);
       s.panelEmptyRows=(s.panelEmptyRows||[]).flatMap(row=>delta>0?(row>=at?[row+delta]:[row]):(row>at?[row+delta]:row===at?[]:[row]));
+      s.removedPanelRows=(s.removedPanelRows||[]).flatMap(row=>delta>0?(row>=at?[row+delta]:[row]):(row>at?[row+delta]:row===at?[]:[row]));
       const dimension=/^(.*?)(\d+)$/.exec(s.dimension||'A1');if(dimension)s.dimension=dimension[1]+Math.max(1,Number(dimension[2])+delta);
       for(const rule of this.data.rules||[])if((!rule.sheet||rule.sheet===s.name)&&rule.row>=at)rule.row+=delta;this.reset();
     }
@@ -178,10 +180,30 @@ const Contas = (() => {
       if(this.panelAccountRows(bounds).length<=1){this.setEmptyPanelRow(row,this.sheet,row);return {cleared:true};}
       this.shiftSheetRows(row,-1,this.sheet);return {cleared:false};
     }
+    panelForDeletion(row) {
+      const s=this.sheet,bounds=['+','-'].includes(this.cell(row,2,s).v)?this.panelBounds(row+1,s):this.panelBounds(row,s);
+      if(!bounds||!Number.isInteger(row)||row>=bounds.end||bounds.start<=5)throw Error('Selecione uma célula dentro do card que deseja excluir.');
+      return {...bounds,name:String(this.cell(bounds.start,3,s).v||'Card'),accounts:this.panelLineRows(bounds,s).length};
+    }
+    deletePanel(row) {
+      const s=this.sheet,bounds=this.panelForDeletion(row),inside=r=>r>=bounds.start&&r<bounds.end;
+      // Keep other coordinates stable: deleted cells become empty references,
+      // and only their now-empty visual rows are omitted from the grid.
+      for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<bounds.end&&b[0]>=bounds.start&&!(inside(a[0])&&inside(b[0])))throw Error('Uma mesclagem atravessa o limite deste card. Desfaça essa mesclagem antes de excluir.');}
+      s.cells=Object.fromEntries(Object.entries(s.cells).filter(([key])=>!inside(coord(key)[0])));
+      s.rows=Object.fromEntries(Object.entries(s.rows||{}).filter(([row])=>!inside(Number(row))));
+      s.merges=(s.merges||[]).filter(text=>!inside(range(text)[0][0]));
+      s.cf=(s.cf||[]).flatMap(rule=>{const ranges=String(rule.ranges||'').split(/\s+/).filter(Boolean).filter(text=>{const[a,b]=range(text);return !(inside(a[0])&&inside(b[0]));});return ranges.length?[{...rule,ranges:ranges.join(' ')}]:[];});
+      s.collapsed=(s.collapsed||[]).filter(row=>!inside(row));
+      s.panelEmptyRows=(s.panelEmptyRows||[]).filter(row=>!inside(row));
+      s.removedPanelRows=[...new Set([...(s.removedPanelRows||[]),...Array.from({length:bounds.end-bounds.start},(_,i)=>bounds.start+i)])];
+      this.data.rules=(this.data.rules||[]).filter(rule=>!((!rule.sheet||rule.sheet===s.name)&&inside(rule.row)));
+      this.reset();return bounds;
+    }
     addPanel(name,labels,bg,fg) {
       if(!name.trim())throw Error('Informe o nome do painel.');
       labels=labels.map(value=>String(value).trim()).filter(Boolean);if(!labels.length)labels=[''];
-      let r=Math.max(range(this.sheet.dimension)[1][0],...Object.keys(this.sheet.cells).map(k=>coord(k)[0]))+2;
+      let r=Math.max(range(this.sheet.dimension)[1][0],...Object.keys(this.sheet.cells).map(k=>coord(k)[0]),...(this.sheet.removedPanelRows||[]))+2;
       this.edit(r,2,'-');this.edit(r,3,name,undefined,{bg,fg,bold:true});
       for(let m=0;m<12;m++){for(let offset=0;offset<2;offset++){const c=5+3*m+offset;this.edit(r,c,`=SUM(${ref(r+1,c)}:${ref(r+labels.length,c)})`,undefined,{bg,fg,bold:true});
         const balance=this.cell(5,c);this.edit(5,c,`=(${balance.f||balance.v||0})+${ref(r,c)}`);

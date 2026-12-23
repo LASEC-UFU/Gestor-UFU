@@ -166,6 +166,17 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Salvar anotações', exact=True).click()
     assert 'planilha mudou' in page.locator('#notice').inner_text().lower()
     assert 'Não sobrescrever' not in page.evaluate('book.cell(noteTestRow,11).note')
+    before_delete=page.evaluate('JSON.stringify(book.data)')
+    page.locator('[data-action=deletePanel]').click()
+    assert 'Teste' in page.locator('#panelDeleteDialog').inner_text()
+    page.locator('#panelDeleteDialog').get_by_role('button',name='Cancelar',exact=True).click()
+    assert page.evaluate('JSON.stringify(book.data)') == before_delete
+    page.locator('[data-action=deletePanel]').click()
+    page.locator('#panelDeleteDialog').get_by_role('button',name='Excluir card inteiro',exact=True).click()
+    assert not page.evaluate('Object.values(book.sheet.cells).some(c=>c.v==="Teste")')
+    assert page.locator('.cell-notes-detail').count() == 0
+    page.locator('[data-action=undo]').click()
+    assert page.evaluate('JSON.stringify(book.data)') == before_delete
     assert not errors, errors
     output = ROOT / 'build/notes-ui'
     output.mkdir(parents=True, exist_ok=True)

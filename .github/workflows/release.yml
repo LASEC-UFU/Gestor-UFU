@@ -77,6 +77,13 @@ jobs:
       - name: Validar histórico compartilhado e isolamento de conversas
         run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Validar regras financeiras e exclusão de cards
+        run: node --test test/modules/contas_engine_test.cjs test/modules/contas_delete_panel_test.cjs
+
       - name: Build private transport agent
         uses: ./.github/actions/build-yggtransport
         with:
