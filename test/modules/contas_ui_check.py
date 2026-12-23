@@ -42,11 +42,17 @@ with sync_playwright() as p:
     assert page.locator('#zoomIndicator').inner_text() == '100%'
     commands = page.locator('#commandPanel [data-action], #commandPanel [data-host], #formulaBar [data-action]')
     for button in commands.all():
-        assert button.get_attribute('title')
+        assert button.get_attribute('data-tooltip')
         assert button.get_attribute('aria-label')
         assert button.locator('svg').count() == 1
-    expanded_width = page.locator('#grid').bounding_box()['width']
+    assert page.locator('.panel-heading').count() == 0
     toggle = page.locator('#formulaBar [data-ui="toggleCommands"]')
+    assert toggle.get_attribute('data-tooltip')
+    toggle.hover()
+    page.wait_for_timeout(500)
+    assert page.locator('#hoverTooltip').is_visible()
+    assert 'comandos' in page.locator('#hoverTooltip').inner_text().lower()
+    expanded_width = page.locator('#grid').bounding_box()['width']
     toggle.click()
     assert not page.locator('#commandPanel').is_visible()
     assert page.locator('#formulaBar').is_visible()
@@ -74,6 +80,40 @@ with sync_playwright() as p:
     assert page.locator('td').filter(has_text='Mercado').count() == 1
     account = page.locator('td').filter(has_text='Mercado')
     row = account.get_attribute('data-r')
+    panel_rows = page.evaluate('(r)=>book.panelAccountRows(book.panelBounds(Number(r)))', row)
+    assert len(panel_rows) == 2, panel_rows
+    first_row, last_row = panel_rows
+    first_header = page.locator(f'[data-row-index="{first_row}"]')
+    last_header = page.locator(f'[data-row-index="{last_row}"]')
+    first_box, last_box = first_header.bounding_box(), last_header.bounding_box()
+    page.mouse.move(first_box['x'] + first_box['width']/2, first_box['y'] + first_box['height']/2)
+    page.mouse.down()
+    page.mouse.move(last_box['x'] + last_box['width']/2, last_box['y'] + last_box['height']/2, steps=5)
+    page.mouse.up()
+    assert page.evaluate('({anchor,selection})') == {'anchor':[first_row,1], 'selection':[last_row,39]}
+    assert page.locator(f'[data-r="{first_row}"][data-c="1"]').evaluate('(e)=>e.classList.contains("inrange")')
+    assert page.locator(f'[data-r="{last_row}"][data-c="39"]').evaluate('(e)=>e.classList.contains("selected")')
+    first_box, last_box = last_header.bounding_box(), first_header.bounding_box()
+    page.mouse.move(first_box['x'] + first_box['width']/2, first_box['y'] + first_box['height']/2)
+    page.mouse.down()
+    page.mouse.move(last_box['x'] + last_box['width']/2, last_box['y'] + last_box['height']/2, steps=5)
+    page.mouse.up()
+    assert page.evaluate('({anchor,selection})') == {'anchor':[last_row,1], 'selection':[first_row,39]}
+    assert page.locator(f'[data-r="{last_row}"][data-c="1"]').evaluate('(e)=>e.classList.contains("inrange")')
+    assert page.locator(f'[data-r="{first_row}"][data-c="39"]').evaluate('(e)=>e.classList.contains("selected")')
+    other_start = page.evaluate("()=>{const start=book.addPanel('Outro card',['Reserva'],'#fff','#172033');render();return start}")
+    other_row = other_start + 1
+    first_box = page.locator(f'[data-row-index="{first_row}"]').bounding_box()
+    other_box = page.locator(f'[data-row-index="{other_row}"]').bounding_box()
+    page.mouse.move(first_box['x'] + first_box['width']/2, first_box['y'] + first_box['height']/2)
+    page.mouse.down()
+    page.mouse.move(other_box['x'] + other_box['width']/2, other_box['y'] + other_box['height']/2, steps=5)
+    page.mouse.up()
+    cross_selection = page.evaluate('({anchor,selection})')
+    assert cross_selection == {'anchor':[first_row,1], 'selection':[other_start - 1,39]}, (cross_selection, first_row, other_row)
+    unchanged = page.evaluate('({anchor,selection})')
+    page.locator('[data-row-index="4"]').click()
+    assert page.evaluate('({anchor,selection})') == unchanged
     page.locator(f'[data-r="{row}"][data-c="5"]').click()
     page.locator('[data-action="insert"]').click()
     inputs = page.locator('#fields input')
@@ -89,6 +129,12 @@ with sync_playwright() as p:
     page.locator('#fields textarea').fill('Anotação livre preservada')
     page.locator('#submit').click()
     assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('title') == 'Anotação livre preservada'
+    assert page.locator('#selectedNote').is_visible()
+    assert 'Anotação livre preservada' in page.locator('#selectedNote').inner_text()
+    page.locator(f'[data-r="{row}"][data-c="14"]').click()
+    assert page.locator('#selectedNote').is_hidden()
+    page.locator(f'[data-r="{row}"][data-c="5"]').click()
+    assert page.locator('#selectedNote').is_visible()
     page.locator(f'[data-r="{row}"][data-c="8"]').click()
     page.locator('[data-action="copyPrevious"]').click()
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
@@ -155,5 +201,29 @@ with sync_playwright() as p:
     page.keyboard.press('Control+z')
     assert page.evaluate('book.data.settings.commandsCollapsed') is True
     assert not page.locator('#commandPanel').is_visible()
+    page.evaluate("()=>{book.addPanel('Rolagem de teste',Array.from({length:120},(_,i)=>'Linha '+i),'#ffffff','#172033');render();}")
+    grid = page.locator('#grid')
+    grid.evaluate('(el)=>{el.scrollTop=0;el.scrollLeft=0;}')
+    grid_box = grid.bounding_box()
+    page.mouse.move(grid_box['x'] + grid_box['width']/2, grid_box['y'] + grid_box['height']/2)
+    page.mouse.wheel(0, 550)
+    page.wait_for_timeout(100)
+    assert grid.evaluate('(el)=>el.scrollTop') > 0
+    grid.evaluate('(el)=>{el.scrollLeft=0;}')
+    page.keyboard.down('Shift')
+    page.mouse.wheel(0, 550)
+    page.keyboard.up('Shift')
+    page.wait_for_timeout(100)
+    assert grid.evaluate('(el)=>el.scrollLeft') > 0
+    grid.evaluate('(el)=>{el.scrollTop=0;el.scrollLeft=0;}')
+    page.locator(f'[data-r="{first_row}"][data-c="5"]').click()
+    for _ in range(45):
+        page.keyboard.press('ArrowDown')
+    assert grid.evaluate('(el)=>el.scrollTop') > 0
+    grid.evaluate('(el)=>{el.scrollLeft=0;}')
+    page.locator(f'[data-r="{first_row}"][data-c="5"]').click()
+    for _ in range(30):
+        page.keyboard.press('ArrowRight')
+    assert grid.evaluate('(el)=>el.scrollLeft') > 0
     browser.close()
     print('Interface: painéis, parcelas, saldos, notas, congelamento e restauração passaram.')
