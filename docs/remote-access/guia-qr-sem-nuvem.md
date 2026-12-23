@@ -36,7 +36,7 @@ autorizada, mas isso não transforma essa modalidade em conexão Yggstack.
    da tela do computador e confirme o nome em **Vincular**.
 3. Toque no computador cadastrado para conectar. **Atualizar disponibilidade**
    verifica os computadores conhecidos, sem varrer a rede.
-4. O cabeçalho mostra **Máquina ativa**. Use **Trocar computador** para voltar
+4. O cabeçalho identifica o computador ativo. Use **Trocar computador** para voltar
    à lista. Envios ainda em andamento impedem a troca; tarefas já aceitas
    continuam no computador de origem e podem ser acompanhadas ao retornar.
 
@@ -68,10 +68,12 @@ necessário novo QR. Isso não equivale a revogar uma credencial no computador.
   precisa ler os QRs novamente; uma nova máquina não aparece automaticamente.
 - A versão inicial mantém o catálogo no celular; replicação direta entre
   dispositivos previamente autorizados ainda não está implementada.
-- O novo gateway recusa PowerShell, mensagens livres ao agente e automação Web
-  genérica. Ações específicas dos módulos usam o motor existente, com suas
-  confirmações. Alternativas específicas para as capacidades excluídas ainda
-  precisam ser definidas e testadas antes de afirmar paridade total.
+- Na compilação de revisão Android, **Agente → Conversas** lista o histórico do
+  computador ativo. Selecione a conversa para continuar, ou use **Nova conversa**.
+  Atualize também o Gestor Windows para esse recurso. O agente remoto opera em
+  **Só o Gestor** e mantém as confirmações dos módulos. PowerShell, acesso genérico
+  a arquivos/shell e automação Web genérica continuam excluídos. Não há paridade
+  total de funcionalidades comprovada.
 - Anexos mantêm o limite atual de 100 MB e ainda atravessam a bridge em buffer.
   Streaming com progresso/cancelamento de arquivo ainda exige outro incremento.
 - Peers comunitários e redes reais podem estar indisponíveis ou bloquear o
