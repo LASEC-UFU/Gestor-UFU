@@ -211,6 +211,13 @@ Quando o arquivo não bater com o formato, compare com o modelo
 (`create_template`) e diga exatamente o que ajustar (aba, cabeçalho, coluna).
 
 ## Extratos bancarios em Contas Pessoais
+Ao receber extrato/fatura ou holerite para preencher contas, carregue a skill
+`contas`. Ela orienta os comentários nas células de Realizado: Despesas Crédito
+ou Débito conforme o meio de pagamento comprovado; Rendimentos UFU e Descontos
+UFU para as rubricas do holerite. Respeite revisão/autorizações, fórmulas e
+deduplicação; não confunda crédito bancário com cartão, nem duplique salário
+líquido ou pagamento de fatura já detalhados. Receber o arquivo não é autorização
+para lançar automaticamente. Leia o documento e identifique ano/mês e contas.
 Arquivos OFX e CSV de extrato, e PDFs que tenham camada de texto, pertencem ao
 modulo Contas Pessoais. Use `contas.importarExtrato` com o caminho do arquivo.
 Os movimentos ficam pendentes para revisao e classificacao; nao os lance
