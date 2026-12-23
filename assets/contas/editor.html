@@ -176,7 +176,7 @@ function saveCellNotes(sum=false){
   const note=encodedCellNotes(state);
   if(sum&&book.cell(state.r,state.c).f)throw Error('Uma anotação não pode substituir a fórmula da célula.');
   const ok=mutate(()=>{book.edit(state.r,state.c,undefined,note);if(sum)book.recalcNotes(state.r,state.c,false);state.original=note;state.dirty=false;state.revision=notesRevision+1;});
-  if(ok)status(sum?'Anotações salvas e valor desta célula recalculado.':'Anotações salvas. Valor e fórmula preservados.');
+  if(ok){$('notice').style.display='none';$('notice').textContent='';status(sum?'Anotações salvas e valor desta célula recalculado.':'Anotações salvas. Valor e fórmula preservados.');}
  }catch(error){fail(error);}
 }
 function appendCellNotes(table,cols,r){
@@ -194,7 +194,7 @@ function appendCellNotes(table,cols,r){
   const field=(key,label,type='text')=>{const box=document.createElement('label');box.textContent=label;const input=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;input.value=line[key];input.dataset.noteField=key;input.setAttribute('aria-label',label+' da anotação '+(index+1));
    if(type==='number'){input.min='1';input.max='600';input.step='1';}if(key==='value')input.inputMode='decimal';
    input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;};
-   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&type!=='textarea'){e.preventDefault();const next=list.children[index+1]?.querySelector('[data-note-field="'+key+'"]');if(next)next.focus();else addBlank(line.structured,key);}};
+   input.onkeydown=e=>{if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&type!=='textarea'){e.preventDefault();const next=list.children[index+1]?.querySelector('[data-note-field="'+key+'"]');if(next)next.focus();else addBlank(line.structured,key);}};
    box.appendChild(input);row.appendChild(box);return box;};
   if(line.structured){field('value','Valor');field('description','Descrição');field('installment','Parcela','number');field('total','Total','number');}
   else field('raw','Texto livre','textarea').className='free-note';

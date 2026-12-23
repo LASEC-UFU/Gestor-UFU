@@ -36,7 +36,7 @@ Alteração restrita a HTML/JS de interface: o runtime Windows previamente
 validado foi preservado e somente assets/contas/editor.html foi atualizado.
 Não há diferenças Dart/Go entre a base do pacote e este incremento.
 app.so SHA256:27190E913554348A038164141BD94993C31161B6CCC0CFE4299902E6ECFA7EC2.
-HTML no código e no pacote SHA256:D67C5CA3B79E7480F0CF8C9E0F0514DA8ED163EF62270060AB0045242EC74DED.
+HTML no código e no pacote SHA256:BD4C2BD85F5049A946CA9801212A0E74A2BBB2F542B177997CB3DAB431CF6F43.
 
 O Gestor em execução não foi encerrado para não interromper o agente. É
 necessário abrir o pacote acima para conferir a nova tela no aplicativo.

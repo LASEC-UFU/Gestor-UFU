@@ -110,7 +110,10 @@ with sync_playwright() as p:
     page.get_by_role('button', name='Adicionar linha', exact=True).click()
     page.locator('[data-note-field=value]').last.fill('10,00')
     page.locator('[data-note-field=description]').last.fill('Linha nova')
+    before_save_count = page.locator('.cell-notes-line').count()
     page.locator('[data-note-field=description]').last.press('Control+Enter')
+    assert page.locator('.cell-notes-line').count() == before_save_count
+    assert page.locator('#notice').is_hidden()
     assert 'Linha nova' in page.evaluate('book.cell(noteTestRow,11).note')
     assert page.evaluate('book.value(noteTestRow,11)') == 170
     page.evaluate("mutate(()=>book.edit(noteTestRow,14,88))")
