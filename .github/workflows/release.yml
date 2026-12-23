@@ -74,6 +74,11 @@ jobs:
       - name: Dependências Flutter
         run: flutter pub get
 
+      - name: Build private transport agent
+        uses: ./.github/actions/build-yggtransport
+        with:
+          target: windows
+
       - name: Build Windows release
         run: flutter build windows --release --build-name "${{ needs.prepare.outputs.base_version }}"
 
@@ -220,6 +225,11 @@ jobs:
         run: flutter pub get
 
       - name: Build installable Android APK
+        uses: ./.github/actions/build-yggtransport
+        with:
+          target: android
+
+      - name: Compile installable Android APK
         working-directory: mobile
         run: flutter build apk --release --no-tree-shake-icons
 

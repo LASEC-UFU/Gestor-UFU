@@ -7,6 +7,9 @@ environment:
   sdk: ^3.11.3
 
 dependencies:
+  gestor_remote_core:
+    path: packages/gestor_remote_core
+  qr_flutter: ^4.1.0
   flutter:
     sdk: flutter
   cupertino_icons: ^1.0.8
@@ -44,6 +47,9 @@ dependencies:
   basic_utils: ^5.7.0
 
 dependency_overrides:
+  # Correção da chamada do compilador em caminhos Windows com espaços.
+  native_toolchain_c:
+    path: third_party/native_toolchain_c
   # puppeteer 3.29.0 com a correção da troca de contexto dos quadros
   # internos (third_party/puppeteer/README.gestor.md).
   puppeteer:
@@ -73,6 +79,7 @@ flutter_launcher_icons:
 flutter:
   uses-material-design: true
   assets:
+    - assets/remote_access/
     - assets/contas/
     - assets/web_automation/
     - assets/equivalencia/

@@ -4,12 +4,16 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:xterm2/xterm.dart';
 
 import 'remote_api.dart';
+import 'core/machines/machine_profile.dart';
+import 'features/machines/machine_hub.dart';
+import 'core/network/remote_socket.dart';
 
 const _remoteUploadFields = <String, Set<String>>{
   'moodle.importarPlanilha': {'path'},
@@ -30,7 +34,17 @@ const _remoteUploadFields = <String, Set<String>>{
 };
 const _speechOutput = MethodChannel('br.ufu.gestor.mobile/tts');
 
-void main() => runApp(const GestorRemoteApp());
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      ['Yggstack e dependências nativas'],
+      await rootBundle.loadString(
+        'assets/remote_access/THIRD-PARTY-NOTICES.txt',
+      ),
+    );
+  });
+  runApp(const GestorRemoteApp());
+}
 
 class GestorRemoteApp extends StatefulWidget {
   const GestorRemoteApp({super.key});
@@ -132,9 +146,15 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
     theme: _theme(Brightness.light),
     darkTheme: _theme(Brightness.dark),
     themeMode: _themeMode,
-    home: RemoteHomePage(
-      themeMode: _themeMode,
-      onThemeModeChanged: _setThemeMode,
+    home: MachineHub(
+      homeBuilder: (profile, api, switchMachine) => RemoteHomePage(
+        key: ValueKey(profile.machineId),
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
+        machineProfile: profile,
+        machineApi: api,
+        onSwitchMachine: switchMachine,
+      ),
     ),
   );
 }
@@ -144,10 +164,16 @@ class RemoteHomePage extends StatefulWidget {
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.machineProfile,
+    this.machineApi,
+    this.onSwitchMachine,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final MachineProfile? machineProfile;
+  final RemoteApi? machineApi;
+  final VoidCallback? onSwitchMachine;
   @override
   State<RemoteHomePage> createState() => _RemoteHomePageState();
 }
@@ -164,7 +190,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   final _activeTasks = <String, Map<String, dynamic>>{};
   final _taskHistory = <Map<String, dynamic>>[];
   RemoteApi? _api;
-  WebSocket? _socket;
+  RemoteSocket? _socket;
   Timer? _reconnect;
   bool _connected = false;
   bool _connecting = false;
@@ -196,7 +222,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   bool _moduleActionsTab = false;
   final _remoteTerminal = Terminal(maxLines: 20000);
   final _remoteTerminalController = TerminalController();
-  WebSocket? _terminalSocket;
+  RemoteSocket? _terminalSocket;
   bool _terminalConnecting = false;
   String? _terminalError;
 
@@ -249,6 +275,12 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         }
       },
     );
+    if (!mounted) return;
+    if (widget.machineApi != null) {
+      _api = widget.machineApi;
+      await _connect();
+      return;
+    }
     final saved = await RemoteApi.load();
     if (saved['host']!.isNotEmpty && saved['token']!.isNotEmpty) {
       _api = RemoteApi(
@@ -263,6 +295,10 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   }
 
   Future<void> _configure() async {
+    if (widget.machineApi != null) {
+      await _switchMachine();
+      return;
+    }
     final saved = await RemoteApi.load();
     final host = TextEditingController(text: saved['host']);
     final port = TextEditingController(text: saved['port']);
@@ -349,6 +385,41 @@ class _RemoteHomePageState extends State<RemoteHomePage>
       fingerprint: fingerprint.text.trim(),
     );
     await _connect();
+  }
+
+  Future<void> _switchMachine() async {
+    if ((_api?.pendingMutations ?? 0) > 0) {
+      setState(
+        () => _error =
+            'Aguarde o envio ou a confirmação da operação antes de trocar.',
+      );
+      return;
+    }
+    if (_sending || _activeTasks.isNotEmpty) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Trocar de computador?'),
+          content: Text(
+            'As tarefas já iniciadas continuarão em ${widget.machineProfile?.displayName ?? 'este computador'}. Volte a ele para acompanhar os resultados.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Ficar aqui'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Trocar computador'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true) return;
+    }
+    _reconnect?.cancel();
+    await _api?.close();
+    if (mounted) widget.onSwitchMachine?.call();
   }
 
   Future<void> _chooseTheme() async {
@@ -652,6 +723,13 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   }
 
   Future<void> _send([String? value]) async {
+    if (widget.machineApi != null) {
+      setState(
+        () => _error =
+            'Use as ações dos módulos. Mensagens livres ao agente não estão habilitadas neste acesso.',
+      );
+      return;
+    }
     final text = (value ?? _input.text).trim();
     if (text.isEmpty || _api == null || !_connected || _sending) return;
     setState(() {
@@ -1207,6 +1285,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     WidgetsBinding.instance.removeObserver(this);
     _reconnect?.cancel();
     _socket?.close();
+    unawaited(_api?.close());
     _speech.stop();
     _input.dispose();
     _emailSearch.dispose();
@@ -3622,6 +3701,14 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   );
 
   Future<void> _openRemotePowerShell() async {
+    if (widget.machineApi != null) {
+      if (mounted)
+        setState(
+          () => _terminalError =
+              'Terminal genérico indisponível neste acesso. Use as ações dos módulos.',
+        );
+      return;
+    }
     if (_terminalConnecting || _terminalSocket?.readyState == WebSocket.open) {
       return;
     }
@@ -4070,6 +4157,20 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ),
     body: Column(
       children: [
+        if (widget.onSwitchMachine != null)
+          Material(
+            child: ListTile(
+              dense: true,
+              leading: const Icon(Icons.computer),
+              title: Text(
+                'Máquina ativa: ${widget.machineProfile?.displayName ?? 'Conexão anterior'}',
+              ),
+              trailing: TextButton(
+                onPressed: _switchMachine,
+                child: const Text('Trocar computador'),
+              ),
+            ),
+          ),
         if (_connecting) const LinearProgressIndicator(minHeight: 2),
         if (!_connected || _error != null)
           Material(

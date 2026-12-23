@@ -35,6 +35,11 @@ jobs:
           cache: true
 
       - name: Fetch Flutter dependencies
+        uses: ./.github/actions/build-yggtransport
+        with:
+          target: android
+
+      - name: Fetch mobile Flutter dependencies
         working-directory: mobile
         run: flutter pub get
 

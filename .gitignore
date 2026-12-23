@@ -7,6 +7,10 @@
 .atom/
 .build/
 .buildlog/
+mobile/android/app/libs/*.aar
+mobile/android/app/libs/*-sources.jar
+mobile/android/.kotlin/
+native/yggtransport/*.exe
 .history
 .svn/
 .swiftpm/

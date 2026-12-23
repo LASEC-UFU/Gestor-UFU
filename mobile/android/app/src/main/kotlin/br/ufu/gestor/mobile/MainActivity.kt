@@ -15,6 +15,7 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        YggTransportHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, YggBridge(flutterEngine.dartExecutor.binaryMessenger))
         textToSpeech = TextToSpeech(this, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->

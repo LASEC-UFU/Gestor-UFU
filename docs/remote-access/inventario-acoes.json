@@ -1,0 +1,5082 @@
+[
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.listar",
+    "title": "Listar documentos auditados",
+    "description": "Documentos auditados (id, nome, origem e contagens).",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.abrirPdf",
+    "title": "Abrir um PDF para auditar",
+    "description": "Guarda uma cópia do PDF {caminho} (o original não muda) e devolve o documento; o mesmo arquivo reabre o documento já auditado.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "caminho": {
+          "type": "string",
+          "description": "caminho do PDF"
+        }
+      },
+      "required": [
+        "caminho"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.abrirPdf)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.analisar",
+    "title": "Analisar o documento com IA",
+    "description": "Envia o texto do PDF ao modelo configurado e cria observações (problema, por que importa, como melhorar) ancoradas nos trechos. {documento, criterios? (critérios/rubrica/normas da banca)}. Repetir atualiza as observações iguais.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "criterios": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "documento"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.analisar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.observacoes",
+    "title": "Listar as observações de um documento",
+    "description": "Observações do {documento}, na ordem do PDF: id, página, trecho, categoria, problema, importância, melhoria e revisão.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        }
+      },
+      "required": [
+        "documento"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.observacoes)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.revisar",
+    "title": "Aceitar ou rejeitar uma observação",
+    "description": "Define a revisão {documento, observacao, revisao: pendente, aceita ou rejeitada}. Só as aceitas vão para o PDF anotado.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "observacao": {
+          "type": "string",
+          "description": "id da observação (auditaBancas.observacoes)"
+        },
+        "revisao": {
+          "type": "string",
+          "enum": [
+            "pendente",
+            "aceita",
+            "rejeitada"
+          ]
+        }
+      },
+      "required": [
+        "documento",
+        "observacao",
+        "revisao"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.revisar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.editarObservacao",
+    "title": "Editar uma observação",
+    "description": "Muda {documento, observacao} e os campos informados: problema, importancia, melhoria, categoria (frases completas, sem rótulos soltos).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "observacao": {
+          "type": "string",
+          "description": "id da observação (auditaBancas.observacoes)"
+        },
+        "problema": {
+          "type": "string"
+        },
+        "importancia": {
+          "type": "string"
+        },
+        "melhoria": {
+          "type": "string"
+        },
+        "categoria": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "documento",
+        "observacao"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.editarObservacao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.excluirObservacao",
+    "title": "Excluir uma observação",
+    "description": "Exclui a observação {documento, observacao}.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "observacao": {
+          "type": "string",
+          "description": "id da observação (auditaBancas.observacoes)"
+        }
+      },
+      "required": [
+        "documento",
+        "observacao"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.excluirObservacao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.exportarRelatorio",
+    "title": "Exportar o relatório em texto",
+    "description": "Grava o relatório (.txt) com todas as observações do {documento} ao lado do PDF de origem, ou em {caminho}.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "caminho": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "documento"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.exportarRelatorio)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "audita-bancas",
+    "id": "auditaBancas.exportarPdf",
+    "title": "Exportar o PDF anotado",
+    "description": "Gera um PDF separado com as observações ACEITAS destacadas e páginas de notas (o original não muda). {documento, caminho?}. Precisa do Poppler; erros: sem_aceitas, exportacao_falhou.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "documento": {
+          "type": "string",
+          "description": "id do documento (auditaBancas.listar)"
+        },
+        "caminho": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "documento"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(auditaBancas.exportarPdf)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "agenda.listarCalendarios",
+    "title": "Listar calendários conectados",
+    "description": "Lista calendários reais das contas conectadas e informa provedor, conta e id de origem.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(agenda.listarCalendarios)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "agenda.listarEventos",
+    "title": "Consultar eventos",
+    "description": "Consulta eventos no período ISO informado. Devolve título, horário, conta, provedor, calendário e ids de origem, sem enviar descrição ao modelo.",
+    "input": {
+      "type": "object",
+      "required": [
+        "inicio",
+        "fim"
+      ],
+      "properties": {
+        "inicio": {
+          "type": "string",
+          "description": "Data/hora ISO 8601 com fuso"
+        },
+        "fim": {
+          "type": "string",
+          "description": "Data/hora ISO 8601 com fuso"
+        },
+        "calendar_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_calendar",
+            "microsoft_calendar"
+          ]
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(agenda.listarEventos)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "agenda.criarEvento",
+    "title": "Criar evento de agenda",
+    "description": "Cria evento em calendário configurado. Antes de executar, apresente título, horário/fuso, pessoal/profissional e destino e solicite confirmação explícita. Se categoria não estiver clara, pergunte. Escrita externa exige confirmação.",
+    "input": {
+      "type": "object",
+      "required": [
+        "categoria",
+        "titulo",
+        "inicio",
+        "fim"
+      ],
+      "properties": {
+        "categoria": {
+          "type": "string",
+          "enum": [
+            "Pessoal",
+            "Profissional"
+          ]
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "inicio": {
+          "type": "string",
+          "description": "ISO 8601 com fuso horário"
+        },
+        "fim": {
+          "type": "string",
+          "description": "ISO 8601 com fuso horário"
+        },
+        "descricao": {
+          "type": "string"
+        },
+        "calendar_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_calendar",
+            "microsoft_calendar"
+          ]
+        },
+        "online_teams": {
+          "type": "boolean"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(agenda.criarEvento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "agenda.atualizarEvento",
+    "title": "Atualizar evento",
+    "description": "Altera evento na agenda de origem. Consulte primeiro os eventos, mostre os dados identificadores e as mudanças propostas ao usuário e peça confirmação explícita antes de executar.",
+    "input": {
+      "type": "object",
+      "required": [
+        "id",
+        "calendar_id",
+        "provider_id",
+        "titulo",
+        "inicio",
+        "fim"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "calendar_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_calendar",
+            "microsoft_calendar"
+          ]
+        },
+        "titulo": {
+          "type": "string"
+        },
+        "inicio": {
+          "type": "string"
+        },
+        "fim": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(agenda.atualizarEvento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "agenda.excluirEvento",
+    "title": "Excluir evento",
+    "description": "Exclui evento na agenda de origem. Consulte primeiro agenda.listarEventos e confirme com o usuário título, horário, conta, provedor e calendário antes da aprovação desta exclusão.",
+    "input": {
+      "type": "object",
+      "required": [
+        "id",
+        "calendar_id",
+        "provider_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "calendar_id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_calendar",
+            "microsoft_calendar"
+          ]
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(agenda.excluirEvento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "email.listar",
+    "title": "Consultar mensagens",
+    "description": "Lista metadados de mensagens das contas conectadas. Não retorna corpos de mensagem. Use não_lidos para filtrar; consulta somente os resultados necessários.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "busca": {
+          "type": "string",
+          "description": "Termos de busca no provedor"
+        },
+        "nao_lidos": {
+          "type": "boolean"
+        },
+        "pagina": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Página zero-indexed para carregar mais resultados."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(email.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "email.ler",
+    "title": "Ler mensagem original",
+    "description": "Obtém o corpo da mensagem indicada e o fornece ao modelo configurado. Isso compartilha o conteúdo da mensagem com a IA: antes, informe claramente essa transferência e obtenha consentimento explícito para a mensagem identificada por remetente, assunto e conta.",
+    "input": {
+      "type": "object",
+      "required": [
+        "id",
+        "provider_id"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_mail",
+            "microsoft_mail"
+          ]
+        },
+        "assunto": {
+          "type": "string"
+        },
+        "remetente": {
+          "type": "string"
+        },
+        "conta": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(email.ler)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "agenda-email",
+    "id": "email.alterarLido",
+    "title": "Alterar estado de leitura",
+    "description": "Marca uma mensagem como lida ou não lida na conta original. Antes, identifique remetente, assunto e conta e solicite confirmação explícita. Não envia, exclui, arquiva nem move mensagens.",
+    "input": {
+      "type": "object",
+      "required": [
+        "id",
+        "provider_id",
+        "assunto",
+        "remetente",
+        "conta",
+        "lida"
+      ],
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "provider_id": {
+          "type": "string",
+          "enum": [
+            "google_mail",
+            "microsoft_mail"
+          ]
+        },
+        "assunto": {
+          "type": "string"
+        },
+        "remetente": {
+          "type": "string"
+        },
+        "conta": {
+          "type": "string"
+        },
+        "lida": {
+          "type": "boolean"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(email.alterarLido)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.listarPeriodos",
+    "title": "Listar períodos letivos",
+    "description": "Mostra os períodos existentes e o período atualmente ativo.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.listarPeriodos)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.selecionarPeriodo",
+    "title": "Selecionar período letivo",
+    "description": "Troca o período ativo do Config Moodle neste computador Windows.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "periodo": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "periodo"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.selecionarPeriodo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.criarPeriodo",
+    "title": "Criar período letivo",
+    "description": "Cria e seleciona um novo período letivo no Config Moodle.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "nome"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.criarPeriodo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.criarConfiguracao",
+    "title": "Criar configuração vazia",
+    "description": "Cria uma configuração no período letivo ativo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "nome"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.criarConfiguracao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.obterConfiguracao",
+    "title": "Consultar configuração completa",
+    "description": "Retorna em JSON a configuração completa, com seções, atividades, vínculos e datas.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.obterConfiguracao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.salvarConfiguracao",
+    "title": "Salvar configuração completa (JSON)",
+    "description": "Atualiza a configuração existente usando o objeto retornado por moodle.obterConfiguracao. Permite editar seções, atividades, datas e vínculos.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configuracao": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "configuracao"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.salvarConfiguracao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.listar",
+    "title": "Listar configurações do Moodle",
+    "description": "Configurações do período ativo: id, nome, curso no Moodle, início do semestre, nº de seções e de atividades.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.importarPlanilha",
+    "title": "Importar planilha de disciplina (.xlsx)",
+    "description": "Importa a planilha no formato do Config Moodle (modelo moodle_planilha): cada aba vira uma configuração. substituirId troca uma configuração existente.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "substituirId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.importarPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.exportarPlanilha",
+    "title": "Exportar configuração para planilha (.xlsx)",
+    "description": "Exporta no mesmo formato da importação (path opcional).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.exportarPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.excluir",
+    "title": "Excluir configuração",
+    "description": "Exclui uma configuração do Config Moodle. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.excluir)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.abrirEditor",
+    "title": "Abrir o editor da configuração",
+    "description": "Mostra ao usuário a tabela de seções e atividades.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": null,
+    "service": "ModuleRegistry.commandById(moodle.abrirEditor)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Desktop; requer alternativa ou limitação documentada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.abrirSincronizacao",
+    "title": "Abrir a sincronização com o Moodle",
+    "description": "Abre a prévia da sincronização da configuração com o curso no Moodle; o usuário confere as mudanças e aplica na tela.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": null,
+    "service": "ModuleRegistry.commandById(moodle.abrirSincronizacao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Desktop; requer alternativa ou limitação documentada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "moodle",
+    "id": "moodle.sincronizarAgora",
+    "title": "Sincronizar configuração com o Moodle",
+    "description": "Atualiza no Moodle seções, atividades, visibilidade e datas usando os vínculos atuais. Operação externa que exige confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "configId": {
+          "type": "string",
+          "description": "id de moodle.listar"
+        }
+      },
+      "required": [
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(moodle.sincronizarAgora)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": true,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.listar",
+    "title": "Listar diários e lançamentos",
+    "description": "Períodos, diários salvos e o rascunho do período; com lancamentos=true devolve os lançamentos {\"DD/MM/AAAA -T\": conteúdo}.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        },
+        "lancamentos": {
+          "type": "boolean"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.importarPlanilha",
+    "title": "Importar planilha de aulas (.xlsx)",
+    "description": "Lê Data | Modalidade | Matéria Lecionada (modelo diario_planilha) da aba informada (padrão: primeira) e MESCLA no rascunho do período (substituir=true troca tudo).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "aba": {
+          "type": "string"
+        },
+        "substituir": {
+          "type": "boolean"
+        },
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.importarPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.carregarJson",
+    "title": "Carregar lançamentos de JSON",
+    "description": "Carrega {\"DD/MM/AAAA -T\": \"conteúdo\"} SUBSTITUINDO o rascunho.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.carregarJson)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.salvarJson",
+    "title": "Salvar lançamentos em JSON",
+    "description": "Exporta o rascunho do período (path opcional).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.salvarJson)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.definirLancamentos",
+    "title": "Definir lançamentos",
+    "description": "Grava lançamentos {\"DD/MM/AAAA -T\": \"conteúdo\"} no rascunho (valor vazio remove a aula; substituir=true apaga os demais).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "lancamentos": {
+          "type": "object"
+        },
+        "substituir": {
+          "type": "boolean"
+        },
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        }
+      },
+      "required": [
+        "lancamentos"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.definirLancamentos)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.abrirPortal",
+    "title": "Abrir o Portal do Docente no Edge",
+    "description": "Abre o Edge do Portal (login automático se o usuário salvou as credenciais na tela). O usuário escolhe a turma e o diário.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.abrirPortal)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "diario",
+    "id": "diario.preencherPortal",
+    "title": "Preencher o diário aberto no Portal",
+    "description": "Preenche o diário aberto no Edge com o rascunho do período (somente \"T\" ou \"P\" opcional; preservarPreenchidos=true não sobrescreve). Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "periodo": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)."
+        },
+        "somente": {
+          "type": "string",
+          "enum": [
+            "T",
+            "P"
+          ]
+        },
+        "preservarPreenchidos": {
+          "type": "boolean"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(diario.preencherPortal)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.processos.listar",
+    "title": "Listar os processos de parecer",
+    "description": "Processos do módulo Parecer / Relato (id, nome, número SEI, assunto, documentos na árvore, comentários pendentes) e qual está aberto.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.processos.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.processos.abrir",
+    "title": "Abrir um processo de parecer",
+    "description": "Abre o processo {id}: os demais comandos passam a agir nele.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.processos.abrir)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.processos.criar",
+    "title": "Criar um processo de parecer",
+    "description": "Cria um processo {nome, numeroSei?} e o abre. Com copiarDe (id), cria uma cópia daquele processo (rascunho, comentários, árvore e pasta da base).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "nome": {
+          "type": "string"
+        },
+        "numeroSei": {
+          "type": "string"
+        },
+        "copiarDe": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.processos.criar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.abrirSei",
+    "title": "Abrir o SEI no Edge",
+    "description": "Abre o Edge controlado pelo app no SEI (url opcional; padrão o último endereço usado). O usuário faz login e abre o processo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.abrirSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.extrairArvore",
+    "title": "Extrair árvore do processo",
+    "description": "Lê os documentos do processo aberto no Edge: ordem, nome na árvore, tipo/número, código SEI e (lendo o texto de cada documento) data e resumo. lerConteudo=false lê só a árvore (mais rápido). Os campos data/resumo são estimados do texto e precisam de revisão.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "lerConteudo": {
+          "type": "boolean"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.extrairArvore)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.relatorioArvore",
+    "title": "Relatório da última extração",
+    "description": "Inventário da última extração no formato para parecer (\"1. Ofício 12 (1234567), de 03/03/2025 – resumo\"). Com path, salva em .txt.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.relatorioArvore)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.textoDocumento",
+    "title": "Texto de um documento extraído",
+    "description": "Texto visível do documento de ordem N lido na última extração (vazio para PDFs ou se o inventário veio de outra sessão). Use para escrever o resumo do documento.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "ordem": {
+          "type": "integer"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "ordem"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.textoDocumento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.atualizarResumos",
+    "title": "Corrigir resumos/datas do inventário",
+    "description": "Grava resumos (e/ou datas dd/mm/aaaa) de documentos do inventário. Resumo no estilo do relatório: uma frase curta em minúsculas, sem tipo/número/data e sem ponto final (ex.: \"encaminhamento do processo pela PROGRAD à SEGER indicando relatoria\").",
+    "input": {
+      "type": "object",
+      "properties": {
+        "itens": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ordem": {
+                "type": "integer"
+              },
+              "resumo": {
+                "type": "string"
+              },
+              "data": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "ordem"
+            ]
+          }
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "itens"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.atualizarResumos)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "relato.resumirComIa",
+    "title": "Resumir documentos com IA",
+    "description": "Gera o resumo de cada documento do inventário com o provedor do Agente de IA (pedido avulso, em lotes). apenasVazios=true mantém os resumos já preenchidos.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "apenasVazios": {
+          "type": "boolean"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(relato.resumirComIa)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.ler",
+    "title": "Ler o rascunho do parecer",
+    "description": "Campos do parecer (assunto, ementa, vocativo, abertura, fecho, signatário) e o HTML das seções relatorio, fundamentacao e conclusao.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.ler)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.definir",
+    "title": "Alterar o rascunho do parecer",
+    "description": "Altera campos do parecer e/ou substitui o HTML de uma seção. Campos: assunto, ementa, vocativo e abertura (uma linha por parágrafo), fecho, nome_signatario, cargo_signatario, descricao_sei. Seções (HTML do editor do SEI, parágrafos <p class=\"Texto_Justificado_Recuo_Primeira_Linha\">, links SEI <a class=\"ancora_sei\" id=\"lnkSei{id_documento}\">{número}</a>): relatorio, fundamentacao, conclusao. Campos omitidos não mudam. Depois de gravar uma seção, crie as anotações de defesa do voto (parecer.comentarios.adicionar, categoria \"defesa\"), como manda a skill do módulo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "assunto": {
+          "type": "string"
+        },
+        "ementa": {
+          "type": "string"
+        },
+        "vocativo": {
+          "type": "string"
+        },
+        "abertura": {
+          "type": "string"
+        },
+        "fecho": {
+          "type": "string"
+        },
+        "nome_signatario": {
+          "type": "string"
+        },
+        "cargo_signatario": {
+          "type": "string"
+        },
+        "descricao_sei": {
+          "type": "string"
+        },
+        "relatorio": {
+          "type": "string"
+        },
+        "fundamentacao": {
+          "type": "string"
+        },
+        "conclusao": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.definir)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.comentarios.listar",
+    "title": "Listar os comentários do parecer",
+    "description": "Comentários (anotações privadas, fora do texto do SEI) de todas as seções ou de uma {secao}: id, trecho, categoria, status, texto, pergunta_arguicao e resposta_oral.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "secao": {
+          "type": "string",
+          "enum": [
+            "relatorio",
+            "fundamentacao",
+            "conclusao"
+          ]
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.comentarios.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.comentarios.adicionar",
+    "title": "Anotar um trecho do parecer",
+    "description": "Cria um comentário ancorado num trecho do parecer, sem alterar o texto nem o que vai ao SEI. {secao (relatorio, fundamentacao, conclusao), trecho (cópia literal de uma frase da seção, sem tags, até ~150 caracteres), texto (o ponto que precisa de atenção, em frase completa)}, importancia (por que merece revisão) e sugestao (o que fazer para melhorar), sem rótulos soltos; para DEFESA DO VOTO (categoria \"defesa\"): referencia (norma/documento e artigo/página), citacao_literal (copiada da fonte), explicacao_simples, importancia, pergunta_arguicao (o que um conselheiro pode perguntar ou objetar), resposta_oral (resposta curta para falar em plenário) e contra_argumento (se insistirem). status: anotacao (padrão), confirmado (fato conferido na base) ou revisar (fato não conferido). As perguntas entram no \"Simulado de arguição\".",
+    "input": {
+      "type": "object",
+      "properties": {
+        "secao": {
+          "type": "string",
+          "enum": [
+            "relatorio",
+            "fundamentacao",
+            "conclusao"
+          ]
+        },
+        "trecho": {
+          "type": "string"
+        },
+        "texto": {
+          "type": "string"
+        },
+        "categoria": {
+          "type": "string"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "anotacao",
+            "confirmado",
+            "revisar"
+          ]
+        },
+        "referencia": {
+          "type": "string"
+        },
+        "citacao_literal": {
+          "type": "string"
+        },
+        "explicacao_simples": {
+          "type": "string"
+        },
+        "importancia": {
+          "type": "string"
+        },
+        "sugestao": {
+          "type": "string"
+        },
+        "pergunta_arguicao": {
+          "type": "string"
+        },
+        "resposta_oral": {
+          "type": "string"
+        },
+        "contra_argumento": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "secao",
+        "trecho",
+        "texto"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.comentarios.adicionar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.comentarios.excluir",
+    "title": "Excluir um comentário do parecer",
+    "description": "Exclui o comentário {id} (parecer.comentarios.listar).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.comentarios.excluir)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.inserirInventario",
+    "title": "Inserir a lista de documentos no relatório",
+    "description": "Insere no I. RELATÓRIO (no cursor do editor, ou ao final) a lista numerada dos documentos extraídos, com links SEI. porPastas separa \"Pasta I/II…\" a cada 20; introducao é um parágrafo inicial opcional.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "porPastas": {
+          "type": "boolean"
+        },
+        "introducao": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.inserirInventario)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.anexos.listar",
+    "title": "Listar os documentos anexados ao processo",
+    "description": "Documentos do processo aberto anexados para leitura (id, nome, páginas, parágrafos, marcações com comentário).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.anexos.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.anexos.ler",
+    "title": "Ler um documento anexado",
+    "description": "Texto de um documento anexado {anexo (id), inicio?, quantidade? (padrão 60)} em parágrafos numerados (índice e página). Use o índice em parecer.anexos.marcar.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "anexo": {
+          "type": "string"
+        },
+        "inicio": {
+          "type": "integer"
+        },
+        "quantidade": {
+          "type": "integer"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "anexo"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.anexos.ler)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.anexos.marcar",
+    "title": "Marcar um trecho de documento anexado",
+    "description": "Marca {anexo, paragrafo (índice), trecho (texto literal do parágrafo), comentario?, cor? (amarelo, verde, azul, rosa, laranja)}. O documento não é alterado.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "anexo": {
+          "type": "string"
+        },
+        "paragrafo": {
+          "type": "integer"
+        },
+        "trecho": {
+          "type": "string"
+        },
+        "comentario": {
+          "type": "string"
+        },
+        "cor": {
+          "type": "string"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "anexo",
+        "paragrafo",
+        "trecho"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.anexos.marcar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.verificar",
+    "title": "Verificar o parecer antes do SEI",
+    "description": "Lista pendências: comentários \"para revisão\", artigos citados no texto que não estão na base de documentos e campos vazios. Rode antes de parecer.inserirSei e mostre o resultado ao usuário.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.verificar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.inserirSei",
+    "title": "Inserir o parecer no SEI",
+    "description": "Gera um documento \"Parecer\" no processo aberto no Edge do app (ou preenche o editor de Parecer já aberto) com o rascunho e salva sem assinar. Antes, rode parecer.verificar e confirme com o usuário.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.inserirSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.base.preparar",
+    "title": "Preparar a base de documentos",
+    "description": "Prepara/atualiza a base de consulta (JSON na pasta de documentos do relator): extrai PDF com texto, DOCX, TXT/MD e HTML em trechos com página/artigo/seção/parágrafo. Só reprocessa arquivos novos ou alterados. pasta opcional (troca a pasta); forcar reprocessa tudo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "pasta": {
+          "type": "string"
+        },
+        "forcar": {
+          "type": "boolean"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.base.preparar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "elabora-relato",
+    "id": "parecer.base.buscar",
+    "title": "Buscar na base de documentos",
+    "description": "Busca termos, normas ou artigos (\"art. 41 estágio\") na base de consulta e nos documentos lidos da árvore do SEI. Devolve trechos com arquivo original e localização. Cite sempre o arquivo e a localização; não invente referências.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "consulta": {
+          "type": "string"
+        },
+        "limite": {
+          "type": "integer"
+        },
+        "processo": {
+          "type": "string",
+          "description": "Id do processo (parecer.processos.listar)."
+        }
+      },
+      "required": [
+        "consulta"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(parecer.base.buscar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.listar",
+    "title": "Listar planos de ensino",
+    "description": "Planos (id, nome, código, turma, campos faltantes). Com id, devolve o plano completo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.salvar",
+    "title": "Salvar plano de ensino",
+    "description": "Cria ou atualiza um plano (objeto no formato da skill; sem id cria um novo). Campos ausentes recebem valor vazio.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "plano": {
+          "type": "object"
+        }
+      },
+      "required": [
+        "plano"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.salvar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.importarWord",
+    "title": "Importar plano de ensino do Word (.docx)",
+    "description": "Lê o .docx (seções Ementa, Justificativa, Cronograma…) e grava como novo plano.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.importarWord)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.exportarWord",
+    "title": "Exportar plano para Word (.docx)",
+    "description": "Gera o .docx do plano (path opcional).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.exportarWord)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.importarBackup",
+    "title": "Importar backup de planos (JSON)",
+    "description": "Lista de planos em JSON; mescla pelo id.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.importarBackup)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.exportarBackup",
+    "title": "Exportar backup de planos (JSON)",
+    "description": "Salva todos os planos em JSON (path opcional).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.exportarBackup)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.aplicarCronograma",
+    "title": "Aplicar cronograma colado",
+    "description": "Aplica um cronograma em texto com colunas separadas por TAB (Data, Modalidade, Matéria Lecionada/Atividades…) ao plano.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        },
+        "texto": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "texto"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.aplicarCronograma)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.cronogramaDoMoodle",
+    "title": "Extrair cronograma do Config Moodle",
+    "description": "Monta os cronogramas teórico e prático a partir de uma configuração do Config Moodle (configId de moodle.listar). substituir=false mescla com o cronograma atual.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        },
+        "configId": {
+          "type": "string"
+        },
+        "substituir": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "configId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.cronogramaDoMoodle)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.remover",
+    "title": "Remover plano de ensino",
+    "description": "Remove o plano. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.remover)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.abrirSei",
+    "title": "Abrir o SEI no Edge (planos de ensino)",
+    "description": "Abre o Edge do SEI dos planos (url opcional). O usuário faz login e abre o processo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.abrirSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-ensino",
+    "id": "planosEnsino.inserirNoSei",
+    "title": "Inserir plano de ensino no SEI",
+    "description": "Cria o documento do plano no processo aberto no Edge (salvo sem assinatura). Exige o plano completo. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosEnsino.listar"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosEnsino.inserirNoSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.listar",
+    "title": "Listar planos de trabalho",
+    "description": "Cadastros (id, nome, número, nome na árvore, interessado, PDF, nº de campos da planilha). Com id, devolve os campos da planilha.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.salvarCadastro",
+    "title": "Salvar cadastro do plano",
+    "description": "Cria (sem id) ou atualiza o cadastro: nome, numero e/ou nomeArvore (até 50 caracteres), interessado e pdfPath.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        },
+        "nome": {
+          "type": "string"
+        },
+        "numero": {
+          "type": "string"
+        },
+        "nomeArvore": {
+          "type": "string"
+        },
+        "interessado": {
+          "type": "string"
+        },
+        "pdfPath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "nome"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.salvarCadastro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.remover",
+    "title": "Remover plano de trabalho",
+    "description": "Remove o cadastro (o PDF não é apagado). Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.remover)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.importarPlanilha",
+    "title": "Importar dados da planilha oficial",
+    "description": "Lê a planilha oficial preenchida (.xlsx/.xlsm, todas as abas do modelo) e guarda os valores no plano (campos com fórmula são ignorados).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.importarPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.definirCampo",
+    "title": "Alterar um campo da planilha",
+    "description": "Muda o valor de um campo guardado (section + cell, ex.: \"aulas\" e \"C15\"; veja planosTrabalho.listar com id).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        },
+        "section": {
+          "type": "string"
+        },
+        "cell": {
+          "type": "string"
+        },
+        "value": {}
+      },
+      "required": [
+        "id",
+        "section",
+        "cell"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.definirCampo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.preencherPlanilha",
+    "title": "Gerar cópia preenchida da planilha",
+    "description": "Copia o modelo (modeloPath, .xlsx/.xlsm oficial) para destino com os valores guardados; fórmulas e formatação são preservadas; campos vazios não substituem dados do modelo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        },
+        "modeloPath": {
+          "type": "string"
+        },
+        "destino": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "modeloPath"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.preencherPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.abrirSei",
+    "title": "Abrir o SEI no Edge (planos de trabalho)",
+    "description": "Abre o Edge do SEI (url opcional). O usuário faz login e abre o processo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.abrirSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "planos-trabalho",
+    "id": "planosTrabalho.inserirNoSei",
+    "title": "Inserir o PDF do plano no SEI",
+    "description": "Inclui o PDF do plano como documento externo (tipo Plano, data de hoje, nato-digital, público) no processo aberto no Edge. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "id de planosTrabalho.listar"
+        },
+        "pdfPath": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(planosTrabalho.inserirNoSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "ajusta-horarios",
+    "id": "ajustaHorarios.listar",
+    "title": "Listar horários",
+    "description": "Sem filtro: períodos letivos, cursos, totais de disciplinas, docentes e salas do período. Com program+periods, teacher ou room: as disciplinas (turma, docentes, sala, horários).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)"
+        },
+        "program": {
+          "type": "integer",
+          "description": "Número do curso"
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Períodos do curso (1–10; 11 = optativas)"
+        },
+        "teacher": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(ajustaHorarios.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "ajusta-horarios",
+    "id": "ajustaHorarios.distribuicao",
+    "title": "Distribuição docente",
+    "description": "Linhas da distribuição docente do período (aba Banco): docente, disciplina/turma, período e cargas horárias; teacher filtra.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)"
+        },
+        "teacher": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(ajustaHorarios.distribuicao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "ajusta-horarios",
+    "id": "ajustaHorarios.editarTurma",
+    "title": "Editar turma e horários",
+    "description": "Atualiza sala, docentes, horários ou vínculo curso/período de uma turma existente. Consulte ajustaHorarios.listar para obter o ID. Horários usam weekday (1=segunda…5=sexta) e slot (1…16).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)"
+        },
+        "id": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string",
+          "description": "Nova sala."
+        },
+        "clearRoom": {
+          "type": "boolean",
+          "description": "Marque para remover a sala cadastrada."
+        },
+        "teachers": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Lista de docentes desta turma."
+        },
+        "slots": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "weekday": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 5
+              },
+              "slot": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 16
+              }
+            },
+            "required": [
+              "weekday",
+              "slot"
+            ]
+          },
+          "description": "Lista de horários; [] remove os horários."
+        },
+        "coursePeriods": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "program": {
+                "type": "integer"
+              },
+              "period": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 11
+              }
+            },
+            "required": [
+              "program",
+              "period"
+            ]
+          },
+          "description": "Vínculos de curso e período desta turma."
+        }
+      },
+      "required": [
+        "id"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(ajustaHorarios.editarTurma)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "ajusta-horarios",
+    "id": "ajustaHorarios.importarPlanilha",
+    "title": "Importar planilha do Ajusta Horários",
+    "description": "Lê .xlsx/.xlsm (modelos ajusta_horarios_bdados ou ajusta_horarios_banco). Aba Banco: grava a distribuição docente (mantém as grades). Aba BDados: SUBSTITUI a base de disciplinas do período e zera a distribuição. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(ajustaHorarios.importarPlanilha)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "ajusta-horarios",
+    "id": "ajustaHorarios.exportarGradeCsv",
+    "title": "Exportar grade em CSV",
+    "description": "Grade semanal (faixas × dias) em CSV \";\" com BOM: de um curso (program + periods, um bloco por período), de um docente (teacher) ou de uma sala (room). EaD fica fora da grade.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "string",
+          "description": "Período letivo (padrão: o ativo)"
+        },
+        "program": {
+          "type": "integer",
+          "description": "Número do curso"
+        },
+        "periods": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "Períodos do curso (1–10; 11 = optativas)"
+        },
+        "teacher": {
+          "type": "string"
+        },
+        "room": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(ajustaHorarios.exportarGradeCsv)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "equivalencia-alunos",
+    "id": "equivalencia.listar",
+    "title": "Listar currículos e análises",
+    "description": "Currículos (id, curso, nome, nº de disciplinas), análises (id, aluno, matrícula, situação, nº de blocos) e o currículo selecionado.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(equivalencia.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "equivalencia-alunos",
+    "id": "equivalencia.importarCurriculo",
+    "title": "Importar disciplinas de currículo (.xlsx)",
+    "description": "Lê a planilha de disciplinas (modelo equivalencia_curriculo) e grava no currículo curriculumId, ou cria um currículo novo com course e name. replace=true troca a lista; senão mescla sem repetir.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "Caminho do .xlsx/.xlsm"
+        },
+        "curriculumId": {
+          "type": "string"
+        },
+        "course": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "replace": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(equivalencia.importarCurriculo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "equivalencia-alunos",
+    "id": "equivalencia.importarAnalise",
+    "title": "Importar análise de aluno (.xlsx)",
+    "description": "Lê a planilha de análise (aba Equivalencia, modelo equivalencia_analise) e grava como nova análise no currículo curriculumId (padrão: o selecionado na tela).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        },
+        "curriculumId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(equivalencia.importarAnalise)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "equivalencia-alunos",
+    "id": "equivalencia.gerarCertidao",
+    "title": "Gerar certidão de estudos (PDF)",
+    "description": "Gera o PDF da certidão de uma análise (caseId). path opcional; o padrão é Documentos/GestorUFU Agente/equivalencia.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "caseId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "caseId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(equivalencia.gerarCertidao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "equivalencia-alunos",
+    "id": "equivalencia.removerAnalise",
+    "title": "Remover análise",
+    "description": "Apaga uma análise (caseId). Pede confirmação ao usuário.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "caseId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "caseId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(equivalencia.removerAnalise)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.listar",
+    "title": "Listar processos de progressão",
+    "description": "Processos (id, docente, movimento, pontos x referência, nº de lançamentos). Com processoId, devolve também os lançamentos.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.itensAnexo1",
+    "title": "Buscar itens do Anexo 1",
+    "description": "Busca no catálogo do Anexo 1 (Res. 03/2017 CONDIR) por texto (busca) e/ou tabela (A1.1 … A1.7). Devolve número, descrição e regra.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "busca": {
+          "type": "string"
+        },
+        "tabela": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.itensAnexo1)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.criar",
+    "title": "Criar processo",
+    "description": "Cria um processo. No acesso móvel, a pasta de comprovantes é criada automaticamente no computador Windows; arquivos podem ser anexados depois pelo celular.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "docente": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.criar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.lancar",
+    "title": "Lançar item do Anexo 1",
+    "description": "Acrescenta um lançamento (item do Anexo 1, quantidade na unidade do item, período \"2024/01\", descrição, início/fim AAAA-MM-DD) e, se comprovante (caminho) for informado, copia o arquivo para a pasta do processo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "item": {
+          "type": "integer"
+        },
+        "quantidade": {
+          "type": "number"
+        },
+        "periodo": {
+          "type": "string"
+        },
+        "descricao": {
+          "type": "string"
+        },
+        "inicio": {
+          "type": "string"
+        },
+        "fim": {
+          "type": "string"
+        },
+        "comprovante": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processoId",
+        "item"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.lancar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.removerLancamento",
+    "title": "Remover lançamento",
+    "description": "Remove um lançamento (e descarta a cópia do comprovante). Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "lancamentoId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processoId",
+        "lancamentoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.removerLancamento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.anexarComprovante",
+    "title": "Anexar comprovante a um lançamento",
+    "description": "Copia o arquivo (PDF/JPG/PNG) para a pasta do processo, renomeado na subpasta da tabela, e vincula ao lançamento.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "lancamentoId": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processoId",
+        "lancamentoId",
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.anexarComprovante)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.gerarPdf",
+    "title": "Gerar requerimento e relatório (PDF)",
+    "description": "Gera o PDF do processo. path opcional; padrão Documentos/GestorUFU Agente/progressao.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.gerarPdf)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.duplicar",
+    "title": "Duplicar processo",
+    "description": "Cria uma cópia do processo (para o próximo interstício).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.duplicar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.excluir",
+    "title": "Excluir processo",
+    "description": "Exclui o processo (os arquivos da pasta não são apagados).",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.excluir)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.abrirSei",
+    "title": "Abrir o SEI no Edge (comprovantes)",
+    "description": "Abre o Edge do envio de comprovantes no endereço do SEI (url opcional). O usuário faz o login e abre o processo.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "url": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.abrirSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.enviarComprovantesSei",
+    "title": "Enviar comprovantes ao SEI",
+    "description": "Inclui os comprovantes do processo como documentos externos no processo aberto no Edge (os que já estão na árvore são mantidos). Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.enviarComprovantesSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.verificarSei",
+    "title": "Verificar as etapas do dossiê no SEI",
+    "description": "Abre o processo salvo no Edge controlado e lê a árvore do SEI: informa login, processo, requerimento, comprovantes (presentes/total), titulação e relatório. Não grava nada no SEI.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.verificarSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.executarEtapaSei",
+    "title": "Executar uma etapa do dossiê no SEI",
+    "description": "Executa só a etapa indicada no processo salvo (processo, requerimento, comprovantes, titulacao, relatorio) — ou \"pendentes\" para todas as que faltam, em ordem, ou \"atualizarRelatorio\" para gerar de novo o relatório e trocar o PDF do documento já existente no SEI. Documentos presentes não são duplicados. Pede confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "etapa": {
+          "type": "string",
+          "enum": [
+            "processo",
+            "requerimento",
+            "comprovantes",
+            "titulacao",
+            "relatorio",
+            "pendentes",
+            "atualizarRelatorio"
+          ]
+        }
+      },
+      "required": [
+        "processoId",
+        "etapa"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.executarEtapaSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "progressao",
+    "id": "progressao.montarProcessoSei",
+    "title": "Montar dossiê de progressão/promoção no SEI",
+    "description": "Cria um processo docente no SEI ou usa um existente; preenche o requerimento, inclui comprovantes e titulação e envia o relatório por último. Requer confirmação do usuário antes de qualquer gravação externa. O usuário precisa estar logado no Edge controlado.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processoId": {
+          "type": "string",
+          "description": "id de progressao.listar"
+        },
+        "criarNovo": {
+          "type": "boolean",
+          "default": false
+        },
+        "numeroProcesso": {
+          "type": "string"
+        },
+        "especificacao": {
+          "type": "string"
+        },
+        "interessado": {
+          "type": "string"
+        },
+        "acessoComprovantes": {
+          "type": "string",
+          "enum": [
+            "restrito",
+            "publico"
+          ],
+          "default": "restrito"
+        },
+        "incluirRequerimento": {
+          "type": "boolean",
+          "default": true
+        },
+        "incluirComprovantes": {
+          "type": "boolean",
+          "default": true
+        },
+        "incluirTitulacao": {
+          "type": "boolean",
+          "default": true
+        },
+        "incluirRelatorio": {
+          "type": "boolean",
+          "default": true
+        },
+        "confirmarNovoComProcessoSalvo": {
+          "type": "boolean",
+          "default": false
+        }
+      },
+      "required": [
+        "processoId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(progressao.montarProcessoSei)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.historicoRecuperacao",
+    "title": "Histórico de recuperações e versões",
+    "description": "Histórico de recuperações e versões",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.historicoRecuperacao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.reverterRecuperacao",
+    "title": "Restaurar versão anterior de uma etapa",
+    "description": "Restaurar versão anterior de uma etapa",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "eventId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId",
+        "eventId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.reverterRecuperacao)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.listar",
+    "title": "Listar processos de automação web",
+    "description": "Listar processos de automação web",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "Só este processo (padrão: todos)."
+        },
+        "summary": {
+          "type": "boolean",
+          "description": "true: só nome, etapas (número, id, nome, ação) e situação dos registros, sem a configuração completa. Padrão false."
+        }
+      },
+      "required": []
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.status",
+    "title": "Acompanhar a execução em andamento ou ver a última",
+    "description": "Acompanhar a execução em andamento ou ver a última",
+    "input": {
+      "type": "object",
+      "properties": {
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 300,
+          "description": "Espera até a execução terminar ou passar este tempo (padrão 0: responde na hora)."
+        }
+      },
+      "required": []
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.status)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.salvarProcesso",
+    "title": "Criar ou configurar processo web",
+    "description": "Criar ou configurar processo web",
+    "input": {
+      "type": "object",
+      "properties": {
+        "process": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "ID de acoesWeb.listar."
+            },
+            "name": {
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            },
+            "steps": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "postcondition": {
+                    "type": "object",
+                    "description": "Confirmação observacional obrigatória para corrigir automaticamente ações com efeitos. Seletor único no quadro exato; text aceita {{campo}}.",
+                    "properties": {
+                      "selector": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      },
+                      "framePath": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      },
+                      "timeoutSeconds": {
+                        "type": "integer",
+                        "minimum": 1,
+                        "maximum": 30
+                      }
+                    },
+                    "required": [
+                      "selector"
+                    ]
+                  },
+                  "alternatives": {
+                    "type": "array",
+                    "description": "Localizações alternativas autorizadas para recuperação, sem alterar ação ou dados.",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "selector": {
+                          "type": "string"
+                        },
+                        "framePath": {
+                          "type": "array",
+                          "items": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  },
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "fill",
+                      "type",
+                      "click",
+                      "key",
+                      "select",
+                      "check",
+                      "uncheck",
+                      "wait",
+                      "waitText",
+                      "read",
+                      "upload",
+                      "navigate",
+                      "pause",
+                      "fillEditor",
+                      "saveEditor"
+                    ]
+                  },
+                  "selector": {
+                    "type": "string",
+                    "description": "ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor e saveEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target."
+                  },
+                  "target": {
+                    "type": "string",
+                    "description": "Nome que a pessoa vê no componente, ex.: \"Incluir Documento\", \"Salvar\", \"Público\". Procurado em title, aria-label, alt da imagem dentro de link/botão, texto visível, rótulo (label for), placeholder, value de botão e dicas (data-original-title/data-title), sem diferenciar acentos e maiúsculas (exato antes de \"contém\"). Usado quando o seletor falha ou está vazio; com os dois, vale o elemento que satisfaz ambos."
+                  },
+                  "value": {
+                    "type": "string",
+                    "description": "Texto fixo ou {{campo}} do lote (campo vazio conta como ausente); {{campo|upper}} ajusta só aquele campo. Em type, texto digitado tecla a tecla (keydown/keyup reais, 80 ms entre teclas), para campos de busca com sugestões. Em click, texto visível exato do elemento: aguarda até timeoutSeconds e procura também na lista de sugestões do último campo digitado (aria-controls/aria-owns ou #divInfraAjax<id> do SEI). Em key, a tecla: Enter, Tab, Escape, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown ou Space. Em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo."
+                  },
+                  "transform": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "digits",
+                      "trim",
+                      "upper",
+                      "lower"
+                    ],
+                    "description": "Ajuste do valor. Em fillEditor vale para cada campo do lote, não para o HTML."
+                  },
+                  "framePath": {
+                    "type": "array",
+                    "description": "Quadros internos até o componente, pelo id/name do iframe (ex.: [\"ifrConteudoVisualizacao\"] ou [\"ifrConteudoVisualizacao\", \"ifrVisualizacao\"]); números são índices (formato antigo, aceito). É preferência: sem o componente ali, todos os quadros são procurados.",
+                    "items": {
+                      "type": "string"
+                    }
+                  },
+                  "timeoutSeconds": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120
+                  },
+                  "window": {
+                    "type": "string",
+                    "enum": [
+                      "",
+                      "nova",
+                      "original"
+                    ],
+                    "description": "Aba da etapa: vazio = a mesma da etapa anterior; nova = aguarda a aba/janela aberta pelo site neste registro (ex.: editor do SEI após Salvar); original = volta à aba inicial."
+                  },
+                  "save": {
+                    "type": "boolean",
+                    "description": "Só em fillEditor: clicar em Salvar do editor e aguardar a confirmação. Padrão false (a pessoa revisa e salva). Nunca assina."
+                  },
+                  "saveAs": {
+                    "type": "string",
+                    "description": "Só em read: nome do campo do registro que recebe o valor lido (com transform), ex.: processo_sei. Vira {{processo_sei}} nas etapas seguintes, fica no lote (listar/exportarDados) e é usado ao retomar. Ao definir, os registros que já leram esse valor (extracted) recebem o campo."
+                  },
+                  "runOnResume": {
+                    "type": "boolean",
+                    "description": "Reposicionamento: ao retomar a partir de uma etapa posterior, esta etapa roda antes dela (ex.: abrir o processo pelo número). Na execução normal roda na sua posição. Padrão false."
+                  },
+                  "createsRecord": {
+                    "type": "boolean",
+                    "description": "A etapa cria um cadastro no site (ex.: Salvar processo, Salvar documento). Executar de novo um registro que já passou por ela exige allowDuplicate. Padrão false."
+                  },
+                  "skipIfField": {
+                    "type": "string",
+                    "description": "Pula a etapa quando este campo do registro está preenchido (ex.: processo_sei na etapa que cria o processo)."
+                  },
+                  "acceptDialog": {
+                    "type": "boolean",
+                    "description": "Confirmação do site (confirm/prompt) aberta nesta etapa: true responde OK; false (padrão) responde Cancelar. Avisos (alert) são sempre fechados com OK e anotados no log, para a aba não travar."
+                  }
+                },
+                "required": [
+                  "action"
+                ]
+              }
+            },
+            "documentTemplate": {
+              "type": "string",
+              "description": "Modelo HTML do documento com {{campos}} do lote, usado por fillEditor sem value."
+            },
+            "successText": {
+              "type": "string"
+            },
+            "outputDirectory": {
+              "type": "string"
+            },
+            "captureArtifacts": {
+              "type": "boolean"
+            },
+            "autoApplyFixes": {
+              "type": "boolean",
+              "description": "true: quando o componente é achado por outro caminho (outro quadro, target), a etapa é corrigida na hora (com desfazer). Padrão false: fica como sugestão (step.fix) para aceitar ou descartar com ajusteEtapa."
+            },
+            "recovery": {
+              "type": "object",
+              "description": "enabled/agent/learning/updateProcess (booleanos), attempts (0-4), agentCalls (0-2 por execução), seconds (5-180), contextChars (2000-24000). Sem recovery, usa padrões compatíveis."
+            },
+            "delayMinMs": {
+              "type": "integer"
+            },
+            "delayMaxMs": {
+              "type": "integer"
+            }
+          },
+          "required": [
+            "name",
+            "url"
+          ]
+        }
+      },
+      "required": [
+        "process"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.salvarProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.adicionarEtapa",
+    "title": "Adicionar uma ação à sequência do processo",
+    "description": "Adicionar uma ação à sequência do processo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "step": {
+          "type": "object",
+          "properties": {
+            "postcondition": {
+              "type": "object",
+              "description": "Confirmação observacional obrigatória para corrigir automaticamente ações com efeitos. Seletor único no quadro exato; text aceita {{campo}}.",
+              "properties": {
+                "selector": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "framePath": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                }
+              },
+              "required": [
+                "selector"
+              ]
+            },
+            "alternatives": {
+              "type": "array",
+              "description": "Localizações alternativas autorizadas para recuperação, sem alterar ação ou dados.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "selector": {
+                    "type": "string"
+                  },
+                  "framePath": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "fill",
+                "type",
+                "click",
+                "key",
+                "select",
+                "check",
+                "uncheck",
+                "wait",
+                "waitText",
+                "read",
+                "upload",
+                "navigate",
+                "pause",
+                "fillEditor",
+                "saveEditor"
+              ]
+            },
+            "selector": {
+              "type": "string",
+              "description": "ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor e saveEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target."
+            },
+            "target": {
+              "type": "string",
+              "description": "Nome que a pessoa vê no componente, ex.: \"Incluir Documento\", \"Salvar\", \"Público\". Procurado em title, aria-label, alt da imagem dentro de link/botão, texto visível, rótulo (label for), placeholder, value de botão e dicas (data-original-title/data-title), sem diferenciar acentos e maiúsculas (exato antes de \"contém\"). Usado quando o seletor falha ou está vazio; com os dois, vale o elemento que satisfaz ambos."
+            },
+            "value": {
+              "type": "string",
+              "description": "Texto fixo ou {{campo}} do lote (campo vazio conta como ausente); {{campo|upper}} ajusta só aquele campo. Em type, texto digitado tecla a tecla (keydown/keyup reais, 80 ms entre teclas), para campos de busca com sugestões. Em click, texto visível exato do elemento: aguarda até timeoutSeconds e procura também na lista de sugestões do último campo digitado (aria-controls/aria-owns ou #divInfraAjax<id> do SEI). Em key, a tecla: Enter, Tab, Escape, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown ou Space. Em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo."
+            },
+            "transform": {
+              "type": "string",
+              "enum": [
+                "none",
+                "digits",
+                "trim",
+                "upper",
+                "lower"
+              ],
+              "description": "Ajuste do valor. Em fillEditor vale para cada campo do lote, não para o HTML."
+            },
+            "framePath": {
+              "type": "array",
+              "description": "Quadros internos até o componente, pelo id/name do iframe (ex.: [\"ifrConteudoVisualizacao\"] ou [\"ifrConteudoVisualizacao\", \"ifrVisualizacao\"]); números são índices (formato antigo, aceito). É preferência: sem o componente ali, todos os quadros são procurados.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "window": {
+              "type": "string",
+              "enum": [
+                "",
+                "nova",
+                "original"
+              ],
+              "description": "Aba da etapa: vazio = a mesma da etapa anterior; nova = aguarda a aba/janela aberta pelo site neste registro (ex.: editor do SEI após Salvar); original = volta à aba inicial."
+            },
+            "save": {
+              "type": "boolean",
+              "description": "Só em fillEditor: clicar em Salvar do editor e aguardar a confirmação. Padrão false (a pessoa revisa e salva). Nunca assina."
+            },
+            "saveAs": {
+              "type": "string",
+              "description": "Só em read: nome do campo do registro que recebe o valor lido (com transform), ex.: processo_sei. Vira {{processo_sei}} nas etapas seguintes, fica no lote (listar/exportarDados) e é usado ao retomar. Ao definir, os registros que já leram esse valor (extracted) recebem o campo."
+            },
+            "runOnResume": {
+              "type": "boolean",
+              "description": "Reposicionamento: ao retomar a partir de uma etapa posterior, esta etapa roda antes dela (ex.: abrir o processo pelo número). Na execução normal roda na sua posição. Padrão false."
+            },
+            "createsRecord": {
+              "type": "boolean",
+              "description": "A etapa cria um cadastro no site (ex.: Salvar processo, Salvar documento). Executar de novo um registro que já passou por ela exige allowDuplicate. Padrão false."
+            },
+            "skipIfField": {
+              "type": "string",
+              "description": "Pula a etapa quando este campo do registro está preenchido (ex.: processo_sei na etapa que cria o processo)."
+            },
+            "acceptDialog": {
+              "type": "boolean",
+              "description": "Confirmação do site (confirm/prompt) aberta nesta etapa: true responde OK; false (padrão) responde Cancelar. Avisos (alert) são sempre fechados com OK e anotados no log, para a aba não travar."
+            }
+          },
+          "required": [
+            "action"
+          ]
+        }
+      },
+      "required": [
+        "processId",
+        "step"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.adicionarEtapa)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.atualizarEtapa",
+    "title": "Alterar ação, componente HTML e valor de uma etapa",
+    "description": "Alterar ação, componente HTML e valor de uma etapa",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "step": {
+          "type": "object",
+          "properties": {
+            "postcondition": {
+              "type": "object",
+              "description": "Confirmação observacional obrigatória para corrigir automaticamente ações com efeitos. Seletor único no quadro exato; text aceita {{campo}}.",
+              "properties": {
+                "selector": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "framePath": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "timeoutSeconds": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 30
+                }
+              },
+              "required": [
+                "selector"
+              ]
+            },
+            "alternatives": {
+              "type": "array",
+              "description": "Localizações alternativas autorizadas para recuperação, sem alterar ação ou dados.",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "selector": {
+                    "type": "string"
+                  },
+                  "framePath": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            },
+            "id": {
+              "type": "string"
+            },
+            "name": {
+              "type": "string"
+            },
+            "action": {
+              "type": "string",
+              "enum": [
+                "fill",
+                "type",
+                "click",
+                "key",
+                "select",
+                "check",
+                "uncheck",
+                "wait",
+                "waitText",
+                "read",
+                "upload",
+                "navigate",
+                "pause",
+                "fillEditor",
+                "saveEditor"
+              ]
+            },
+            "selector": {
+              "type": "string",
+              "description": "ID, #id ou seletor CSS do componente HTML. Opcional em fillEditor e saveEditor (vazio detecta a área .ck-editor__editable editável), em key (vazio: componente em foco) e quando há target."
+            },
+            "target": {
+              "type": "string",
+              "description": "Nome que a pessoa vê no componente, ex.: \"Incluir Documento\", \"Salvar\", \"Público\". Procurado em title, aria-label, alt da imagem dentro de link/botão, texto visível, rótulo (label for), placeholder, value de botão e dicas (data-original-title/data-title), sem diferenciar acentos e maiúsculas (exato antes de \"contém\"). Usado quando o seletor falha ou está vazio; com os dois, vale o elemento que satisfaz ambos."
+            },
+            "value": {
+              "type": "string",
+              "description": "Texto fixo ou {{campo}} do lote (campo vazio conta como ausente); {{campo|upper}} ajusta só aquele campo. Em type, texto digitado tecla a tecla (keydown/keyup reais, 80 ms entre teclas), para campos de busca com sugestões. Em click, texto visível exato do elemento: aguarda até timeoutSeconds e procura também na lista de sugestões do último campo digitado (aria-controls/aria-owns ou #divInfraAjax<id> do SEI). Em key, a tecla: Enter, Tab, Escape, ArrowDown, ArrowUp, ArrowLeft, ArrowRight, Backspace, Delete, Home, End, PageUp, PageDown ou Space. Em pause, segundos. Em fillEditor, modelo HTML; vazio usa o documentTemplate do processo."
+            },
+            "transform": {
+              "type": "string",
+              "enum": [
+                "none",
+                "digits",
+                "trim",
+                "upper",
+                "lower"
+              ],
+              "description": "Ajuste do valor. Em fillEditor vale para cada campo do lote, não para o HTML."
+            },
+            "framePath": {
+              "type": "array",
+              "description": "Quadros internos até o componente, pelo id/name do iframe (ex.: [\"ifrConteudoVisualizacao\"] ou [\"ifrConteudoVisualizacao\", \"ifrVisualizacao\"]); números são índices (formato antigo, aceito). É preferência: sem o componente ali, todos os quadros são procurados.",
+              "items": {
+                "type": "string"
+              }
+            },
+            "timeoutSeconds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 120
+            },
+            "window": {
+              "type": "string",
+              "enum": [
+                "",
+                "nova",
+                "original"
+              ],
+              "description": "Aba da etapa: vazio = a mesma da etapa anterior; nova = aguarda a aba/janela aberta pelo site neste registro (ex.: editor do SEI após Salvar); original = volta à aba inicial."
+            },
+            "save": {
+              "type": "boolean",
+              "description": "Só em fillEditor: clicar em Salvar do editor e aguardar a confirmação. Padrão false (a pessoa revisa e salva). Nunca assina."
+            },
+            "saveAs": {
+              "type": "string",
+              "description": "Só em read: nome do campo do registro que recebe o valor lido (com transform), ex.: processo_sei. Vira {{processo_sei}} nas etapas seguintes, fica no lote (listar/exportarDados) e é usado ao retomar. Ao definir, os registros que já leram esse valor (extracted) recebem o campo."
+            },
+            "runOnResume": {
+              "type": "boolean",
+              "description": "Reposicionamento: ao retomar a partir de uma etapa posterior, esta etapa roda antes dela (ex.: abrir o processo pelo número). Na execução normal roda na sua posição. Padrão false."
+            },
+            "createsRecord": {
+              "type": "boolean",
+              "description": "A etapa cria um cadastro no site (ex.: Salvar processo, Salvar documento). Executar de novo um registro que já passou por ela exige allowDuplicate. Padrão false."
+            },
+            "skipIfField": {
+              "type": "string",
+              "description": "Pula a etapa quando este campo do registro está preenchido (ex.: processo_sei na etapa que cria o processo)."
+            },
+            "acceptDialog": {
+              "type": "boolean",
+              "description": "Confirmação do site (confirm/prompt) aberta nesta etapa: true responde OK; false (padrão) responde Cancelar. Avisos (alert) são sempre fechados com OK e anotados no log, para a aba não travar."
+            }
+          },
+          "required": []
+        }
+      },
+      "required": [
+        "processId",
+        "stepId",
+        "step"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.atualizarEtapa)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.reordenarEtapas",
+    "title": "Definir a ordem das ações de um processo",
+    "description": "Definir a ordem das ações de um processo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "stepIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "processId",
+        "stepIds"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.reordenarEtapas)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.removerEtapa",
+    "title": "Remover uma ação do processo",
+    "description": "Remover uma ação do processo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "stepId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId",
+        "stepId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.removerEtapa)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.duplicarProcesso",
+    "title": "Criar processo usando qualquer processo existente como modelo",
+    "description": "Criar processo usando qualquer processo existente como modelo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "name": {
+          "type": "string"
+        },
+        "includeData": {
+          "type": "boolean",
+          "description": "Copiar o lote com novos IDs e todos os registros pendentes. Padrão: false."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.duplicarProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.salvarModeloDocumento",
+    "title": "Gravar o modelo HTML do documento preenchido por fillEditor",
+    "description": "Gravar o modelo HTML do documento preenchido por fillEditor",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "documentTemplate": {
+          "type": "string",
+          "description": "HTML com parágrafos <p class=\"...\"> e <strong>; {{campo}} ou {{campo|upper}} do lote."
+        }
+      },
+      "required": [
+        "processId",
+        "documentTemplate"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.salvarModeloDocumento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.previaModelo",
+    "title": "Ver o modelo do documento preenchido com um registro e os campos ausentes",
+    "description": "Ver o modelo do documento preenchido com um registro e os campos ausentes",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string",
+          "description": "Registro do lote. Sem ele, retorna o modelo cru."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.previaModelo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.concluirRegistro",
+    "title": "Marcar como concluído um registro aguardando revisão/assinatura",
+    "description": "Marcar como concluído um registro aguardando revisão/assinatura",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId",
+        "recordId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.concluirRegistro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.modeloPalmelo",
+    "title": "Criar processo a partir do modelo Palmelo",
+    "description": "Criar processo a partir do modelo Palmelo",
+    "input": {
+      "type": "object",
+      "properties": {},
+      "required": []
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.modeloPalmelo)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.importarDados",
+    "title": "Importar lote dados.json para um processo",
+    "description": "Importar lote dados.json para um processo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId",
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.importarDados)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.salvarRegistro",
+    "title": "Cadastrar ou editar um registro do lote",
+    "description": "Cadastrar ou editar um registro do lote",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string"
+        },
+        "values": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "processId",
+        "values"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.salvarRegistro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.removerRegistro",
+    "title": "Remover um registro do lote",
+    "description": "Remover um registro do lote",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId",
+        "recordId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.removerRegistro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.reabrirRegistro",
+    "title": "Marcar registro como pendente para executar novamente desde a etapa 1",
+    "description": "Marcar registro como pendente para executar novamente desde a etapa 1",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string"
+        },
+        "allowDuplicate": {
+          "type": "boolean",
+          "description": "Se o registro já passou por uma etapa createsRecord, reabrir falha com duplicidade (e sugere a etapa para retomar). true confirma executar tudo de novo e criar outro cadastro. Prefira retomarRegistro."
+        }
+      },
+      "required": [
+        "processId",
+        "recordId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.reabrirRegistro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.localizar",
+    "title": "Localizar um componente no navegador do processo, sem clicar",
+    "description": "Localizar um componente no navegador do processo, sem clicar",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "selector": {
+          "type": "string"
+        },
+        "target": {
+          "type": "string",
+          "description": "Nome visível, como em target das etapas."
+        },
+        "framePath": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "action": {
+          "type": "string",
+          "description": "Ação da etapa (muda o que conta como achado: click aceita rótulo de controle oculto, fill exige campo editável). Padrão click."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.localizar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.capturarPagina",
+    "title": "Salvar HTML de todos os quadros e a captura de tela da página atual",
+    "description": "Salvar HTML de todos os quadros e a captura de tela da página atual",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "path": {
+          "type": "string",
+          "description": "Pasta de destino (padrão: AcoesWeb/captura_<hora>)."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.capturarPagina)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.ajusteEtapa",
+    "title": "Aceitar ou descartar o ajuste automático de uma etapa",
+    "description": "Aceitar ou descartar o ajuste automático de uma etapa",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "stepId": {
+          "type": "string"
+        },
+        "accept": {
+          "type": "boolean",
+          "description": "true aceita (sugestão: grava o novo selector/framePath). false descarta a sugestão ou desfaz o ajuste já aplicado."
+        }
+      },
+      "required": [
+        "processId",
+        "stepId",
+        "accept"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.ajusteEtapa)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.abrirSite",
+    "title": "Abrir o navegador do processo para login e configuração",
+    "description": "Abrir o navegador do processo para login e configuração",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": null,
+    "service": "ModuleRegistry.commandById(acoesWeb.abrirSite)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Desktop; requer alternativa ou limitação documentada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.selecionarElemento",
+    "title": "Selecionar visualmente um componente HTML no navegador",
+    "description": "Selecionar visualmente um componente HTML no navegador",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": null,
+    "service": "ModuleRegistry.commandById(acoesWeb.selecionarElemento)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Desktop; requer alternativa ou limitação documentada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.executarProcesso",
+    "title": "Executar processo web",
+    "description": "Executa as etapas em ordem, uma vez por registro pendente. Pode preencher, clicar, anexar e enviar dados ao site. Registro com fillEditor termina em \"Aguardando revisão/assinatura\"; a automação nunca assina. startStepId/startStepNumber começa numa etapa (as anteriores não rodam, exceto as runOnResume) e então recordIds pode incluir registros falhos ou interrompidos; endStepId/endStepNumber para depois de uma etapa. restart=true executa de novo desde a etapa 1 os registros de recordIds (ou todos do lote, sem recordIds), inclusive os já concluídos: o que eles enviaram ao site é enviado outra vez. Repetir uma etapa createsRecord pela qual o registro já passou falha com duplicidade, a menos que allowDuplicate. Requer confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "startStepId": {
+          "type": "string",
+          "description": "Etapa inicial (ID de listar)."
+        },
+        "startStepNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Etapa inicial pelo número mostrado na interface (1 = primeira)."
+        },
+        "endStepId": {
+          "type": "string",
+          "description": "Última etapa a executar."
+        },
+        "endStepNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "restart": {
+          "type": "boolean",
+          "description": "Executa de novo desde a etapa 1 os registros de recordIds (ou todos, sem recordIds), qualquer que seja a situação. Padrão false."
+        },
+        "allowDuplicate": {
+          "type": "boolean",
+          "description": "Confirma repetir etapas createsRecord já executadas (cria outro cadastro no site). Padrão false."
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "Quanto esperar o fim, em segundos (padrão 60). Se a execução continuar depois disso, a resposta traz running=true e ela segue no navegador, como pelo botão da tela: acompanhe com acoesWeb.status (waitSeconds) e interrompa com acoesWeb.parar."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.executarProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": true,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.retomarRegistro",
+    "title": "Retomar registro a partir de uma etapa",
+    "description": "Executa um registro a partir de fromStepId/fromStepNumber ou, sem eles, de onde parou (etapa que falhou ou a seguinte à última concluída; em execuções antigas, a seguinte à última etapa read com valor). As etapas anteriores não rodam, exceto as runOnResume (reposicionamento), e nada criado antes é refeito. Vale para registros falhos, interrompidos ou pendentes. Requer confirmação.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "recordId": {
+          "type": "string"
+        },
+        "fromStepId": {
+          "type": "string"
+        },
+        "fromStepNumber": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Número da etapa na interface (1 = primeira)."
+        },
+        "endStepId": {
+          "type": "string"
+        },
+        "endStepNumber": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "allowDuplicate": {
+          "type": "boolean",
+          "description": "Confirma repetir uma etapa createsRecord já executada. Padrão false."
+        },
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 600,
+          "description": "Quanto esperar o fim, em segundos (padrão 60). Se a execução continuar depois disso, a resposta traz running=true e ela segue no navegador, como pelo botão da tela: acompanhe com acoesWeb.status (waitSeconds) e interrompa com acoesWeb.parar."
+        }
+      },
+      "required": [
+        "processId",
+        "recordId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.retomarRegistro)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": true,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.parar",
+    "title": "Parar a execução (como o botão Parar)",
+    "description": "Parar a execução (como o botão Parar)",
+    "input": {
+      "type": "object",
+      "properties": {
+        "waitSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 120,
+          "description": "Quanto esperar a execução parar (padrão 20). A espera da etapa atual termina na hora, exceto em etapas que criam cadastro (createsRecord), que terminam antes."
+        }
+      },
+      "required": []
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.parar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.exportarProcesso",
+    "title": "Exportar configuração e etapas de um processo",
+    "description": "Exportar configuração e etapas de um processo",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.exportarProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.importarProcesso",
+    "title": "Importar processo exportado sem executar ações",
+    "description": "Importar processo exportado sem executar ações",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.importarProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.exportarDados",
+    "title": "Exportar os dados do lote como JSON",
+    "description": "Exportar os dados do lote como JSON",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        },
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.exportarDados)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "inserir-documentos-sei",
+    "id": "acoesWeb.removerProcesso",
+    "title": "Remover processo e seus registros",
+    "description": "Remover processo e seus registros",
+    "input": {
+      "type": "object",
+      "properties": {
+        "processId": {
+          "type": "string",
+          "description": "ID de acoesWeb.listar."
+        }
+      },
+      "required": [
+        "processId"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(acoesWeb.removerProcesso)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "contas",
+    "id": "contas.listar",
+    "title": "Listar abas de contas",
+    "description": "Lista abas, quantidade de células e lançamentos pendentes da pasta financeira.",
+    "input": {
+      "type": "object",
+      "properties": {}
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(contas.listar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "contas",
+    "id": "contas.importar",
+    "title": "Importar pasta de contas",
+    "description": "Lê xlsx/xlsm/JSON e substitui a pasta do módulo, preservando o arquivo de origem.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(contas.importar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "contas",
+    "id": "contas.importarExtrato",
+    "title": "Importar extrato OFX, CSV ou PDF",
+    "description": "Lê um extrato bancário OFX, CSV ou PDF com texto pesquisável e adiciona movimentos como pendentes de classificação; preserva a pasta e deduplica importações repetidas.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ]
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(contas.importarExtrato)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": true,
+      "mutates": true
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  },
+  {
+    "module": "contas",
+    "id": "contas.exportar",
+    "title": "Exportar cópia das contas",
+    "description": "Salva uma cópia JSON completa da pasta, incluindo fórmulas e anotações.",
+    "input": {
+      "type": "object",
+      "properties": {
+        "outputPath": {
+          "type": "string"
+        }
+      }
+    },
+    "resultContract": "CommandResult.toJson; execução: task por host",
+    "endpoint": "POST /api/v1/tasks",
+    "service": "ModuleRegistry.commandById(contas.exportar)",
+    "permission": {
+      "current": "token TLS por computador + faixa CIDR",
+      "confirmation": false,
+      "mutates": false
+    },
+    "mobile": "Formulário pelo schema; paridade de UX ainda não testada",
+    "cooperativeCancellation": false,
+    "test": "NOT_RUN: validar por ação e por host"
+  }
+]

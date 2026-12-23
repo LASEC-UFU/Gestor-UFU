@@ -5,6 +5,11 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/foundation.dart';
+import 'package:gestor_ufu/modules/ajusta_horarios/application/ajusta_horarios_commands.dart';
+import 'package:gestor_ufu/modules/ajusta_horarios/data/ajusta_horarios_store.dart';
+import 'package:gestor_ufu/platform/services/academic_term_service.dart';
+import 'package:gestor_ufu/platform/services/key_value_store.dart';
 import 'package:gestor_ufu/app/installed_modules.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
@@ -18,7 +23,13 @@ void main() {
       installModules(registry);
       final actions = <Map<String, Object?>>[];
       for (final module in registry.modules) {
-        for (final command in module.commands) {
+      // Ajusta Horários normally injects its term service during activate().
+      // Instantiate its real command factory without loading a database/seed.
+      final commands = module.id == 'ajusta-horarios' && module.commands.isEmpty
+          ? ajustaHorariosCommands(AjustaHorariosStore(),
+              AcademicTermService(KeyValueStore()), changes: ValueNotifier(0))
+          : module.commands;
+      for (final command in commands) {
           actions.add({
             'module': module.id,
             'id': command.id,
@@ -42,6 +53,7 @@ void main() {
         }
       }
       expect(actions, isNotEmpty);
+    expect(actions.any((item) => item['id'] == 'ajustaHorarios.listar'), isTrue);
       expect(actions.map((item) => item['id']).toSet().length, actions.length);
       String cell(Object? value) =>
           '$value'.replaceAll('|', r'\|').replaceAll('\n', ' ');

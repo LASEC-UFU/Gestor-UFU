@@ -1,0 +1,26 @@
+name: Build embedded private transport
+description: Build the pinned Go/Yggstack component without a VPN service or TUN.
+inputs:
+  target:
+    description: windows or android
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v5
+      with:
+        go-version-file: native/yggtransport/go.mod
+        cache-dependency-path: native/yggtransport/go.sum
+    - if: inputs.target == 'windows'
+      shell: bash
+      working-directory: native/yggtransport
+      run: go build -trimpath -ldflags='-s -w' -o ../../build/native/yggtransport-agent.exe ./cmd/agent
+    - if: inputs.target == 'android'
+      shell: bash
+      working-directory: native/yggtransport
+      run: |
+        go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261210021432-8278c22f72ca
+        go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261210021432-8278c22f72ca
+        mkdir -p ../../mobile/android/app/libs
+        # Required by the pinned anet upstream on Go >=1.23; see its README.
+        gomobile bind -target=android/arm,android/arm64,android/amd64 -androidapi=24 -ldflags=-checklinkname=0 -o ../../mobile/android/app/libs/yggtransport.aar .
