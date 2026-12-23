@@ -11,6 +11,7 @@ import 'core/machines/machine_profile.dart';
 import 'core/session/machine_session_manager.dart';
 import 'core/network/native_ygg_transport.dart';
 import 'core/network/remote_socket.dart';
+import 'core/network/pairing_failure.dart';
 
 class RemoteApi implements MachineSession {
   RemoteApi({
@@ -233,8 +234,8 @@ class RemoteApi implements MachineSession {
         }),
       );
       if (response.statusCode != 201) {
-        throw const HttpException(
-          'Pareamento recusado. Gere um novo QR no computador.',
+        throw HttpException(
+          pairingFailureMessage(response.statusCode, response.body),
         );
       }
       final data = jsonDecode(response.body) as Map;

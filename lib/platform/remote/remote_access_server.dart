@@ -320,6 +320,7 @@ class RemoteAccessServer {
       }
       if (++_enrollmentAttempts > 10) {
         await _json(request.response, HttpStatus.tooManyRequests, {
+          'code': 'pairing_rate_limited',
           'error': 'Aguarde antes de tentar parear novamente.',
         });
         return;
@@ -334,10 +335,21 @@ class RemoteAccessServer {
           deviceName: body['deviceName'] as String,
         );
         await _json(request.response, HttpStatus.created, result);
-      } catch (_) {
+      } on FormatException {
         await _json(request.response, HttpStatus.forbidden, {
+          'code': 'pairing_invitation_invalid',
           'error':
               'Não foi possível concluir o pareamento. Gere um novo QR no computador.',
+        });
+      } on TypeError {
+        await _json(request.response, HttpStatus.badRequest, {
+          'code': 'pairing_request_invalid',
+          'error': 'Dados de pareamento inválidos.',
+        });
+      } catch (_) {
+        await _json(request.response, HttpStatus.serviceUnavailable, {
+          'code': 'pairing_storage_unavailable',
+          'error': 'Não foi possível salvar o vínculo no cofre do computador.',
         });
       }
       return;

@@ -85,3 +85,18 @@ detalhados, recuperação guiada de troca de certificado e paridade das funçõe
 genéricas excluídas. Troca inesperada de certificado é bloqueada.
 
 Não declarar o projeto integralmente concluído antes do piloto e dessas entregas.
+
+## Incidente de pareamento no piloto
+
+O operador relatou duas recusas HTTP e confirmou que o diálogo QR permaneceu
+aberto. A compilação Windows nova foi confirmada em execução. Causa ainda
+indeterminada: o cliente anterior escondia o status HTTP e o servidor agrupava
+falhas de convite e armazenamento em uma única resposta 403.
+
+Correção de diagnóstico: respostas específicas para convite inválido (403),
+dados inválidos (400), limite (429) e falha ao persistir vínculo (503). O cliente
+mostra status e somente códigos conhecidos, sem reproduzir corpo de erro,
+convites ou tokens. Três testes adicionais passaram, incluindo servidor antigo,
+JSON inválido e omissão de conteúdo sensível. APK atualizado e instalado via
+ADB com sucesso. Reteste de pareamento ainda pendente; não afirmar correção da
+causa original apenas pela melhoria do diagnóstico.
