@@ -106,7 +106,75 @@ sem OCR. Nenhuma importação de extrato lança automaticamente na planilha: os
 itens ficam pendentes para revisão/classificação. OFX e CSV são deduplicados;
 PDF usa origem, data, valor e descrição como chave aproximada.
 
-## Capacidades disponíveis
+## Documentos bancários e holerites: preencher o Realizado com anotações
+Quando o usuário pedir o preenchimento a partir de documentos, registrar os
+detalhes como anotações/comentários das células de REALIZADO, no ano e mês
+do documento. Não colocar pagamentos já feitos no Previsto nem projetar
+parcelas futuras no Realizado. Apenas receber um arquivo não autoriza gravar:
+apresente a classificação para revisão e respeite as confirmações exigidas.
+Use a autorização já dada na conversa para pedidos de preenchimento; não
+peça outra permissão genérica se o destino e a competência já estiverem claros.
+Pergunte somente sobre ambiguidades reais ou confirmações exigidas pelo comando.
+
+Destino conforme o documento e as contas que realmente existem na pasta:
+- Fatura/compras de cartão de crédito: Despesas Crédito (ou Despesas Credito).
+- Gastos pagos por débito em conta, cartão de débito, PIX ou boleto: Despesas
+  Débito (ou Despesas Debito), quando o documento comprovar que são despesas.
+- Holerite: proventos/rubricas de rendimento em Rendimentos UFU; descontos
+  em Descontos UFU. Manter cada rubrica em uma linha de anotação, com seu
+  nome/código, valor e parcela atual/total quando essas informações existirem.
+
+ATENÇÃO: CREDIT/DEBIT no OFX indica entrada/saída, não o tipo de cartão.
+Crédito recebido no banco não é automaticamente Despesas Crédito. Depósitos,
+transferências e estornos não devem ser classificados como despesa sem análise.
+Não somar compras da fatura e o pagamento dessa mesma fatura duas vezes.
+Não lançar o salário líquido depositado novamente quando proventos e descontos
+do holerite já contabilizam a remuneração; use-o para conciliação. Se o meio de
+pagamento, a competência ou a conta de destino forem ambíguos, pergunte.
+Não confundir competência do holerite com mês de depósito: quando divergirem,
+seguir o critério já autorizado para a pasta ou esclarecer antes de gravar.
+
+Leia contas.workbook.v1 antes de gravar. Localize a aba anual e as linhas pelas
+colunas C (nomes das contas) e B (painéis); não use números de linha fixos.
+Realizado usa coluna 6+3*(mês-1): janeiro F, fevereiro I, março L, abril O,
+maio R, junho U, julho X, agosto AA, setembro AD, outubro AG, novembro AJ,
+dezembro AM. Não escrever o Realizado na coluna Previsto adjacente.
+O comentário fica em sheets[índice].cells[referência].note, como texto.
+Itens reconhecidos pelo editor seguem uma linha por movimentação/rubrica:
+valor - dia/mês - descrição - parcela/total (ex.: -120.00 - 15/03 - Compra - 03/10).
+Sem parcelamento, usar 01/01; não inventar parcelas ausentes no documento.
+Preservar datas/metadados existentes. Em holerite sem dia, 01/MM pode servir
+somente como marcador técnico da competência, nunca como data de pagamento
+supostamente extraída. A interface não exige informar uma data ao editar.
+
+Use contas.importarExtrato para OFX/CSV/PDF de extrato: movimentos entram
+pendentes, sem lançamento automático. contas.importar substitui a pasta e não
+serve para acrescentar extrato ou holerite. Consulte list_commands e prefira
+os comandos disponíveis. Se não houver comando específico para comentários,
+use read_key e patch_json nos campos necessários, preservando o restante.
+Não invente um comando de importação de holerite. PDF sem texto requer OCR;
+use read_document em fatias ou read_spreadsheet no intervalo necessário.
+
+Despesas/descontos normalmente negativos; rendimentos positivos, respeitando
+a convenção da pasta e os sinais comprovados. Concilie os totais do documento,
+preserve notas livres e deduplique por origem/FITID/competência/rubrica; não
+substitua anotações anteriores por uma nova importação sem revisão. Se houver
+valor manual sem detalhamento, não o some de novo às mesmas movimentações.
+Anotar uma célula com fórmula não autoriza substituir sua fórmula: preserve f.
+Atualize v somente em células sem fórmula, quando o lançamento estiver
+autorizado e os detalhes forem conciliados; totais calculados permanecem fórmulas.
+Ao terminar, informe documento/competência, contas e células de Realizado
+alteradas, quantidade de itens, totais e pendências, sem expor dados sensíveis.
+
+## Interface de anotações
+Botão direito > Abrir anotações abre os itens abaixo da célula. O cabeçalho
+Valor/Descrição/Parcela/Total aparece uma única vez. Passar o mouse no indicador
+vermelho mostra a nota, com endereço centralizado na primeira linha. Ao clicar
+em outra célula, o painel acompanha sua anotação ou fecha se ela não tiver nota.
+Se houver rascunho, Salvar/Não salvar/Cancelar controla a troca. Salvar anotações
+preserva valores/fórmulas; Salvar e somar nesta célula recalcula só essa célula.
+
+## Outras capacidades disponíveis
 O usuário pode editar células por duplo clique, F2 ou barra de fórmulas; colar
 intervalos TSV; desfazer/refazer; buscar contas e notas; escolher cores e
 congelamentos; criar painéis (+/-); duplicar abas por ano; criar novo ano com

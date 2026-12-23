@@ -37,6 +37,8 @@ with sync_playwright() as p:
     page.wait_for_timeout(400)
     tip = page.locator('#cellNoteTooltip')
     assert tip.is_visible()
+    assert tip.locator('.cell-note-address').inner_text() == f'K{ROW}'
+    assert tip.locator('.cell-note-address').evaluate('(el)=>getComputedStyle(el).textAlign') == 'center'
     assert 'Compra parcelada' in tip.inner_text()
     page.screenshot(path=str(output / 'caixa-anotacao.png'))
     assert cell().get_attribute('title') is None
@@ -46,6 +48,8 @@ with sync_playwright() as p:
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.locator('#grid table tr').count() == original_rows + 1
     assert page.locator('.cell-notes-line').count() == 2
+    for label in ['Valor', 'Descrição', 'Parcela', 'Total']:
+        assert page.locator('.cell-notes-panel').get_by_text(label, exact=True).count() == 1
     assert page.locator('.cell-notes-panel input[data-note-field=installment]').first.input_value() == '4'
     assert page.locator('.cell-notes-panel input[data-note-field=total]').first.input_value() == '11'
     assert page.locator('.cell-notes-panel input[type=date]').count() == 0
@@ -67,15 +71,52 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(noteTestRow,11)') == 170
 
     page.screenshot(path=str(output / 'anotacoes-inline.png'))
-    page.screenshot(path=str(output / 'anotacoes-inline.png'))
+    # Clean selection follows annotated cells, closes on an empty cell.
+    cell(ROW,14).click()
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
+    assert page.locator('[data-note-field=raw]').input_value() == 'Outro mês'
+    cell(ROW,12).click()
+    assert page.locator('.cell-notes-detail').count() == 0
+    assert page.evaluate('selection') == [ROW,12]
+    open_notes()
+    cell(ROW-1,2).click()
+    assert page.locator('.cell-notes-detail').count() == 0
+    assert page.evaluate('book.sheet.collapsed.includes(noteTestRow-1)')
+    cell(ROW-1,2).click()
+    assert not page.evaluate('book.sheet.collapsed.includes(noteTestRow-1)')
+    open_notes()
     page.locator('[data-note-field=description]').first.fill('Rascunho preservado')
-    page.once('dialog', lambda dialog: dialog.dismiss())
-    cell(ROW,14).click(button='right')
-    page.get_by_role('menuitem', name='Abrir anotações', exact=True).click()
+    cell(ROW,14).click()
+    assert page.locator('#notesDecision').is_visible()
+    assert page.evaluate('selection') == [ROW,11]
+    page.locator('#notesDecision [data-note-decision=cancel]').click()
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.locator('[data-note-field=description]').first.input_value() == 'Rascunho preservado'
-    page.once('dialog', lambda dialog: dialog.accept())
+    cell(ROW,14).click()
+    page.locator('#notesDecision [data-note-decision=discard]').click()
+    assert 'Rascunho preservado' not in page.evaluate('book.cell(noteTestRow,11).note')
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
+    # Save before selecting an empty cell, then save before another note.
+    page.locator('[data-note-field=raw]').fill('Nota salva ao sair')
+    cell(ROW,12).click()
+    page.locator('#notesDecision [data-note-decision=save]').click()
+    assert page.locator('.cell-notes-detail').count() == 0
+    assert page.evaluate('book.cell(noteTestRow,14).note') == 'Nota salva ao sair'
+    open_notes()
+    page.locator('[data-note-field=description]').first.fill('Salvo ao trocar')
+    cell(ROW,14).click()
+    page.locator('#notesDecision [data-note-decision=save]').click()
+    assert 'Salvo ao trocar' in page.evaluate('book.cell(noteTestRow,11).note')
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
+    page.locator('[data-note-field=raw]').fill('Descartar para célula vazia')
+    cell(ROW,12).click()
+    page.locator('#notesDecision [data-note-decision=discard]').click()
+    assert page.locator('.cell-notes-detail').count() == 0
+    assert page.evaluate('book.cell(noteTestRow,14).note') == 'Nota salva ao sair'
+    open_notes()
+    page.locator('[data-note-field=description]').first.fill('Não fechar')
     page.get_by_role('button', name='Fechar', exact=True).click()
+    page.locator('#notesDecision [data-note-decision=discard]').click()
 
     open_notes(ROW,14)
     page.locator('[data-note-field=raw]').fill('<img src=x onerror="window.bad=1">\nObservação livre')
@@ -101,7 +142,10 @@ with sync_playwright() as p:
 
     open_notes()
     page.locator('[data-note-field=total]').first.fill('2')
-    page.get_by_role('button', name='Salvar anotações', exact=True).click()
+    cell(ROW,12).click()
+    page.locator('#notesDecision [data-note-decision=save]').click()
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
+    assert page.evaluate('selection') == [ROW,11]
     assert 'Confira' in page.locator('#notice').inner_text()
     assert '04/11' in page.evaluate('book.cell(noteTestRow,11).note')
     page.locator('[data-note-field=total]').first.fill('11')
