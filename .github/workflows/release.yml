@@ -74,6 +74,9 @@ jobs:
       - name: Dependências Flutter
         run: flutter pub get
 
+      - name: Validar histórico compartilhado e isolamento de conversas
+        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart
+
       - name: Build private transport agent
         uses: ./.github/actions/build-yggtransport
         with:
@@ -224,6 +227,10 @@ jobs:
         working-directory: mobile
         run: flutter pub get
 
+      - name: Validate mobile chat, layout and native path contract
+        working-directory: mobile
+        run: flutter test --no-pub test/features/conversation_snapshot_test.dart test/features/agent_tool_card_test.dart test/features/remote_home_agent_test.dart test/features/agent_markdown_test.dart
+
       - name: Build installable Android APK
         uses: ./.github/actions/build-yggtransport
         with:
@@ -231,7 +238,7 @@ jobs:
 
       - name: Compile installable Android APK
         working-directory: mobile
-        run: flutter build apk --release --no-tree-shake-icons
+        run: flutter build apk --release --no-tree-shake-icons --build-name "${{ needs.prepare.outputs.base_version }}"
 
       - name: Name APK by release version
         shell: bash
