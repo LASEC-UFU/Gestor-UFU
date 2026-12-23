@@ -179,6 +179,7 @@ class OrqController extends ChangeNotifier {
   /// existe nele; nos outros, o coordenador recebe o histórico).
   String _stateMachine = '';
   String _pendingTranscript = '';
+  Future<void> _chatSaveTail = Future.value();
 
   /// Rodadas abertas em outros computadores (rodada → computador).
   final runHolders = <String, String>{};
@@ -284,21 +285,28 @@ class OrqController extends ChangeNotifier {
     _pump();
   }
 
-  Future<void> _saveChat() async {
+  Future<void> _saveChat() {
     // Só quem tem a conversa grava (D6).
-    if (chatReadOnlyBy != null || chat.isEmpty) return;
-    final entries = chat.length > 200 ? chat.sublist(chat.length - 200) : chat;
-    await _store.writeJson(chatKeyFor(chatId), {
-      'id': chatId,
-      'title': chatTitle,
-      'entries': [for (final e in entries) e.toJson()],
-      'state': _coordinator?.saveState() ?? _coordinatorState,
-      'stateMachine': _machine,
-      'sentContext': _sentContext,
-      'machine': _machine,
-      'updatedAt': DateTime.now().toIso8601String(),
+    if (chatReadOnlyBy != null || chat.isEmpty) return Future.value();
+    final save = _chatSaveTail.then((_) async {
+      final entries = chat.length > 200
+          ? chat.sublist(chat.length - 200)
+          : chat;
+      await _store.writeJson(chatKeyFor(chatId), {
+        'id': chatId,
+        'title': chatTitle,
+        'entries': [for (final e in entries) e.toJson()],
+        'state': _coordinator?.saveState() ?? _coordinatorState,
+        'stateMachine': _machine,
+        'inProgress': coordinatorBusy,
+        'sentContext': _sentContext,
+        'machine': _machine,
+        'updatedAt': DateTime.now().toIso8601String(),
+      });
+      await _store.writeString(currentChatKey(_machine), chatId);
     });
-    await _store.writeString(currentChatKey(_machine), chatId);
+    _chatSaveTail = save.then<void>((_) {}, onError: (Object _) {});
+    return save;
   }
 
   void _startChat() {
@@ -329,6 +337,7 @@ class OrqController extends ChangeNotifier {
     );
     _stateMachine = '${saved['stateMachine'] ?? saved['machine'] ?? ''}';
     _sentContext = '${saved['sentContext'] ?? ''}';
+    final wasInProgress = saved['inProgress'] == true;
     // Sessão do CLI de outro computador: não existe aqui. O coordenador
     // recebe o histórico e o contexto fixo de novo.
     if (_stateMachine.isNotEmpty && _stateMachine != _machine) {
@@ -337,6 +346,21 @@ class OrqController extends ChangeNotifier {
       _pendingTranscript = _transcript();
     } else {
       _pendingTranscript = '';
+    }
+    if (wasInProgress) {
+      coordinatorBusy = false;
+      _coordinatorState = const {};
+      _sentContext = '';
+      _pendingTranscript = _transcript();
+      chat.add(
+        AgentEntry(
+          AgentEntryKind.info,
+          'A chamada foi interrompida quando o shell fechou. O prompt e a '
+          'resposta recebida até aqui foram preservados; envie uma nova '
+          'mensagem para continuar.',
+        ),
+      );
+      await _saveChat();
     }
     return true;
   }
@@ -539,6 +563,7 @@ class OrqController extends ChangeNotifier {
     }
     chat.add(AgentEntry(AgentEntryKind.user, prompt));
     coordinatorBusy = true;
+    await _saveChat();
     _changed();
     try {
       final backend = await _ensureCoordinator();
@@ -578,16 +603,57 @@ class OrqController extends ChangeNotifier {
       );
       _sentContext = signature;
       final reply = StringBuffer();
+      final streamedReply = AgentEntry(AgentEntryKind.agent, '');
+      var hasStreamedReply = false;
+      final toolEntries = <String, AgentEntry>{};
       await backend.send(message, const [], (event) {
         switch (event) {
           case AgentTextDeltaEvent(:final text):
             reply.write(text);
+            streamedReply.buffer.write(text);
+            if (!hasStreamedReply) {
+              hasStreamedReply = true;
+              chat.add(streamedReply);
+            }
+            unawaited(_saveChat());
           case AgentTextEvent(:final text):
             reply
               ..write(text)
               ..write('\n');
+            streamedReply.buffer
+              ..write(text)
+              ..write('\n');
+            if (!hasStreamedReply) {
+              hasStreamedReply = true;
+              chat.add(streamedReply);
+            }
+            unawaited(_saveChat());
           case AgentTextBreakEvent():
             reply.write('\n');
+            if (hasStreamedReply) {
+              streamedReply.buffer.write('\n');
+              unawaited(_saveChat());
+            }
+          case AgentToolEvent(:final id, :final name, :final input):
+            final entry = AgentEntry(
+              AgentEntryKind.tool,
+              'Executando $name',
+              toolName: name,
+              toolInput: input,
+              running: true,
+            );
+            toolEntries[id] = entry;
+            chat.add(entry);
+            unawaited(_saveChat());
+          case AgentToolResultEvent(:final id, :final result, :final isError):
+            final entry = toolEntries[id];
+            if (entry != null) {
+              entry
+                ..toolResult = redactSensitiveText(result, max: 4000)
+                ..toolError = isError
+                ..running = false;
+              unawaited(_saveChat());
+            }
           default:
             break;
         }
@@ -596,6 +662,7 @@ class OrqController extends ChangeNotifier {
       _stateMachine = _machine;
       _pendingTranscript = '';
       await _handleReply(prompt, reply.toString());
+      if (hasStreamedReply) chat.remove(streamedReply);
     } on OrqPlanException catch (error) {
       chat.add(AgentEntry(AgentEntryKind.error, error.message));
     } on Object catch (error) {
@@ -1587,6 +1654,9 @@ class OrqController extends ChangeNotifier {
   @override
   void dispose() {
     _disposed = true;
+    // Fecha a janela com um último snapshot da conversa. O prompt e cada
+    // delta já são gravados durante a chamada; este flush cobre o estado final.
+    unawaited(_saveChat());
     _changesTimer?.cancel();
     _leaseTimer?.cancel();
     unawaited(lease.releaseAll());

@@ -17,13 +17,20 @@ import 'package:gestor_ufu/platform/services/session_lease.dart';
 
 /// Agente falso: responde com [reply] (ou espera [gate] para terminar).
 class FakeBackend extends AgentBackend {
-  FakeBackend(this.request, this._reply, {this.gate, this.onSend});
+  FakeBackend(
+    this.request,
+    this._reply, {
+    this.gate,
+    this.onSend,
+    this.streamBeforeGate = false,
+  });
 
   final OrqBackendRequest request;
   final String Function() _reply;
   String get reply => _reply();
   final Completer<void>? gate;
   final void Function(FakeBackend backend, String prompt)? onSend;
+  final bool streamBeforeGate;
   final prompts = <String>[];
   Map<String, dynamic> restored = const {};
   bool cancelled = false;
@@ -46,11 +53,13 @@ class FakeBackend extends AgentBackend {
     prompts.add(prompt);
     onSend?.call(this, prompt);
     emit(const AgentToolEvent('1', 'Read', {'file_path': 'main.dart'}));
+    if (streamBeforeGate) emit(const AgentTextDeltaEvent('parte recebida'));
     if (gate != null) {
       await gate!.future;
       if (cancelled) throw AgentException('Cancelado.');
     }
     emit(AgentTextDeltaEvent(reply));
+    emit(const AgentToolResultEvent('1', 'arquivo lido'));
   }
 
   @override
@@ -112,7 +121,8 @@ void main() {
       final backend = FakeBackend(
         request,
         () => isCoordinator ? coordinatorReply : 'feito ${taskId ?? ''}',
-        gate: taskId == null ? null : gates[taskId],
+        gate: taskId == null ? gates['coordenador'] : gates[taskId],
+        streamBeforeGate: request.label == 'Coordenador',
       );
       created.add(backend);
       return backend;
@@ -160,6 +170,54 @@ void main() {
     expect(events.map((e) => e.event), contains('ferramenta'));
     orq.dispose();
   });
+
+  test(
+    'persiste prompt e resposta parcial enquanto a chamada esta ativa',
+    () async {
+      final gate = Completer<void>();
+      gates['coordenador'] = gate;
+      final first = controller();
+      await first.load();
+      unawaited(first.send('prompt que nao pode ser perdido'));
+      Map<String, dynamic>? saved;
+      for (var i = 0; i < 200; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        final prefs = await SharedPreferences.getInstance();
+        final raw = prefs.getString(OrqController.chatKeyFor(first.chatId));
+        if (raw != null) {
+          saved = jsonDecode(raw) as Map<String, dynamic>;
+          final entries = saved['entries'] as List;
+          if (saved['inProgress'] == true &&
+              entries.any(
+                (e) => e['text'] == 'prompt que nao pode ser perdido',
+              ) &&
+              entries.any((e) => e['text'] == 'parte recebida')) {
+            break;
+          }
+        }
+      }
+      expect(saved?['inProgress'], isTrue);
+      final firstEntries = saved!['entries'] as List;
+      expect(
+        firstEntries.any((e) => e['text'] == 'prompt que nao pode ser perdido'),
+        isTrue,
+      );
+      expect(firstEntries.any((e) => e['text'] == 'parte recebida'), isTrue);
+
+      final reopened = controller();
+      await reopened.load();
+      expect(
+        reopened.chat.any((e) => e.text == 'prompt que nao pode ser perdido'),
+        isTrue,
+      );
+      expect(reopened.chat.any((e) => e.text == 'parte recebida'), isTrue);
+      expect(reopened.chat.any((e) => e.text.contains('shell fechou')), isTrue);
+      expect(reopened.coordinatorBusy, isFalse);
+      gate.complete();
+      first.dispose();
+      reopened.dispose();
+    },
+  );
 
   test('paralelismo 2 e cancelar só a tarefa A', () async {
     final orq = controller();
