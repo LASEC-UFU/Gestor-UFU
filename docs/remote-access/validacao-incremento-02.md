@@ -61,7 +61,10 @@ Remoto — Teste QR**, instalada com sucesso. Depois, a versão antiga foi remov
 com autorização explícita do usuário, incluindo seus dados locais. Não foram
 lidas credenciais. A variante é ativada somente no debug com
 `GESTOR_REMOTE_PILOT=1`. A atividade abriu com `Status: ok` e processo presente;
-a confirmação visual está pendente porque o aparelho estava bloqueado.
+a tela **Meus computadores** foi confirmada pelo usuário e pela árvore de
+acessibilidade do próprio pacote após desbloqueio. Scanner e conexão ainda não
+testados. A versão Windows instalada permanece anterior: é necessário fechá-la
+e abrir o bundle de teste antes de gerar o QR.
 
 APK piloto: `mobile/build/app/outputs/flutter-apk/app-debug.apk`, versão 1.1.99,
 code 100. SHA256:
