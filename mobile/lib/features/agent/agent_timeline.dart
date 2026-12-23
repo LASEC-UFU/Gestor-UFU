@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'agent_message.dart';
 
 /// Lazily renders long conversations and opens at the latest message.
 class AgentTimeline extends StatelessWidget {
@@ -31,11 +32,9 @@ class AgentTimeline extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(12, 12, 12, 20),
       itemCount: messageCount + (hasDraft ? 1 : 0),
       itemBuilder: (context, index) {
-        if (hasDraft && index == 0)
-          return Padding(
-            padding: const EdgeInsets.all(12),
-            child: SelectableText(draft),
-          );
+        if (hasDraft && index == 0) {
+          return AgentChatMessage(role: 'assistant', text: draft);
+        }
         return messageBuilder(
           context,
           messageCount - 1 - index + (hasDraft ? 1 : 0),

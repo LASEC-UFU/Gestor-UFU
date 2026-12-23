@@ -71,3 +71,25 @@ configuracoes tecnicas ao fluxo comum.
 Codigo do incremento: commit `df0b952`. Referencia de rollback: `backup/pre-android-agent-20261223`.
 
 O kernel do build final foi conferido para conter conta/provedor de origem, liberacao de turno antes da fila e exportacao contas.json.
+
+## Ajuste visual do chat Android
+
+O operador confirmou abertura da compilacao nova e apontou Markdown cru nas
+respostas. Processo Windows confirmado em `android-review/Release`.
+Android passa a usar `flutter_markdown_plus` 1.0.12, a mesma versao do desktop,
+para respostas e texto em streaming. Paleta copiada de VsColors, com tamanho de
+fonte adaptado ao toque, cartao de usuario e marcador das respostas como no PC.
+Negrito, italico, titulos, listas e codigo sao renderizados; tabelas e blocos
+largos rolam horizontalmente. Texto original e historico salvo nao sao alterados.
+Texto digitado pelo usuario permanece literal, conforme o desktop.
+
+Links HTTP/HTTPS podem ser abertos pelo gesto do usuario via navegador externo;
+file/intent/javascript e URLs com credenciais sao recusados. Imagens externas
+na mensagem nao iniciam acesso de rede automaticamente. Anexos protegidos
+continuam pelos botoes autenticados existentes.
+
+PASS: 10 testes focados (7 novos de Markdown/seguranca/temas e 3 de regressao
+do chat completo e historico). APK 1.1.101(102) compilado nesta revisao;
+instalado e aberto via ADB no S23 Ultra (Success, versionCode102). Confirmacao visual pelo operador ainda pendente.
+
+APK do ajuste visual SHA256: `F32BAAFC729985C416A85B9FF8259FF81A4B8D2CC32B913551909068E100C7F5`. Links abrem por Intent HTTP/HTTPS do Android atraves de bridge interna; nenhuma biblioteca nativa adicional foi introduzida.

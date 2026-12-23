@@ -15,6 +15,7 @@ import 'core/machines/machine_profile.dart';
 import 'features/machines/machine_hub.dart';
 import 'features/agent/conversation_picker.dart';
 import 'features/agent/agent_timeline.dart';
+import 'features/agent/agent_message.dart';
 import 'core/command_form_values.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
@@ -3925,48 +3926,31 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ],
   );
 
-  Widget _buildAgent() => AgentTimeline(
-    key: ValueKey(_conversationId ?? '_new'),
-    messageCount: _messages.length,
-    draft: _assistantDraft,
-    messageBuilder: (context, index) => _agentBubble(_messages[index]),
+  Widget _buildAgent() => ColoredBox(
+    color: AgentChatColors(context).background,
+    child: AgentTimeline(
+      key: ValueKey(_conversationId ?? '_new'),
+      messageCount: _messages.length,
+      draft: _assistantDraft,
+      messageBuilder: (context, index) => _agentBubble(_messages[index]),
+    ),
   );
 
-  Widget _agentBubble(_ChatMessage message) => Align(
-    alignment: message.role == 'user'
-        ? Alignment.centerRight
-        : Alignment.centerLeft,
-    child: Container(
-      margin: const EdgeInsets.symmetric(vertical: 5),
-      padding: const EdgeInsets.all(13),
-      constraints: const BoxConstraints(maxWidth: 560),
-      decoration: BoxDecoration(
-        color: message.role == 'user'
-            ? Theme.of(context).colorScheme.primaryContainer
-            : Theme.of(context).colorScheme.surfaceContainerHigh,
-        borderRadius: BorderRadius.circular(16),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          SelectableText(
-            message.text,
-            style: TextStyle(
-              color: message.role == 'user'
-                  ? Theme.of(context).colorScheme.onPrimaryContainer
-                  : Theme.of(context).colorScheme.onSurface,
-            ),
+  Widget _agentBubble(_ChatMessage message) => AgentChatMessage(
+    role: message.role,
+    text: message.text,
+    actions: [
+      for (final artifact in message.artifacts)
+        TextButton.icon(
+          onPressed: () => _downloadArtifact(artifact),
+          icon: const Icon(Icons.download_rounded),
+          label: Text(
+            'Baixar ${artifact['name']}',
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
           ),
-          for (final artifact in message.artifacts)
-            TextButton.icon(
-              onPressed: () => _downloadArtifact(artifact),
-              icon: const Icon(Icons.download_rounded),
-              label: Text('Baixar ${artifact['name']}'),
-            ),
-        ],
-      ),
-    ),
+        ),
+    ],
   );
 
   Widget _agentComposer() => SafeArea(
@@ -3974,16 +3958,15 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     child: Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
+        color: AgentChatColors(context).background,
+        border: Border(top: BorderSide(color: AgentChatColors(context).border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _input,
+            style: TextStyle(color: AgentChatColors(context).text),
             minLines: 1,
             maxLines:
                 MediaQuery.sizeOf(context).height -
@@ -4004,7 +3987,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                   ? 'Ouvindo… fale sua solicitação'
                   : 'Peça algo ao Agente…',
               filled: true,
-              fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+              fillColor: AgentChatColors(context).code,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide.none,
@@ -4026,7 +4009,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                   style: TextStyle(
                     color: _listening
                         ? const Color(0xffff5252)
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                        : AgentChatColors(context).muted,
                     fontSize: 12,
                   ),
                 ),
@@ -4056,7 +4039,14 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   );
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: _selectedTab == 3
+        ? AgentChatColors(context).background
+        : null,
     appBar: AppBar(
+      backgroundColor: _selectedTab == 3
+          ? AgentChatColors(context).background
+          : null,
+      foregroundColor: _selectedTab == 3 ? AgentChatColors(context).text : null,
       leading: _selectedModuleId == null
           ? Padding(
               padding: const EdgeInsets.all(11),
@@ -4154,7 +4144,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
             }
           },
           itemBuilder: (context) => [
-          const PopupMenuItem(value: 'theme', child: Text('Aparência')),
+            const PopupMenuItem(value: 'theme', child: Text('Aparência')),
             PopupMenuItem(
               value: 'audio',
               child: Text(
@@ -4167,7 +4157,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
             if (widget.machineApi == null)
               const PopupMenuItem(
                 value: 'settings',
-              child: Text('Configuração da conexão'),
+                child: Text('Configuração da conexão'),
               ),
           ],
         ),
@@ -4264,6 +4254,9 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
         ? null
         : NavigationBar(
+            backgroundColor: _selectedTab == 3
+                ? AgentChatColors(context).background
+                : null,
             selectedIndex: _selectedTab,
             onDestinationSelected: (index) {
               setState(() {
