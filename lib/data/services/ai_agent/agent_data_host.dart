@@ -11,6 +11,7 @@ import 'package:gestor_ufu/data/services/ai_agent/agent_files.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_history.dart';
+import 'package:gestor_ufu/data/services/ai_agent/agent_conversation_store.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_skills.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_templates.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_tools.dart';
@@ -57,6 +58,53 @@ class AgentDataHost {
           ? Map<String, dynamic>.from(call.arguments as Map)
           : <String, dynamic>{};
       switch (call.method) {
+        case 'conversationTurnAcquire':
+          return AgentConversationStore.instance.acquire(
+            '${args['id']}',
+            'desktop',
+          );
+        case 'conversationTurnRelease':
+          AgentConversationStore.instance.release('${args['id']}', 'desktop');
+          return true;
+        case 'historySaveChecked':
+          final conversation = AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode('${args['json']}') as Map),
+          );
+          if (conversation.id != args['id'])
+            throw const FormatException('Conversa inconsistente.');
+          conversation.revision = args['revision'] as String?;
+          await AgentConversationStore.instance.save(conversation);
+          return conversation.revision;
+        case 'historyView':
+          final view = await AgentConversationStore.instance.view(
+            '${args['id']}',
+          );
+          if (view == null) return null;
+          return jsonEncode({
+            ...view.toJson(),
+            'entries': [
+              for (final entry in view.entries)
+                {...entry.toJson(), if (entry.running) 'running': true},
+            ],
+          });
+        case 'historyPublish':
+          final conversation = AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode('${args['json']}') as Map),
+          );
+          final running = args['running'] as List? ?? const [];
+          for (
+            var i = 0;
+            i < conversation.entries.length && i < running.length;
+            i++
+          ) {
+            conversation.entries[i].running = running[i] == true;
+          }
+          AgentConversationStore.instance.publish(
+            conversation,
+            'desktop',
+            thinking: args['thinking'] == true,
+          );
+          return true;
         case 'tool':
           return runTool(
             args['name'] as String,

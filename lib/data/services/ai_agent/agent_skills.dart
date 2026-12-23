@@ -168,6 +168,26 @@ No topo de cada tela, à direita: botão do Agente de IA e o seletor de tema.
 Em Configurações (painel): banco compartilhado (OneDrive), exportar/importar
 backup completo (.json) e preferências.
 
+## Acesso remoto pelo Android (/remote-access)
+- No painel, clique em Acesso móvel. Informe Nome amigável deste computador,
+  confirme que a rede permite Yggdrasil e use Permitir acesso remoto privado
+  a este computador. O componente embarcado dispensa VPN externa só para o Gestor.
+- Parear celular por QR Code gera um convite de uso único, válido por 5 minutos.
+  No Android: Meus computadores → Adicionar computador por QR Code → Vincular.
+  Cada computador precisa ser pareado uma vez; não há catálogo na nuvem.
+- Vínculo sem expiração automática cria uma credencial individual válida até
+  revogação. Desmarcar limita novos vínculos a 30 dias. O QR não fica permanente.
+- Manter conectado guarda a credencial no cofre do Android. Não ler ou copiar
+  tokens/chaves pelas ferramentas do agente nem colocá-los em arquivos-modelo.
+- Dispositivos autorizados → Revogar invalida o celular naquele computador.
+  No celular, Desvincular computador → Revogar e remover exige host disponível;
+  falha remota não comprova revogação. Máquina ativa → Trocar computador volta à lista.
+- Um celular novo precisa ler os QRs novamente. Sem rota ou com o computador
+  desligado/suspenso, não prometer acesso. Políticas institucionais permanecem.
+- O gateway novo recusa shell, agente genérico e automação Web genérica; usa
+  ações específicas dos módulos. A Conexão anterior — configuração avançada
+  permanece disponível. Não afirmar paridade completa ou testes de rede não feitos.
+
 ## Como reconhecer o que o usuário anexou/colou
 - Planilha/tabela com Data + Modalidade (Teórica/Prática) + Matéria Lecionada
   ou Conteúdo → Preenche Diários (ou cronograma do Plano de Ensino).

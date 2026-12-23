@@ -17,15 +17,24 @@ android {
     defaultConfig {
         // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "br.ufu.gestor.mobile"
+        manifestPlaceholders["gestorAppLabel"] = "Gestor UFU Remoto"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
-        minSdk = flutter.minSdkVersion
+        minSdk = maxOf(24, flutter.minSdkVersion)
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
     buildTypes {
+        debug {
+            // Optional side-by-side pilot; never replace an installed release
+            // signed by another key or require deleting its data.
+            if (System.getenv("GESTOR_REMOTE_PILOT") == "1") {
+                applicationIdSuffix = ".qrpilot"
+                manifestPlaceholders["gestorAppLabel"] = "Gestor UFU Remoto — Teste QR"
+            }
+        }
         release {
             // TODO: Add your own signing config for the release build.
             // Signing with the debug keys for now, so `flutter run --release` works.
@@ -42,4 +51,9 @@ kotlin {
 
 flutter {
     source = "../.."
+}
+
+dependencies {
+    implementation(files("libs/yggtransport.aar"))
+    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
 }

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'package:crypto/crypto.dart';
 
 import 'package:desktop_multi_window/desktop_multi_window.dart';
 import 'package:path/path.dart' as p;
@@ -65,11 +66,16 @@ class AgentEntry {
         : null,
     toolResult: json['toolResult'] as String?,
     toolError: json['toolError'] == true,
+    running: json['running'] == true,
   );
 }
 
 /// Conversa guardada no histórico (como a lista "Chats" da extensão).
 class AgentConversation {
+  /// Revision of the stored snapshot, never sent to the model or persisted.
+  String? revision;
+  static String revisionOf(Map<String, dynamic> value) =>
+      sha256.convert(utf8.encode(jsonEncode(value))).toString();
   AgentConversation({
     required this.id,
     required this.provider,
@@ -90,6 +96,7 @@ class AgentConversation {
 
   /// Conta usada ([AgentAccount.id]); vazio = conta padrão do provedor.
   String account;
+  String get effectiveAccount => account.isEmpty ? provider : account;
   String title;
   String skill;
   DateTime updatedAt;
@@ -99,6 +106,20 @@ class AgentConversation {
   Map<String, dynamic> state;
 
   bool get hasMessages => entries.any((e) => e.kind == AgentEntryKind.user);
+
+  bool canRestoreNative({
+    required String currentMode,
+    required String currentAccount,
+    required String currentMachine,
+  }) {
+    if (mode != currentMode ||
+        (account.isEmpty ? provider : account) != currentAccount)
+      return false;
+    if (mode == 'cli')
+      return state['sessionId'] is String &&
+          (state['machine'] == null || state['machine'] == currentMachine);
+    return state['messages'] is List || state['contents'] is List;
+  }
 
   Map<String, dynamic> toJson() => {
     'id': id,
@@ -177,7 +198,7 @@ class AgentConversation {
             AgentEntry.fromJson(Map<String, dynamic>.from(e)),
         ],
         state: Map<String, dynamic>.from(json['state'] as Map? ?? const {}),
-      );
+      )..revision = revisionOf(json);
 }
 
 /// Histórico das conversas, guardado no banco do Gestor (SharedPreferences)
@@ -226,12 +247,41 @@ class AgentHistory {
     }
   }
 
+  static Future<AgentConversation?> view(String id) async {
+    final raw = await _channel.invokeMethod<String>('historyView', {'id': id});
+    return raw == null
+        ? null
+        : AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode(raw) as Map),
+          );
+  }
+
+  static Future<void> publish(
+    AgentConversation conversation, {
+    bool thinking = false,
+  }) async {
+    await _channel.invokeMethod<bool>('historyPublish', {
+      'json': jsonEncode({
+        ...conversation.toJson(),
+        'entries': [for (final entry in conversation.entries) entry.toJson()],
+      }),
+      'running': [for (final entry in conversation.entries) entry.running],
+      'thinking': thinking,
+    });
+  }
+
   static Future<void> save(AgentConversation conversation) async {
     if (!conversation.hasMessages) return;
-    await _channel.invokeMethod<bool>('historySave', {
+    final revision = await _channel.invokeMethod<String>('historySaveChecked', {
       'id': conversation.id,
       'json': jsonEncode(conversation.toSyncJson()),
+      'revision': conversation.revision,
     });
+    if (revision == null)
+      throw StateError(
+        'A conversa foi atualizada em outra interface. Reabra-a antes de continuar.',
+      );
+    conversation.revision = revision;
   }
 
   static Future<void> delete(String id) async {

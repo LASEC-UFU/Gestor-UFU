@@ -137,6 +137,8 @@ class _Approval {
 /// de forma independente, então vários agentes (inclusive duas contas do
 /// mesmo provedor) podem trabalhar ao mesmo tempo, como no VS Code.
 class _Session {
+  bool localTurn = false;
+  bool backendNeedsRestore = false;
   _Session(this.account, this.conv);
 
   final AgentAccount account;
@@ -416,6 +418,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       }),
     );
     _orq.startWatchingChanges();
+    _startReadOnlyRefresh();
     unawaited(_init());
   }
 
@@ -1447,15 +1450,56 @@ class _AiAgentPageState extends State<AiAgentPage> {
     await _deliver(s, text, attachments);
   }
 
-  /// Entrega a mensagem ao agente da aba [s] e acompanha a resposta.
+  /// The main engine owns the turn lock across desktop and Android.
   Future<void> _deliver(
     _Session s,
     String text,
     List<AgentAttachment> attachments,
   ) async {
+    final acquired = await _host.invokeMethod<bool>('conversationTurnAcquire', {
+      'id': s.conv.id,
+    });
+    if (acquired != true) {
+      _info('Esta conversa está respondendo no celular. Aguarde a conclusão.');
+      if (_input.text.isEmpty) _input.text = text;
+      if (mounted) setState(() => _attachments.insertAll(0, attachments));
+      return;
+    }
+    var delivered = false;
+    s.localTurn = true;
+    try {
+      final latest = await AgentHistory.load(s.conv.id);
+      if (latest != null &&
+          (s.backendNeedsRestore || latest.revision != s.conv.revision)) {
+        if (s.backend != null) await _restoreInto(s, s.backend!, latest);
+        s.backendNeedsRestore = false;
+        if (mounted) setState(() => s.conv = latest);
+      }
+      delivered = await _deliverOwned(s, text, attachments);
+    } catch (error) {
+      if (mounted) {
+        if (_input.text.isEmpty) _input.text = text;
+        setState(() => _attachments.insertAll(0, attachments));
+        _info('Não foi possível preparar a conversa: $error');
+      }
+    } finally {
+      await _host.invokeMethod<bool>('conversationTurnRelease', {
+        'id': s.conv.id,
+      });
+      s.localTurn = false;
+    }
+    if (delivered && !s.limitHit) _deliverQueue(s);
+  }
+
+  /// Entrega a mensagem ao agente da aba [s] e acompanha a resposta.
+  Future<bool> _deliverOwned(
+    _Session s,
+    String text,
+    List<AgentAttachment> attachments,
+  ) async {
     final backend = s.backend;
-    if (backend == null) return;
-    if (!await _holdConversation(s)) return;
+    if (backend == null) return false;
+    if (!await _holdConversation(s)) return false;
     final prompt = text.isEmpty
         ? 'Analise os anexos e proponha como usá-los no Gestor UFU.'
         : text;
@@ -1535,7 +1579,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       if (identical(s, _s)) _inputFocus.requestFocus();
     }
     // Limite da conta: a fila fica esperando (o usuário escolhe outra conta).
-    if (!s.limitHit) _deliverQueue(s);
+    return true;
   }
 
   /// Mensagens de erro dos provedores quando a conta fica sem tokens/cota.
@@ -1885,17 +1929,43 @@ class _AiAgentPageState extends State<AiAgentPage> {
     if (backend != null) await _restoreInto(s, backend, s.conv);
   }
 
-  /// Conversas só para leitura acompanham o outro computador.
+  bool _refreshingConversation = false;
+
+  /// Mirror the selected conversation without replacing drafts or model state
+  /// while a local turn is running. Previews are never written back as saves.
   void _startReadOnlyRefresh() {
-    _readOnlyRefresh ??= Timer.periodic(const Duration(seconds: 15), (_) async {
-      final s = _s;
-      if (s.readOnlyBy == null) return;
-      final latest = await AgentHistory.load(s.conv.id);
-      if (latest == null || !mounted || s.readOnlyBy == null) return;
-      if (latest.updatedAt != s.conv.updatedAt ||
-          latest.entries.length != s.conv.entries.length) {
-        setState(() => s.conv = latest);
-        _scrollToEnd();
+    _readOnlyRefresh ??= Timer.periodic(const Duration(seconds: 2), (_) async {
+      if (_refreshingConversation || !mounted || _sessions.isEmpty) return;
+      _refreshingConversation = true;
+      try {
+        for (final session in List<_Session>.of(_sessions.values)) {
+          if (session.localTurn) {
+            await AgentHistory.publish(
+              session.conv,
+              thinking: session.thinking,
+            );
+          }
+        }
+        final s = _s;
+        if (s.busy || s.localTurn) return;
+        final latest = await AgentHistory.view(s.conv.id);
+        if (latest == null ||
+            !mounted ||
+            s.busy ||
+            s.localTurn ||
+            !identical(s, _s))
+          return;
+        if (latest.revision != s.conv.revision) {
+          setState(() {
+            s.conv = latest;
+            s.backendNeedsRestore = true;
+          });
+          _scrollToEnd();
+        }
+      } catch (_) {
+        // A transient IPC failure must not erase the visible conversation.
+      } finally {
+        _refreshingConversation = false;
       }
     });
   }

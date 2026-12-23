@@ -8,6 +8,9 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:gestor_remote_core/pairing.dart';
+import 'package:gestor_remote_core/remote_file_contract.dart';
+import 'package:gestor_ufu/platform/remote/yggstack_agent.dart';
 
 import 'package:gestor_ufu/data/services/ai_agent/agent_backends.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_data_host.dart';
@@ -34,22 +37,18 @@ class RemoteAccessServer {
   static const allowedCidrsKey = '${_localPrefix}allowed_cidrs';
   static const tokenKey = 'remote_access.server_token';
   static const portDefault = 48761;
-  static const _uploadInputFields = <String, Set<String>>{
-    'moodle.importarPlanilha': {'path'},
-    'diario.importarPlanilha': {'path'},
-    'diario.carregarJson': {'path'},
-    'ajustaHorarios.importarPlanilha': {'path'},
-    'planosEnsino.importarWord': {'path'},
-    'planosEnsino.importarBackup': {'path'},
-    'planosTrabalho.importarPlanilha': {'path'},
-    'planosTrabalho.preencherPlanilha': {'modelopath'},
-    'planosTrabalho.salvarCadastro': {'pdfpath'},
-    'planosTrabalho.inserirNoSei': {'pdfpath'},
-    'equivalencia.importarCurriculo': {'path'},
-    'equivalencia.importarAnalise': {'path'},
-    'progressao.anexarComprovante': {'path'},
-    'progressao.lancar': {'comprovante'},
-  };
+  static const pairingKey = 'remote_access.local_pairing.v1';
+  static const privateEnabledKey = '${_localPrefix}private_enabled';
+  final YggstackAgent _overlay = YggstackAgent();
+  HttpServer? _privateServer;
+  bool get privateRunning => _privateServer != null && _overlay.running;
+  String? get overlayAddress => _overlay.address;
+  PairingAuthority? _pairing;
+  PairingAuthority get pairing =>
+      _pairing ?? (throw StateError('Ative o acesso remoto primeiro.'));
+  final _pairedSockets = <WebSocket, Timer>{};
+  DateTime _enrollmentWindow = DateTime.fromMillisecondsSinceEpoch(0);
+  int _enrollmentAttempts = 0;
 
   HttpServer? _server;
   Future<void> Function()? onDataChanged;
@@ -66,14 +65,60 @@ class RemoteAccessServer {
   final RemoteAgentService agent = RemoteAgentService();
   final RemotePowerShellSession _powershell = RemotePowerShellSession();
   int get port => _server?.port ?? 0;
-  bool get running => _server != null;
+  bool get running => _server != null || _privateServer != null;
+
+  Future<String?> startPrivate({Future<void> Function()? onDataChanged}) async {
+    if (privateRunning) return null;
+    if (onDataChanged != null) this.onDataChanged = onDataChanged;
+    final prefs = await SharedPreferences.getInstance();
+    try {
+      final certificate = prefs.getString(certificateKey);
+      final privateKey = await _vault.read(key: privateKeyMaterialKey);
+      if (certificate == null || privateKey == null)
+        return 'Gere o certificado TLS local antes de ativar o acesso privado.';
+      if (_pairing == null) {
+        final authority = PairingAuthority(_VaultPairingStore(_vault));
+        await authority.load();
+        _pairing = authority;
+      }
+      if (!running) {
+        await _restoreTasks();
+        await _restoreArtifacts();
+      }
+      final context = SecurityContext()
+        ..useCertificateChain(certificate)
+        ..usePrivateKeyBytes(utf8.encode(privateKey));
+      _privateServer = await HttpServer.bindSecure(
+        InternetAddress.loopbackIPv4,
+        0,
+        context,
+      );
+      _privateServer!.listen(
+        (request) => unawaited(_handle(request, private: true)),
+      );
+      await _overlay.start(_privateServer!.port);
+      agent
+        ..onEvent = _broadcastAgent
+        ..executeCommand = _runAgentCommand;
+      return null;
+    } catch (_) {
+      await _privateServer?.close(force: true);
+      _privateServer = null;
+      await _overlay.stop();
+      return 'Não foi possível iniciar o componente de acesso privado. Confira se esta instalação inclui o agente Yggstack e se o cofre está disponível.';
+    }
+  }
 
   Future<String?> startIfConfigured({
     Future<void> Function()? onDataChanged,
   }) async {
     if (onDataChanged != null) this.onDataChanged = onDataChanged;
     final prefs = await SharedPreferences.getInstance();
-    if (prefs.getBool(enabledKey) != true) return null;
+    String? privateError;
+    if (prefs.getBool(privateEnabledKey) == true) {
+      privateError = await startPrivate(onDataChanged: onDataChanged);
+    }
+    if (prefs.getBool(enabledKey) != true) return privateError;
     final cidrs = prefs.getStringList(allowedCidrsKey) ?? const <String>[];
     if (cidrs.isEmpty || cidrs.any((cidr) => !_validCidr(cidr))) {
       return 'Informe a faixa CIDR atribuída ao FortiClient antes de ativar o serviço.';
@@ -97,8 +142,15 @@ class RemoteAccessServer {
       return 'Acesso remoto ativado, mas falta selecionar certificado TLS e chave privada.';
     }
     try {
-      await _restoreTasks();
-      await _restoreArtifacts();
+      if (_pairing == null) {
+        final authority = PairingAuthority(_VaultPairingStore(_vault));
+        await authority.load();
+        _pairing = authority;
+      }
+      if (!running) {
+        await _restoreTasks();
+        await _restoreArtifacts();
+      }
       await _cleanupOldUploads();
       final context = SecurityContext()
         ..useCertificateChain(certificate)
@@ -110,11 +162,11 @@ class RemoteAccessServer {
         context,
       );
       agent
-        ..onEvent = _broadcast
+        ..onEvent = _broadcastAgent
         ..executeCommand = _runAgentCommand;
       _server!.listen((request) => unawaited(_handle(request)));
       await _ensureToken();
-      return null;
+      return privateError;
     } catch (error) {
       await _server?.close(force: true);
       _server = null;
@@ -123,6 +175,14 @@ class RemoteAccessServer {
   }
 
   Future<void> stop() async {
+    await _overlay.stop();
+    await _privateServer?.close(force: true);
+    _privateServer = null;
+    _pairing?.cancelInvite();
+    for (final timer in _pairedSockets.values) {
+      timer.cancel();
+    }
+    _pairedSockets.clear();
     final server = _server;
     _server = null;
     for (final socket in _sockets.toList()) {
@@ -206,7 +266,23 @@ class RemoteAccessServer {
     await token;
   }
 
-  Future<void> _handle(HttpRequest request) async {
+  Future<void> revokeDevice(String deviceId) async {
+    await pairing.revoke(deviceId);
+    // Closing all paired subscriptions avoids leaking any event after revocation.
+    for (final entry in _pairedSockets.entries.toList()) {
+      entry.value.cancel();
+      _sockets.remove(entry.key);
+      await entry.key.close(
+        WebSocketStatus.policyViolation,
+        'Vínculo atualizado',
+      );
+    }
+    _pairedSockets.clear();
+  }
+
+  Future<void> _handle(HttpRequest request, {bool private = false}) async {
+    final restricted =
+        private || request.headers.value('X-Gestor-Device') != null;
     request.response.headers
       ..set(HttpHeaders.contentTypeHeader, 'application/json; charset=utf-8')
       ..set('Cache-Control', 'no-store')
@@ -216,7 +292,7 @@ class RemoteAccessServer {
       await request.response.close();
       return;
     }
-    if (!await _sourceAllowed(request)) {
+    if (!private && !await _sourceAllowed(request)) {
       final sourceAddress = request.connectionInfo?.remoteAddress.address;
       await _json(request.response, HttpStatus.forbidden, {
         'error': 'Origem fora da faixa de rede autorizada.',
@@ -224,14 +300,57 @@ class RemoteAccessServer {
       });
       return;
     }
-    if (request.uri.path == '/health') {
+    if (request.method == 'POST' && request.uri.path == '/api/v1/enroll') {
+      final now = DateTime.now();
+      if (now.difference(_enrollmentWindow) > const Duration(minutes: 1)) {
+        _enrollmentWindow = now;
+        _enrollmentAttempts = 0;
+      }
+      if (++_enrollmentAttempts > 10) {
+        await _json(request.response, HttpStatus.tooManyRequests, {
+          'code': 'pairing_rate_limited',
+          'error': 'Aguarde antes de tentar parear novamente.',
+        });
+        return;
+      }
+      try {
+        final body = await _readJson(request);
+        if (body['machineId'] != pairing.machineId)
+          throw const FormatException('Computador incorreto.');
+        final result = await pairing.enroll(
+          invitation: body['invitation'] as String,
+          deviceId: body['deviceId'] as String,
+          deviceName: body['deviceName'] as String,
+        );
+        await _json(request.response, HttpStatus.created, result);
+      } on FormatException {
+        await _json(request.response, HttpStatus.forbidden, {
+          'code': 'pairing_invitation_invalid',
+          'error':
+              'Não foi possível concluir o pareamento. Gere um novo QR no computador.',
+        });
+      } on TypeError {
+        await _json(request.response, HttpStatus.badRequest, {
+          'code': 'pairing_request_invalid',
+          'error': 'Dados de pareamento inválidos.',
+        });
+      } catch (_) {
+        await _json(request.response, HttpStatus.serviceUnavailable, {
+          'code': 'pairing_storage_unavailable',
+          'error': 'Não foi possível salvar o vínculo no cofre do computador.',
+        });
+      }
+      return;
+    }
+    if (request.uri.path == '/health' && !private) {
       await _json(request.response, HttpStatus.ok, {
         'ok': true,
         'service': 'Gestor UFU',
       });
       return;
     }
-    if (!await _authorized(request)) {
+    if ((private && request.headers.value('X-Gestor-Device') == null) ||
+        !await _authorized(request)) {
       await _json(request.response, HttpStatus.unauthorized, {
         'error': 'Não autorizado.',
       });
@@ -239,8 +358,37 @@ class RemoteAccessServer {
     }
     try {
       final path = request.uri.path;
+      if (restricted && path == '/api/v1/powershell') {
+        await _json(request.response, HttpStatus.forbidden, {
+          'error':
+              'Esta capacidade genérica não está disponível pelo acesso privado.',
+        });
+        return;
+      }
+      if (path == '/health') {
+        await _json(request.response, HttpStatus.ok, {
+          'ok': true,
+          'machineId': pairing.machineId,
+        });
+        return;
+      }
+      if (request.method == 'DELETE' && path == '/api/v1/device') {
+        final device = request.headers.value('X-Gestor-Device');
+        if (device == null) {
+          await _json(request.response, HttpStatus.forbidden, {
+            'error': 'Vínculo individual obrigatório.',
+          });
+        } else {
+          await revokeDevice(device);
+          await _json(request.response, HttpStatus.ok, {'revoked': true});
+        }
+        return;
+      }
       if (request.method == 'GET' && path == '/api/v1/modules') {
         await _json(request.response, HttpStatus.ok, {
+          'machineId': pairing.machineId,
+          'displayName': pairing.displayName,
+          'restrictedOverlay': restricted,
           'modules': [
             for (final module in ModuleRegistry.instance.modules)
               {
@@ -255,7 +403,8 @@ class RemoteAccessServer {
                 'enabled': module.enabled,
                 'commands': [
                   for (final command in module.commands)
-                    if (command.remoteEnabled)
+                    if (command.remoteEnabled &&
+                        (!restricted || module.id != 'inserir-documentos-sei'))
                       {
                         'id': command.id,
                         'title': command.title,
@@ -274,6 +423,18 @@ class RemoteAccessServer {
       }
       if (request.method == 'POST' && path == '/api/v1/tasks') {
         final body = await _readJson(request);
+        if (restricted &&
+            ModuleRegistry.instance
+                    .byId('inserir-documentos-sei')
+                    ?.commands
+                    .any((c) => c.id == body['commandId']) ==
+                true) {
+          await _json(request.response, HttpStatus.forbidden, {
+            'error':
+                'Criação e execução genérica de automação Web não estão habilitadas pelo gateway privado.',
+          });
+          return;
+        }
         await _startTask(request, body);
         return;
       }
@@ -288,8 +449,57 @@ class RemoteAccessServer {
         await _downloadFile(request, downloadMatch.group(1)!);
         return;
       }
+      if (request.method == 'GET' && path == '/api/v1/agent/conversations') {
+        await _json(request.response, HttpStatus.ok, {
+          'conversations': await agent.conversations(),
+        });
+        return;
+      }
+      if (request.method == 'POST' && path == '/api/v1/agent/conversation') {
+        final body = await _readJson(request);
+        final id = body['id'];
+        if (id != null && id is! String)
+          throw const FormatException('Conversa inválida.');
+        try {
+          await _json(
+            request.response,
+            HttpStatus.ok,
+            await agent.openConversation(id as String?),
+          );
+        } on AgentException catch (error) {
+          await _json(request.response, HttpStatus.conflict, {
+            'error': '$error',
+          });
+        }
+        return;
+      }
+      final conversationViewMatch = RegExp(
+        r'^/api/v1/agent/conversation-view/([A-Za-z0-9._-]{1,160})/(initial|[a-f0-9]{64})$',
+      ).firstMatch(path);
+      if (request.method == 'GET' && conversationViewMatch != null) {
+        final id = conversationViewMatch.group(1)!;
+        final revision = conversationViewMatch.group(2)!;
+        await _json(
+          request.response,
+          HttpStatus.ok,
+          await agent.snapshot(
+            id,
+            revision: revision == 'initial' ? null : revision,
+          ),
+        );
+        return;
+      }
       if (request.method == 'POST' && path == '/api/v1/agent/message') {
         final body = await _readJson(request);
+        if (!agent.canAcceptMessage ||
+            (body.containsKey('conversationId') &&
+                body['conversationId'] != agent.conversationId)) {
+          await _json(request.response, HttpStatus.conflict, {
+            'error':
+                'A conversa está ocupada ou mudou. Atualize antes de enviar.',
+          });
+          return;
+        }
         final message = body['text'];
         if (message is! String ||
             message.trim().isEmpty ||
@@ -356,13 +566,14 @@ class RemoteAccessServer {
       }
       if (request.method == 'GET' && path == '/api/v1/agent/history') {
         await _json(request.response, HttpStatus.ok, {
-          'messages': agent.history,
+          'messages': await agent.messageHistory(),
         });
         return;
       }
       if (request.method == 'GET' && path == '/api/v1/agent/status') {
         await _json(request.response, HttpStatus.ok, {
           'busy': agent.busy,
+          'conversationId': agent.conversationId,
           'lastError': agent.lastError,
           'pendingApprovals': agent.pendingApprovals,
         });
@@ -449,6 +660,21 @@ class RemoteAccessServer {
         }
         final socket = await WebSocketTransformer.upgrade(request);
         _sockets.add(socket);
+        if (request.headers.value('X-Gestor-Device') != null) {
+          _pairedSockets[socket] = Timer.periodic(const Duration(seconds: 20), (
+            timer,
+          ) async {
+            if (!await _authorized(request)) {
+              timer.cancel();
+              _pairedSockets.remove(socket);
+              _sockets.remove(socket);
+              await socket.close(
+                WebSocketStatus.policyViolation,
+                'Sessão expirada ou revogada',
+              );
+            }
+          });
+        }
         socket.listen(
           (message) {
             if (message == 'snapshot') {
@@ -460,8 +686,14 @@ class RemoteAccessServer {
               );
             }
           },
-          onDone: () => _sockets.remove(socket),
-          onError: (_) => _sockets.remove(socket),
+          onDone: () {
+            _sockets.remove(socket);
+            _pairedSockets.remove(socket)?.cancel();
+          },
+          onError: (_) {
+            _sockets.remove(socket);
+            _pairedSockets.remove(socket)?.cancel();
+          },
         );
         return;
       }
@@ -498,22 +730,42 @@ class RemoteAccessServer {
 
   Future<void> _runAgentMessage(String text) async {
     try {
-      await _broadcast({'type': 'agent_status', 'status': 'processing'});
+      await _broadcastAgent({'type': 'agent_status', 'status': 'processing'});
       final completed = await agent.send(text);
-      await _broadcast({
+      await _broadcastAgent({
         'type': 'agent_status',
         'status': completed ? 'complete' : 'cancelled',
       });
     } catch (error) {
-      await _broadcast({'type': 'agent_error', 'message': '$error'});
-      await _broadcast({'type': 'agent_status', 'status': 'failed'});
+      await _broadcastAgent({'type': 'agent_error', 'message': '$error'});
+      await _broadcastAgent({'type': 'agent_status', 'status': 'failed'});
     }
   }
 
+  Future<void> _broadcastAgent(Map<String, Object?> event) => _broadcast({
+    ...event,
+    'conversationId': agent.conversationId,
+    'conversationTitle': agent.conversationView['title'],
+  });
+
   Future<bool> _authorized(HttpRequest request) async {
+    final device = request.headers.value('X-Gestor-Device');
+    if (device != null) {
+      final authorization =
+          request.headers.value(HttpHeaders.authorizationHeader) ?? '';
+      return _pairing != null &&
+          authorization.startsWith('Bearer ') &&
+          pairing.authorized(
+            machine: request.headers.value('X-Gestor-Machine') ?? '',
+            device: device,
+            token: authorization.substring(7),
+          );
+    }
     final expected = await _vault.read(key: tokenKey);
     final supplied = request.headers.value(HttpHeaders.authorizationHeader);
-    if (expected == null || supplied == null || !supplied.startsWith('Bearer ')) {
+    if (expected == null ||
+        supplied == null ||
+        !supplied.startsWith('Bearer ')) {
       return false;
     }
     final a = sha256.convert(utf8.encode(supplied.substring(7))).bytes;
@@ -724,6 +976,13 @@ class RemoteAccessServer {
       await _persistTasks();
       await _broadcast({'type': 'task', 'task': task.toJson()});
       final preparedInput = _resolveUploadedPaths(input, command.id);
+      final outputs = remoteOutputFields[command.id];
+      if (outputs != null) {
+        final folder = Directory(p.join(_localRoot.path, 'generated', task.id));
+        await folder.create(recursive: true);
+        for (final output in outputs.entries)
+          preparedInput[output.key] = p.join(folder.path, output.value);
+      }
       if (command.id == 'planosTrabalho.salvarCadastro') {
         final uploadedPath = preparedInput['pdfPath'];
         if (uploadedPath is String &&
@@ -801,7 +1060,20 @@ class RemoteAccessServer {
     String error(String message) => jsonEncode({'ok': false, 'error': message});
 
     if (!running) return error('O serviço remoto foi desativado.');
+    if (_hasClientPath(input, commandId))
+      return error(
+        'Use um arquivo enviado pelo celular; caminhos livres não são aceitos pelo acesso remoto.',
+      );
     final command = ModuleRegistry.instance.commandById(commandId);
+    if (ModuleRegistry.instance.modules.any(
+      (module) =>
+          module.id == 'inserir-documentos-sei' &&
+          module.commands.any((c) => c.id == commandId),
+    )) {
+      return error(
+        'Automação Web genérica não está habilitada pelo acesso remoto.',
+      );
+    }
     if (command == null) return error('Comando inexistente: $commandId.');
     if (!command.remoteEnabled) {
       return error('Esta ação não está disponível para execução remota.');
@@ -911,14 +1183,8 @@ class RemoteAccessServer {
     if (value is Map) {
       for (final entry in value.entries) {
         final key = '${entry.key}'.toLowerCase();
-        final fileField =
-            key.contains('path') ||
-            key.contains('file') ||
-            key.contains('arquivo') ||
-            key.contains('folder') ||
-            key.contains('pasta') ||
-            key == 'comprovante';
-        final permitted = _uploadInputFields[commandId]?.contains(key) == true;
+        final fileField = isRemotePathField(key);
+        final permitted = remoteUploadFields[commandId]?.contains(key) == true;
         if (fileField &&
             entry.value is String &&
             (!permitted || !(entry.value as String).startsWith('upload://'))) {
@@ -936,7 +1202,7 @@ class RemoteAccessServer {
     Object? resolve(Object? value, {String? key}) {
       if (value is String && value.startsWith('upload://')) {
         if (key == null ||
-            !(_uploadInputFields[commandId]?.contains(key) ?? false)) {
+            !(remoteUploadFields[commandId]?.contains(key) ?? false)) {
           throw const CommandException(
             'arquivo_nao_permitido',
             'Este comando nÃ£o aceita arquivo enviado nesse campo.',
@@ -1000,6 +1266,7 @@ class RemoteAccessServer {
       '.jpg',
       '.jpeg',
       '.zip',
+      '.ofx',
     };
     if (extension.isEmpty || !allowed.contains(extension)) {
       await _json(request.response, HttpStatus.unsupportedMediaType, {
@@ -1243,6 +1510,16 @@ class RemoteAccessServer {
       }
     }
   }
+}
+
+final class _VaultPairingStore implements PairingStore {
+  _VaultPairingStore(this.vault);
+  final FlutterSecureStorage vault;
+  @override
+  Future<String?> read() => vault.read(key: RemoteAccessServer.pairingKey);
+  @override
+  Future<void> write(String value) =>
+      vault.write(key: RemoteAccessServer.pairingKey, value: value);
 }
 
 class _RemoteTask {

@@ -1,0 +1,157 @@
+{
+  "modules": [
+    {
+      "Path": "filippo.io/edwards25519",
+      "Version": "v1.2.0",
+      "Sum": "h1:crnVqOiS4jqYleHd9vaKZ+HKtHfllngJIiOpNpoJsjo=",
+      "GoModSum": "h1:xzAOLCNug/yB62zG1bQ8uziwrIqIuxhctzJT18Q77mc=",
+      "GoVersion": "1.24.0"
+    },
+    {
+      "Path": "gestorufu.local/yggtransport",
+      "GoVersion": "1.26.3"
+    },
+    {
+      "Path": "github.com/Arceliar/ironwood",
+      "Version": "v0.0.0-20261220114315-92de31e0fe09",
+      "Sum": "h1:WAC9itliIJ1qGTBV9OhUmYS/z3UCzBpmdMyoP0SiQOw=",
+      "GoModSum": "h1:+4Nkaq0kqo0xK/XGawV7wVyj2D2LZeLJOzozZp7yhdM=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "github.com/Arceliar/phony",
+      "Version": "v0.0.0-20220903101357-530938a4b13d",
+      "Sum": "h1:UK9fsWbWqwIQkMCz1CP+v5pGbsGoWAw6g4AyvMpm1EM=",
+      "GoModSum": "h1:BCnxhRf47C/dy/e/D2pmB8NkB3dQVIrkD98b220rx5Q=",
+      "GoVersion": "1.19"
+    },
+    {
+      "Path": "github.com/bits-and-blooms/bitset",
+      "Version": "v1.30.0",
+      "Sum": "h1:6hfTqCR1/asc49NZlk4RR/X+IFGcl75YlV2AvKesMCk=",
+      "GoModSum": "h1:7hO7Gc7Pp1vODcmWvKMRA9BNmbv6a/7QIWpPxHddWR8=",
+      "GoVersion": "1.16"
+    },
+    {
+      "Path": "github.com/bits-and-blooms/bloom/v3",
+      "Version": "v3.7.2",
+      "Sum": "h1:uyYJpGbaKvwCrZYhAz3YL/WXlchcTdvHpijCYW9bsBQ=",
+      "GoModSum": "h1:Lc0qX8b7ycRJWL4prSl1hJna27N/55ESEY4cmtOVCcE=",
+      "GoVersion": "1.16"
+    },
+    {
+      "Path": "github.com/coder/websocket",
+      "Version": "v1.8.17",
+      "Sum": "h1:nA5x7JVYEZI8GU0EG97skw9fhLA7pmsODOSM8En1JdU=",
+      "GoModSum": "h1:slZlZ2RCpBuY7SoXP2ua+STdhFHqyi8S9HbNrP06H18=",
+      "GoVersion": "1.26"
+    },
+    {
+      "Path": "github.com/gologme/log",
+      "Version": "v1.3.0",
+      "Sum": "h1:l781G4dE+pbigClDSDzSaaYKtiueHCILUa/qSDsmHAo=",
+      "GoModSum": "h1:yKT+DvIPdDdDoPtqFrFxheooyVmoqi0BAsw+erN3wA4=",
+      "GoVersion": "1.17"
+    },
+    {
+      "Path": "github.com/google/btree",
+      "Version": "v1.1.3",
+      "Sum": "h1:CVpQJjYgC4VbzxeGVHfvZrv1ctoYCAI8vbl07Fcxlyg=",
+      "GoModSum": "h1:qOPhT0dTNdNzV6Z/lhRX0YXUafgPLFUh+gZMl761Gm4=",
+      "GoVersion": "1.18"
+    },
+    {
+      "Path": "github.com/hjson/hjson-go/v4",
+      "Version": "v4.7.1",
+      "Sum": "h1:nC/dZ7GCvcFa9KXR3YJzufloeWRLovFAI4XmiAl7jy8=",
+      "GoModSum": "h1:4zx6c7Y0vWcm8IRyVoQJUHAPJLXLvbG6X8nk1RLigSo=",
+      "GoVersion": "1.12"
+    },
+    {
+      "Path": "github.com/quic-go/quic-go",
+      "Version": "v0.66.0",
+      "Sum": "h1:NCsBBGZrI2HZC6aKt4I89T5i4Crt39EYNqkh0w2Wgmg=",
+      "GoModSum": "h1:RAro2j2yN9a9EiPACLHT9IB2NXCvGQmmo/alT0yYI0w=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "github.com/wlynxg/anet",
+      "Version": "v0.0.5",
+      "Sum": "h1:J3VJGi1gvo0JwZ/P1/Yc/8p63SoW98B5dHkYDmpgvvU=",
+      "GoModSum": "h1:eay5PRQr7fIVAMbTbchTnO9gG65Hg/uYGdc7mguHxoA=",
+      "GoVersion": "1.20"
+    },
+    {
+      "Path": "github.com/yggdrasil-network/yggdrasil-go",
+      "Version": "v0.5.16",
+      "Sum": "h1:BHauw99HBWPOuSvhPUltqvxni4ONEv1D43OchaFhlrs=",
+      "GoModSum": "h1:Wk8YPYUT6S/3+QwoNLJL07MApIDkiRx8hnQQpWlVkik=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "github.com/yggdrasil-network/yggstack",
+      "Version": "v0.0.0-20261220145734-c3b94bcf0303",
+      "Sum": "h1:RgOdxPBHoGB7FoyOcVLQiUsDPKL/nr9WIWWOtKY/LMM=",
+      "GoModSum": "h1:zfs47TGMTrEV1+t1tuTfWgcjAI0MeJDBHBokxRcgShw=",
+      "GoVersion": "1.26.3"
+    },
+    {
+      "Path": "golang.org/x/crypto",
+      "Version": "v0.62.0",
+      "Sum": "h1:fnfBGeDTM7ALeYoo88VbAksoKfWscObCOiUvImAbwZo=",
+      "GoModSum": "h1:qywgRrkk8CUzHAezvsBJWGQjrBXHTAgebh8POubonFg=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "golang.org/x/exp",
+      "Version": "v0.0.0-20250711185948-6ae5c78190dc",
+      "Sum": "h1:TS73t7x3KarrNd5qAipmspBDS1rkMcgVG/fS1aRb4Rc=",
+      "GoModSum": "h1:A+z0yzpGtvnG90cToK5n2tu8UJVP2XUATh+r+sfOOOc=",
+      "GoVersion": "1.23.0"
+    },
+    {
+      "Path": "golang.org/x/mobile",
+      "Version": "v0.0.0-20261210021432-8278c22f72ca",
+      "Sum": "h1:xz9MSnb3ndhg4O3h7V/FrtjNo3uAdCRSyzXHMwwViqk=",
+      "GoModSum": "h1:+kazAhJhRxq6BWlzw4l2nLuS4pCR/7hgitl6kwjvi+s=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "golang.org/x/net",
+      "Version": "v0.65.0",
+      "Sum": "h1:NiZK95UyWpPSIeZVsl5H2z+a8qIkbdgqW0FklA2Bpmw=",
+      "GoModSum": "h1:ZX1VKpGHFtZWlJzoohc4zR6CQMLvEsAdDFWxAOLWRwQ=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "golang.org/x/sys",
+      "Version": "v0.51.0",
+      "Sum": "h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s=",
+      "GoModSum": "h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "golang.org/x/text",
+      "Version": "v0.45.0",
+      "Sum": "h1:cld7bVBlRl50y3P0xk8sJHwwJGrV9w1Nl2dBJV9SHvs=",
+      "GoModSum": "h1:HyjXI45nxFL2/k49Jgo8aVuS9htpab6JRFtRaNntmaU=",
+      "GoVersion": "1.26.0"
+    },
+    {
+      "Path": "golang.org/x/time",
+      "Version": "v0.15.0",
+      "Sum": "h1:bbrp8t3bGUeFOx08pvsMYRTCVSMk89u4tKbNOZbp88U=",
+      "GoModSum": "h1:Y4YMaQmXwGQZoFaVFk4YpCt4FLQMYKZe9oeV/f4MSno=",
+      "GoVersion": "1.25.0"
+    },
+    {
+      "Path": "gvisor.dev/gvisor",
+      "Version": "v0.0.0-20261008000517-3b87f090dbda",
+      "Sum": "h1:HX4bzbYkQJtURY0fu9LZugDrQTKX2xLOIVRIV7yUdi8=",
+      "GoModSum": "h1:8EvmWpn201Ba5N80rb+0662hAULFFrp9ZZFGcgBJ+oY=",
+      "GoVersion": "1.26.3"
+    }
+  ],
+  "scope": "node.go runtime packages plus Android gomobile runtime; not an SPDX certification",
+  "licenseTextsNotFound": []
+}

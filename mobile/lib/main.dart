@@ -4,33 +4,37 @@ import 'dart:io';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:speech_to_text/speech_to_text.dart' as stt;
 import 'package:xterm2/xterm.dart';
 
 import 'remote_api.dart';
+import 'core/machines/machine_profile.dart';
+import 'features/machines/machine_hub.dart';
+import 'features/agent/conversation_picker.dart';
+import 'features/agent/agent_timeline.dart';
+import 'features/agent/agent_message.dart';
+import 'features/agent/agent_tool_card.dart';
+import 'features/agent/agent_activity.dart';
+import 'core/command_form_values.dart';
+import 'core/network/remote_socket.dart';
+import 'package:gestor_remote_core/remote_file_contract.dart';
 
-const _remoteUploadFields = <String, Set<String>>{
-  'moodle.importarPlanilha': {'path'},
-  'diario.importarPlanilha': {'path'},
-  'diario.carregarJson': {'path'},
-  'ajustaHorarios.importarPlanilha': {'path'},
-  'planosEnsino.importarWord': {'path'},
-  'planosEnsino.importarBackup': {'path'},
-  'planosTrabalho.importarPlanilha': {'path'},
-  'planosTrabalho.preencherPlanilha': {'modelopath'},
-  'planosTrabalho.salvarCadastro': {'pdfpath'},
-  'planosTrabalho.inserirNoSei': {'pdfpath'},
-  'equivalencia.importarCurriculo': {'path'},
-  'equivalencia.importarAnalise': {'path'},
-  'progressao.anexarComprovante': {'path'},
-  'progressao.lancar': {'comprovante'},
-  'auditaBancas.abrirPdf': {'caminho'},
-};
 const _speechOutput = MethodChannel('br.ufu.gestor.mobile/tts');
 
-void main() => runApp(const GestorRemoteApp());
+void main() {
+  LicenseRegistry.addLicense(() async* {
+    yield LicenseEntryWithLineBreaks(
+      ['Yggstack e dependências nativas'],
+      await rootBundle.loadString(
+        'assets/remote_access/THIRD-PARTY-NOTICES.txt',
+      ),
+    );
+  });
+  runApp(const GestorRemoteApp());
+}
 
 class GestorRemoteApp extends StatefulWidget {
   const GestorRemoteApp({super.key});
@@ -132,9 +136,15 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
     theme: _theme(Brightness.light),
     darkTheme: _theme(Brightness.dark),
     themeMode: _themeMode,
-    home: RemoteHomePage(
-      themeMode: _themeMode,
-      onThemeModeChanged: _setThemeMode,
+    home: MachineHub(
+      homeBuilder: (profile, api, switchMachine) => RemoteHomePage(
+        key: ValueKey(profile.machineId),
+        themeMode: _themeMode,
+        onThemeModeChanged: _setThemeMode,
+        machineProfile: profile,
+        machineApi: api,
+        onSwitchMachine: switchMachine,
+      ),
     ),
   );
 }
@@ -144,10 +154,16 @@ class RemoteHomePage extends StatefulWidget {
     super.key,
     required this.themeMode,
     required this.onThemeModeChanged,
+    this.machineProfile,
+    this.machineApi,
+    this.onSwitchMachine,
   });
 
   final ThemeMode themeMode;
   final ValueChanged<ThemeMode> onThemeModeChanged;
+  final MachineProfile? machineProfile;
+  final RemoteApi? machineApi;
+  final VoidCallback? onSwitchMachine;
   @override
   State<RemoteHomePage> createState() => _RemoteHomePageState();
 }
@@ -157,14 +173,40 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   final _speech = stt.SpeechToText();
   final _input = TextEditingController();
   final _messages = <_ChatMessage>[];
+  Timer? _conversationRefresh;
+  bool _refreshingConversation = false;
+  bool _observingTurn = false;
+  bool _foreground = true;
+  String? _snapshotId, _snapshotRevision;
+  DateTime? _thinkingSince;
+
+  void _finishThinking() {
+    final start = _thinkingSince;
+    _thinkingSince = null;
+    if (start == null) return;
+    _messages.removeWhere(
+      (message) =>
+          message.role == 'info' &&
+          message.text == 'Pensando…' &&
+          message.tool?['running'] == true,
+    );
+    final seconds = DateTime.now().difference(start).inSeconds;
+    if (seconds >= 1) _messages.add(_ChatMessage('thought', '$seconds'));
+  }
+
   List<Map<String, dynamic>> _modules = [];
   List<Map<String, dynamic>> _agentProviders = [];
   String? _agentProvider;
+  String? _conversationId;
+  String _conversationTitle = 'Nova conversa';
+  bool _conversationHistory = false;
+  bool _openingConversation = false;
+  final _conversationDrafts = <String, String>{};
   List<Map<String, dynamic>> _approvals = [];
   final _activeTasks = <String, Map<String, dynamic>>{};
   final _taskHistory = <Map<String, dynamic>>[];
   RemoteApi? _api;
-  WebSocket? _socket;
+  RemoteSocket? _socket;
   Timer? _reconnect;
   bool _connected = false;
   bool _connecting = false;
@@ -196,7 +238,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   bool _moduleActionsTab = false;
   final _remoteTerminal = Terminal(maxLines: 20000);
   final _remoteTerminalController = TerminalController();
-  WebSocket? _terminalSocket;
+  RemoteSocket? _terminalSocket;
   bool _terminalConnecting = false;
   String? _terminalError;
 
@@ -204,6 +246,10 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _conversationRefresh = Timer.periodic(
+      const Duration(seconds: 2),
+      (_) => unawaited(_refreshConversation()),
+    );
     unawaited(_restore());
     _remoteTerminal.onOutput = (data) {
       final socket = _terminalSocket;
@@ -223,32 +269,72 @@ class _RemoteHomePageState extends State<RemoteHomePage>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    _foreground = state == AppLifecycleState.resumed;
     if (state == AppLifecycleState.resumed && _api != null && !_connecting) {
       _reconnect?.cancel();
       unawaited(_connect());
     }
   }
 
+  Future<void> _refreshConversation() async {
+    final api = _api;
+    final id = _conversationId;
+    if (!mounted ||
+        !_foreground ||
+        !_connected ||
+        _selectedTab != 3 ||
+        _sending ||
+        _openingConversation ||
+        _refreshingConversation ||
+        api == null ||
+        id == null)
+      return;
+    _refreshingConversation = true;
+    try {
+      final result = await api.agentConversationSnapshot(
+        id,
+        revision: _snapshotId == id ? _snapshotRevision : null,
+      );
+      if (!mounted ||
+          _sending ||
+          _openingConversation ||
+          _conversationId != id ||
+          !identical(api, _api) ||
+          result['id'] != id)
+        return;
+      setState(() {
+        _observingTurn = result['busy'] == true;
+        _snapshotId = id;
+        _snapshotRevision = result['revision'] as String?;
+        if (result['unchanged'] != true && result['messages'] is List) {
+          _messages
+            ..clear()
+            ..addAll(
+              (result['messages'] as List).whereType<Map>().map(
+                _ChatMessage.fromMap,
+              ),
+            );
+          _assistantDraft = '';
+        }
+        if (result['title'] is String)
+          _conversationTitle = result['title'] as String;
+      });
+    } catch (_) {
+      // Preserve messages and drafts during an interrupted route or old host.
+    } finally {
+      _refreshingConversation = false;
+    }
+  }
+
   Future<void> _restore() async {
     const vault = FlutterSecureStorage();
     _speakResponses = await vault.read(key: 'remote.speakResponses') != 'false';
-    _speechReady = await _speech.initialize(
-      onStatus: (status) {
-        if ((status == 'done' || status == 'notListening') &&
-            _listening &&
-            mounted) {
-          _finishSpeech();
-        }
-      },
-      onError: (e) {
-        if (mounted) {
-          setState(() {
-            _error = 'Microfone: ${e.errorMsg}';
-            _listening = false;
-          });
-        }
-      },
-    );
+    if (!mounted) return;
+    if (widget.machineApi != null) {
+      _api = widget.machineApi;
+      await _connect();
+      return;
+    }
     final saved = await RemoteApi.load();
     if (saved['host']!.isNotEmpty && saved['token']!.isNotEmpty) {
       _api = RemoteApi(
@@ -263,6 +349,10 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   }
 
   Future<void> _configure() async {
+    if (widget.machineApi != null) {
+      await _switchMachine();
+      return;
+    }
     final saved = await RemoteApi.load();
     final host = TextEditingController(text: saved['host']);
     final port = TextEditingController(text: saved['port']);
@@ -351,6 +441,41 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     await _connect();
   }
 
+  Future<void> _switchMachine() async {
+    if ((_api?.pendingMutations ?? 0) > 0) {
+      setState(
+        () => _error =
+            'Aguarde o envio ou a confirmação da operação antes de trocar.',
+      );
+      return;
+    }
+    if (_sending || _activeTasks.isNotEmpty) {
+      final approved = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: const Text('Trocar de computador?'),
+          content: Text(
+            'As tarefas já iniciadas continuarão em ${widget.machineProfile?.displayName ?? 'este computador'}. Volte a ele para acompanhar os resultados.',
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context, false),
+              child: const Text('Ficar aqui'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(context, true),
+              child: const Text('Trocar computador'),
+            ),
+          ],
+        ),
+      );
+      if (approved != true) return;
+    }
+    _reconnect?.cancel();
+    await _api?.close();
+    if (mounted) widget.onSwitchMachine?.call();
+  }
+
   Future<void> _chooseTheme() async {
     final selected = await showModalBottomSheet<ThemeMode>(
       context: context,
@@ -411,15 +536,15 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           .map((item) => Map<String, dynamic>.from(item))
           .toList();
       _agentProvider = agentConfig['provider'] as String?;
+      _conversationId = agentConfig['conversationId'] as String?;
+      _conversationTitle =
+          agentConfig['conversationTitle'] as String? ?? 'Nova conversa';
+      _conversationHistory = agentConfig['conversationHistory'] == true;
       _loadTasks(await api.tasks());
       final history = await api.history();
       _messages
         ..clear()
-        ..addAll(
-          history.map(
-            (item) => _ChatMessage('${item['role']}', '${item['text']}'),
-          ),
-        );
+        ..addAll(history.map((item) => _ChatMessage.fromMap(item)));
       final agentStatus = await api.agentStatus();
       _sending = agentStatus['busy'] == true;
       if (agentStatus['lastError'] != null)
@@ -522,11 +647,38 @@ class _RemoteHomePageState extends State<RemoteHomePage>
 
   void _onEvent(Map<String, dynamic> event) {
     if (!mounted) return;
+    final type = '${event['type']}';
+    if (type.startsWith('agent_') || type == 'approval_required') {
+      final id = event['conversationId'];
+      if (id is String && _conversationId == null && _sending)
+        _conversationId = id;
+      if (event.containsKey('conversationId') && id != _conversationId) return;
+      if (event['conversationTitle'] is String)
+        _conversationTitle = event['conversationTitle'] as String;
+    }
     switch (event['type']) {
       case 'agent_status':
+        if (event['status'] == 'thinking' && _thinkingSince == null) {
+          _thinkingSince = DateTime.now();
+          _messages.add(
+            const _ChatMessage('info', 'Pensando…', tool: {'running': true}),
+          );
+        }
+        if ({'complete', 'failed', 'cancelled'}.contains(event['status'])) {
+          _finishThinking();
+          for (var i = 0; i < _messages.length; i++) {
+            final message = _messages[i];
+            if (message.role == 'tool' && message.tool?['running'] == true) {
+              _messages[i] = _ChatMessage(
+                'tool',
+                message.text,
+                tool: {...?message.tool, 'running': false},
+              );
+            }
+          }
+        }
         if (event['status'] == 'processing') {
           _assistantDraft = '';
-          _messages.add(_ChatMessage('assistant', 'Estou trabalhando nisso…'));
         }
         if (event['status'] == 'complete') {
           if (_assistantDraft.isNotEmpty)
@@ -554,6 +706,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           _sending = false;
         }
       case 'agent_text':
+        _finishThinking();
         if (event['final'] == true) {
           _assistantDraft = '${event['text'] ?? ''}';
           _messages.add(_ChatMessage('assistant', _assistantDraft));
@@ -563,10 +716,40 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           _assistantDraft += '${event['text'] ?? ''}';
         }
       case 'agent_error':
+        _finishThinking();
         _messages.add(_ChatMessage('error', '${event['message']}'));
         _sending = false;
       case 'agent_tool':
-        _messages.add(_ChatMessage('system', 'Executando ${event['name']}'));
+        _finishThinking();
+        if (_assistantDraft.isNotEmpty) {
+          _messages.add(_ChatMessage('assistant', _assistantDraft));
+          _assistantDraft = '';
+        }
+        _messages.add(
+          _ChatMessage.fromMap({
+            ...event,
+            'role': 'tool',
+            'text': event['id'] ?? '',
+            'running': true,
+          }),
+        );
+      case 'agent_tool_result':
+        final index = _messages.lastIndexWhere(
+          (m) => m.role == 'tool' && m.text == '${event['id']}',
+        );
+        if (index >= 0) {
+          final previous = _messages[index];
+          _messages[index] = _ChatMessage(
+            'tool',
+            previous.text,
+            tool: {
+              ...?previous.tool,
+              'result': event['result'],
+              'isError': event['isError'] == true,
+              'running': false,
+            },
+          );
+        }
       case 'approval_required':
         unawaited(_refreshApprovals());
         _messages.add(
@@ -606,7 +789,35 @@ class _RemoteHomePageState extends State<RemoteHomePage>
       );
   }
 
+  Future<void> _initializeSpeech() async {
+    try {
+      _speechReady = await _speech.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') &&
+              _listening &&
+              mounted) {
+            _finishSpeech();
+          }
+        },
+        onError: (e) {
+          if (mounted) {
+            setState(() {
+              _error = 'Microfone: ${e.errorMsg}';
+              _listening = false;
+            });
+          }
+        },
+      );
+    } on PlatformException {
+      _speechReady = false;
+    } on MissingPluginException {
+      _speechReady = false;
+    }
+  }
+
   Future<void> _toggleMic() async {
+    if (!_speechReady) await _initializeSpeech();
+    if (!mounted) return;
     if (!_speechReady) {
       setState(
         () => _error =
@@ -653,7 +864,13 @@ class _RemoteHomePageState extends State<RemoteHomePage>
 
   Future<void> _send([String? value]) async {
     final text = (value ?? _input.text).trim();
-    if (text.isEmpty || _api == null || !_connected || _sending) return;
+    if (text.isEmpty ||
+        _api == null ||
+        !_connected ||
+        _sending ||
+        _observingTurn ||
+        _openingConversation)
+      return;
     setState(() {
       _sending = true;
       _input.clear();
@@ -662,7 +879,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     });
     await _stopSpeaking();
     try {
-      await _api!.sendAgentMessage(text);
+      await _api!.sendAgentMessage(text, conversationId: _conversationId);
     } catch (e) {
       if (mounted)
         setState(() {
@@ -672,12 +889,78 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     }
   }
 
+  Future<void> _showConversations() async {
+    final api = _api;
+    if (api == null ||
+        !_connected ||
+        _sending ||
+        _openingConversation ||
+        _listening)
+      return;
+    if (!_conversationHistory) {
+      setState(
+        () => _error =
+            'Atualize o Gestor no computador para acessar e continuar suas conversas.',
+      );
+      return;
+    }
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      showDragHandle: true,
+      useSafeArea: true,
+      builder: (context) => FractionallySizedBox(
+        heightFactor: 0.85,
+        child: ConversationPicker(
+          load: api.agentConversations,
+          onOpen: (id) async {
+            setState(() => _openingConversation = true);
+            try {
+              final result = await api.openAgentConversation(id);
+              if (!mounted) return;
+              setState(() {
+                _conversationDrafts[_conversationId ?? '_new'] = _input.text;
+                _conversationId = result['id'] as String?;
+                _observingTurn = false;
+                _snapshotId = null;
+                _input.text =
+                    _conversationDrafts[_conversationId ?? '_new'] ?? '';
+                _conversationTitle =
+                    result['title'] as String? ?? 'Nova conversa';
+                _agentProvider =
+                    result['provider'] as String? ?? _agentProvider;
+                _assistantDraft = '';
+                _messages
+                  ..clear()
+                  ..addAll(
+                    (result['messages'] as List? ?? []).whereType<Map>().map(
+                      (e) => _ChatMessage.fromMap(e),
+                    ),
+                  );
+                _error = null;
+              });
+            } finally {
+              if (mounted) setState(() => _openingConversation = false);
+            }
+          },
+        ),
+      ),
+    );
+  }
+
   Future<void> _selectRemoteProvider(String? provider) async {
     if (provider == null || provider == _agentProvider || _api == null) return;
     try {
       final config = await _api!.selectAgentProvider(provider);
       if (!mounted) return;
-      setState(() => _agentProvider = config['provider'] as String?);
+      setState(() {
+        _agentProvider = config['provider'] as String?;
+        _conversationId = config['conversationId'] as String?;
+        _conversationTitle =
+            config['conversationTitle'] as String? ?? 'Nova conversa';
+        _messages.clear();
+        _assistantDraft = '';
+      });
       final selected = _agentProviders.where((item) => item['id'] == provider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
@@ -735,6 +1018,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     );
     final commandId = '${command['id']}';
     final fields = <String, TextEditingController>{};
+    final uploadedNames = <String, String>{};
     for (final entry in props.entries) {
       final spec = Map<String, dynamic>.from(entry.value as Map? ?? const {});
       if (spec['type'] == 'boolean' ||
@@ -742,13 +1026,15 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         continue;
       }
       fields[entry.key] = TextEditingController(
-        text: '${initial[entry.key] ?? spec['default'] ?? ''}',
+        text: commandFieldText(initial[entry.key] ?? spec['default']),
       );
     }
     final bools = <String, bool>{
       for (final e in props.entries)
         if ((e.value as Map)['type'] == 'boolean')
-          e.key: (e.value as Map)['default'] == true,
+          e.key: initial[e.key] is bool
+              ? initial[e.key] as bool
+              : (e.value as Map)['default'] == true,
     };
     final result = await showDialog<Map<String, dynamic>>(
       context: context,
@@ -768,7 +1054,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                         title: Text(
                           fields[entry.key]!.text.isEmpty
                               ? 'Selecionar arquivo para ${entry.key}'
-                              : fields[entry.key]!.text,
+                              : uploadedNames[entry.key] ??
+                                    'Arquivo selecionado',
                         ),
                         subtitle: Text(
                           '${(entry.value as Map)['description'] ?? ''}',
@@ -791,6 +1078,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                               'jpg',
                               'jpeg',
                               'zip',
+                              'ofx',
                             ],
                           );
                           if (file == null) return;
@@ -801,7 +1089,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                             );
                             fields[entry.key]!.text =
                                 '${uploaded['reference']}';
-                            setDialog(() {});
+                            uploadedNames[entry.key] = file.name;
+                            if (context.mounted) setDialog(() {});
                           } catch (error) {
                             if (context.mounted)
                               ScaffoldMessenger.of(
@@ -816,6 +1105,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                       if (((entry.value as Map)['enum'] as List?)
                           case final options?)
                         DropdownButtonFormField<String>(
+                          isExpanded: true,
                           initialValue:
                               options
                                   .map((option) => '$option')
@@ -831,7 +1121,11 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                             for (final option in options)
                               DropdownMenuItem(
                                 value: '$option',
-                                child: Text('$option'),
+                                child: Text(
+                                  '$option',
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
                               ),
                           ],
                           onChanged: (value) {
@@ -1050,7 +1344,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   }
 
   bool _isFileInput(String commandId, String key) =>
-      _remoteUploadFields[commandId]?.contains(key.toLowerCase()) ?? false;
+      remoteUploadFields[commandId]?.contains(key.toLowerCase()) ?? false;
 
   String _taskSummary(Map<String, dynamic> task) {
     final result = Map<String, dynamic>.from(
@@ -1166,15 +1460,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     );
   }
 
-  bool _isPathField(String key) {
-    final value = key.toLowerCase();
-    return value.contains('path') ||
-        value.contains('file') ||
-        value.contains('arquivo') ||
-        value.contains('folder') ||
-        value.contains('pasta') ||
-        value.contains('comprovante');
-  }
+  bool _isPathField(String key) => isRemotePathField(key);
 
   Future<void> _downloadArtifact(Map<String, dynamic> artifact) async {
     try {
@@ -1206,8 +1492,10 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _reconnect?.cancel();
+    _conversationRefresh?.cancel();
     _socket?.close();
-    _speech.stop();
+    unawaited(_api?.close());
+    if (_speechReady) unawaited(_speech.stop());
     _input.dispose();
     _emailSearch.dispose();
     _remoteTerminalController.dispose();
@@ -2002,6 +2290,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
             children: [
               Expanded(
                 child: DropdownButtonFormField<String>(
+                  isExpanded: true,
                   initialValue: terms.contains(activeTerm) ? activeTerm : null,
                   decoration: const InputDecoration(
                     labelText: 'Período letivo',
@@ -3622,6 +3911,14 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   );
 
   Future<void> _openRemotePowerShell() async {
+    if (widget.machineApi != null) {
+      if (mounted)
+        setState(
+          () => _terminalError =
+              'Terminal genérico indisponível neste acesso. Use as ações dos módulos.',
+        );
+      return;
+    }
     if (_terminalConnecting || _terminalSocket?.readyState == WebSocket.open) {
       return;
     }
@@ -3755,98 +4052,101 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ],
   );
 
-  Widget _buildAgent() => ListView(
-    padding: const EdgeInsets.fromLTRB(16, 14, 16, 20),
-    children: [
-      if (_messages.isEmpty)
-        Padding(
-          padding: EdgeInsets.only(top: 12, bottom: 18),
-          child: Text(
-            'Converse com o Agente por texto ou voz. A transcrição é feita no celular quando há reconhecimento offline em português.',
-            style: TextStyle(
-              color: Theme.of(context).colorScheme.onSurfaceVariant,
-              height: 1.45,
-            ),
-          ),
-        ),
-      for (final message in _messages)
-        Align(
-          alignment: message.role == 'user'
-              ? Alignment.centerRight
-              : Alignment.centerLeft,
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 5),
-            padding: const EdgeInsets.all(13),
-            constraints: const BoxConstraints(maxWidth: 560),
-            decoration: BoxDecoration(
-              color: message.role == 'user'
-                  ? Theme.of(context).colorScheme.primaryContainer
-                  : Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                SelectableText(
-                  message.text,
-                  style: TextStyle(
-                    color: message.role == 'user'
-                        ? Theme.of(context).colorScheme.onPrimaryContainer
-                        : Theme.of(context).colorScheme.onSurface,
-                  ),
-                ),
-                for (final artifact in message.artifacts)
-                  TextButton.icon(
-                    onPressed: () => _downloadArtifact(artifact),
-                    icon: const Icon(Icons.download_rounded),
-                    label: Text('Baixar ${artifact['name']}'),
-                  ),
-              ],
-            ),
-          ),
-        ),
-      if (_assistantDraft.isNotEmpty)
-        Align(
-          alignment: Alignment.centerLeft,
-          child: Container(
-            margin: const EdgeInsets.symmetric(vertical: 5),
-            padding: const EdgeInsets.all(13),
-            decoration: BoxDecoration(
-              color: Theme.of(context).colorScheme.surfaceContainerHigh,
-              borderRadius: BorderRadius.circular(16),
-            ),
-            child: Text(_assistantDraft),
-          ),
-        ),
-    ],
+  Widget _buildAgent() => ColoredBox(
+    color: AgentChatColors(context).background,
+    child: AgentTimeline(
+      key: ValueKey(_conversationId ?? '_new'),
+      messageCount: _messages.length,
+      draft: _assistantDraft,
+      messageBuilder: (context, index) => _agentBubble(_messages[index]),
+    ),
   );
+
+  Widget _agentBubble(_ChatMessage message) => message.role == 'tool'
+      ? AgentActivity(
+          running: message.tool?['running'] == true,
+          isError: message.tool?['isError'] == true,
+          success:
+              message.tool?['result'] != null &&
+              message.tool?['isError'] != true,
+          child: AgentToolCard(
+            name: '${message.tool?['name'] ?? 'Comando'}',
+            input: Map<String, dynamic>.from(
+              message.tool?['input'] as Map? ?? {},
+            ),
+            result: message.tool?['result']?.toString(),
+            running: message.tool?['running'] == true,
+            isError: message.tool?['isError'] == true,
+          ),
+        )
+      : {'thought', 'info'}.contains(message.role)
+      ? AgentActivity(
+          running: message.tool?['running'] == true,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Text(
+              message.role == 'thought'
+                  ? 'Pensou por ${message.text}s'
+                  : message.text,
+              style: TextStyle(
+                color: AgentChatColors(context).muted,
+                fontSize: 13,
+              ),
+            ),
+          ),
+        )
+      : AgentChatMessage(
+          role: message.role,
+          text: message.text,
+          actions: [
+            for (final artifact in message.artifacts)
+              TextButton.icon(
+                onPressed: () => _downloadArtifact(artifact),
+                icon: const Icon(Icons.download_rounded),
+                label: Text(
+                  'Baixar ${artifact['name']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        );
 
   Widget _agentComposer() => SafeArea(
     top: false,
     child: Container(
       padding: const EdgeInsets.fromLTRB(14, 8, 14, 8),
       decoration: BoxDecoration(
-        color: Theme.of(context).colorScheme.surface,
-        border: Border(
-          top: BorderSide(color: Theme.of(context).colorScheme.outlineVariant),
-        ),
+        color: AgentChatColors(context).background,
+        border: Border(top: BorderSide(color: AgentChatColors(context).border)),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           TextField(
             controller: _input,
+            style: TextStyle(color: AgentChatColors(context).text),
             minLines: 1,
-            maxLines: 3,
+            maxLines:
+                MediaQuery.sizeOf(context).height -
+                        MediaQuery.viewInsetsOf(context).bottom <
+                    360
+                ? 1
+                : 3,
             textInputAction: TextInputAction.send,
             onSubmitted: (_) => _send(),
             decoration: InputDecoration(
+              isDense: true,
+              hintMaxLines: 1,
+              contentPadding: const EdgeInsets.symmetric(
+                horizontal: 14,
+                vertical: 10,
+              ),
               hintText: _listening
                   ? 'Ouvindo… fale sua solicitação'
                   : 'Peça algo ao Agente…',
               filled: true,
-              fillColor: Theme.of(context).colorScheme.surfaceContainerHighest,
+              fillColor: AgentChatColors(context).code,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(16),
                 borderSide: BorderSide.none,
@@ -3862,13 +4162,15 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                       ? 'Ouvindo…'
                       : _sending
                       ? 'Agente trabalhando no computador…'
+                      : _observingTurn
+                      ? 'Conversa em andamento no computador…'
                       : (_agentProviderLabel ?? 'Agente no computador'),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     color: _listening
                         ? const Color(0xffff5252)
-                        : Theme.of(context).colorScheme.onSurfaceVariant,
+                        : AgentChatColors(context).muted,
                     fontSize: 12,
                   ),
                 ),
@@ -3884,7 +4186,11 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               const SizedBox(width: 6),
               IconButton.filled(
                 visualDensity: VisualDensity.compact,
-                onPressed: _sending ? _cancelAgentMessage : () => _send(),
+                onPressed: _sending
+                    ? _cancelAgentMessage
+                    : _observingTurn
+                    ? null
+                    : () => _send(),
                 tooltip: _sending ? 'Interromper o agente' : 'Enviar',
                 icon: Icon(
                   _sending ? Icons.stop_rounded : Icons.arrow_upward_rounded,
@@ -3898,7 +4204,14 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   );
   @override
   Widget build(BuildContext context) => Scaffold(
+    backgroundColor: _selectedTab == 3
+        ? AgentChatColors(context).background
+        : null,
     appBar: AppBar(
+      backgroundColor: _selectedTab == 3
+          ? AgentChatColors(context).background
+          : null,
+      foregroundColor: _selectedTab == 3 ? AgentChatColors(context).text : null,
       leading: _selectedModuleId == null
           ? Padding(
               padding: const EdgeInsets.all(11),
@@ -3921,55 +4234,38 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               icon: const Icon(Icons.arrow_back_rounded),
             ),
       title: _selectedTab == 3
-          ? Row(
-              children: [
-                const Text(
-                  'Agente',
-                  style: TextStyle(fontSize: 17, fontWeight: FontWeight.w600),
-                ),
-                const SizedBox(width: 3),
-                Flexible(
-                  child: PopupMenuButton<String>(
-                    enabled: _connected && !_sending,
-                    tooltip: 'Escolher agente no computador',
-                    onSelected: _selectRemoteProvider,
-                    itemBuilder: (context) => [
-                      for (final provider in _agentProviders)
-                        PopupMenuItem<String>(
-                          value: '${provider['id']}',
-                          child: Text('${provider['label']}'),
-                        ),
-                    ],
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        SizedBox(
-                          width: 72,
-                          child: Text(
-                            _agentProviderShortLabel,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: Theme.of(context).colorScheme.primary,
-                            ),
-                          ),
-                        ),
-                        Icon(
-                          Icons.arrow_drop_down_rounded,
-                          color: Theme.of(context).colorScheme.primary,
-                        ),
-                      ],
+          ? PopupMenuButton<String>(
+              enabled: _connected && !_sending,
+              tooltip: 'Escolher agente no computador',
+              onSelected: _selectRemoteProvider,
+              itemBuilder: (context) => [
+                for (final provider in _agentProviders)
+                  PopupMenuItem(
+                    value: '${provider['id']}',
+                    child: Text('${provider['label']}'),
+                  ),
+              ],
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Agente - $_agentProviderShortLabel',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontSize: 16),
                     ),
                   ),
-                ),
-              ],
+                  const Icon(Icons.arrow_drop_down_rounded),
+                ],
+              ),
             )
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 Text(
                   _pageTitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     fontSize: 17,
                     fontWeight: FontWeight.w600,
@@ -3987,89 +4283,91 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               ],
             ),
       actions: [
-        IconButton(
-          onPressed: _chooseTheme,
-          tooltip:
-              'Aparência: tema ${widget.themeMode == ThemeMode.dark ? 'escuro' : 'claro'}',
-          icon: Icon(
-            widget.themeMode == ThemeMode.dark
-                ? Icons.dark_mode_rounded
-                : Icons.light_mode_rounded,
-          ),
-        ),
-        IconButton(
-          onPressed: () async {
-            final enabled = !_speakResponses;
-            setState(() => _speakResponses = enabled);
-            const vault = FlutterSecureStorage();
-            await vault.write(
-              key: 'remote.speakResponses',
-              value: enabled.toString(),
-            );
-            if (!_speakResponses) unawaited(_stopSpeaking());
-          },
-          tooltip: _speakResponses
-              ? 'Desativar respostas em áudio'
-              : 'Ativar respostas em áudio',
-          icon: Icon(
-            _speakResponses
-                ? Icons.volume_up_rounded
-                : Icons.volume_off_rounded,
-          ),
-        ),
         if (_selectedTab == 3)
-          PopupMenuButton<String>(
-            tooltip: 'Conexão com o computador',
-            onSelected: (value) {
-              if (value == 'settings') {
-                _configure();
-              } else if (!_connecting) {
-                _connect();
-              }
-            },
-            itemBuilder: (context) => [
-              PopupMenuItem<String>(
-                value: 'retry',
-                child: Text(
-                  _connected
-                      ? 'Computador conectado'
-                      : 'Conectar ao computador',
-                ),
+          IconButton(
+            tooltip: 'Conversas',
+            onPressed: _connected && !_sending ? _showConversations : null,
+            icon: const Icon(Icons.history),
+          ),
+        PopupMenuButton<String>(
+          tooltip: 'Mais op??es',
+          onSelected: (value) async {
+            switch (value) {
+              case 'theme':
+                await _chooseTheme();
+              case 'audio':
+                setState(() => _speakResponses = !_speakResponses);
+                await const FlutterSecureStorage().write(
+                  key: 'remote.speakResponses',
+                  value: _speakResponses.toString(),
+                );
+                if (!_speakResponses) await _stopSpeaking();
+              case 'retry':
+                if (!_connecting) await _connect();
+              case 'settings':
+                await _configure();
+            }
+          },
+          itemBuilder: (context) => [
+            const PopupMenuItem(value: 'theme', child: Text('Aparência')),
+            PopupMenuItem(
+              value: 'audio',
+              child: Text(
+                _speakResponses
+                    ? 'Desativar respostas em ?udio'
+                    : 'Ativar respostas em ?udio',
               ),
-              const PopupMenuItem<String>(
+            ),
+            const PopupMenuItem(value: 'retry', child: Text('Reconectar')),
+            if (widget.machineApi == null)
+              const PopupMenuItem(
                 value: 'settings',
                 child: Text('Configuração da conexão'),
               ),
-            ],
-            icon: Icon(
-              _connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-              color: _connected
-                  ? const Color(0xff00e676)
-                  : const Color(0xffffab00),
-            ),
-          )
-        else ...[
-          IconButton(
-            onPressed: _connecting ? null : _connect,
-            tooltip: _connected ? 'Computador conectado' : 'Tentar conectar',
-            icon: Icon(
-              _connected ? Icons.cloud_done_rounded : Icons.cloud_off_rounded,
-              color: _connected
-                  ? const Color(0xff00e676)
-                  : const Color(0xffffab00),
-            ),
-          ),
-          IconButton(
-            onPressed: _configure,
-            tooltip: 'Conexão',
-            icon: const Icon(Icons.settings_rounded),
-          ),
-        ],
-        const SizedBox(width: 4),
+          ],
+        ),
       ],
     ),
     body: Column(
       children: [
+        if (widget.onSwitchMachine != null &&
+            MediaQuery.viewInsetsOf(context).bottom == 0)
+          Material(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+              child: Row(
+                children: [
+                  const Icon(Icons.computer, size: 18),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      'Computador ativo: ${widget.machineProfile?.displayName ?? 'Conexao anterior'}',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Trocar computador',
+                    onPressed: _switchMachine,
+                    icon: const Icon(Icons.swap_horiz),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        if (_selectedTab == 3 && MediaQuery.viewInsetsOf(context).bottom == 0)
+          ListTile(
+            dense: true,
+            title: Text(
+              _conversationTitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: TextButton(
+              onPressed: _connected && !_sending ? _showConversations : null,
+              child: const Text('Conversas'),
+            ),
+          ),
         if (_connecting) const LinearProgressIndicator(minHeight: 2),
         if (!_connected || _error != null)
           Material(
@@ -4118,62 +4416,81 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         if (_selectedTab == 3) _agentComposer(),
       ],
     ),
-    bottomNavigationBar: NavigationBar(
-      selectedIndex: _selectedTab,
-      onDestinationSelected: (index) {
-        setState(() {
-          _selectedTab = index;
-          _selectedModuleId = null;
-        });
-        if (index == 4) {
-          unawaited(_openRemotePowerShell());
-        } else {
-          unawaited(_detachRemotePowerShell());
-        }
-      },
-      destinations: [
-        const NavigationDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home_rounded),
-          label: 'Início',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.apps_outlined),
-          selectedIcon: Icon(Icons.apps_rounded),
-          label: 'Módulos',
-        ),
-        NavigationDestination(
-          icon: Badge(
-            isLabelVisible: _activeTasks.isNotEmpty,
-            label: Text('${_activeTasks.length}'),
-            child: const Icon(Icons.sync_outlined),
+    bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
+        ? null
+        : NavigationBar(
+            backgroundColor: _selectedTab == 3
+                ? AgentChatColors(context).background
+                : null,
+            selectedIndex: _selectedTab,
+            onDestinationSelected: (index) {
+              setState(() {
+                _selectedTab = index;
+                _selectedModuleId = null;
+              });
+              if (index == 4) {
+                unawaited(_openRemotePowerShell());
+              } else {
+                unawaited(_detachRemotePowerShell());
+              }
+            },
+            destinations: [
+              const NavigationDestination(
+                icon: Icon(Icons.home_outlined),
+                selectedIcon: Icon(Icons.home_rounded),
+                label: 'Início',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.apps_outlined),
+                selectedIcon: Icon(Icons.apps_rounded),
+                label: 'Módulos',
+              ),
+              NavigationDestination(
+                icon: Badge(
+                  isLabelVisible: _activeTasks.isNotEmpty,
+                  label: Text('${_activeTasks.length}'),
+                  child: const Icon(Icons.sync_outlined),
+                ),
+                selectedIcon: Badge(
+                  isLabelVisible: _activeTasks.isNotEmpty,
+                  label: Text('${_activeTasks.length}'),
+                  child: const Icon(Icons.sync_rounded),
+                ),
+                label: 'Tarefas',
+              ),
+              const NavigationDestination(
+                icon: Icon(Icons.auto_awesome_outlined),
+                selectedIcon: Icon(Icons.auto_awesome_rounded),
+                label: 'Agente',
+              ),
+              if (widget.machineApi == null)
+                const NavigationDestination(
+                  icon: Icon(Icons.terminal_outlined),
+                  selectedIcon: Icon(Icons.terminal_rounded),
+                  label: 'PowerShell',
+                ),
+            ],
           ),
-          selectedIcon: Badge(
-            isLabelVisible: _activeTasks.isNotEmpty,
-            label: Text('${_activeTasks.length}'),
-            child: const Icon(Icons.sync_rounded),
-          ),
-          label: 'Tarefas',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.auto_awesome_outlined),
-          selectedIcon: Icon(Icons.auto_awesome_rounded),
-          label: 'Agente',
-        ),
-        const NavigationDestination(
-          icon: Icon(Icons.terminal_outlined),
-          selectedIcon: Icon(Icons.terminal_rounded),
-          label: 'PowerShell',
-        ),
-      ],
-    ),
   );
 }
 
 class _ChatMessage {
-  const _ChatMessage(this.role, this.text, {this.artifacts = const []});
+  const _ChatMessage(
+    this.role,
+    this.text, {
+    this.artifacts = const [],
+    this.tool,
+  });
+  factory _ChatMessage.fromMap(Map item) => _ChatMessage(
+    '${item['role']}',
+    '${item['text'] ?? ''}',
+    tool: {'tool', 'info', 'thought'}.contains(item['role'])
+        ? Map<String, dynamic>.from(item)
+        : null,
+  );
   final String role;
   final String text;
+  final Map<String, dynamic>? tool;
   final List<Map<String, dynamic>> artifacts;
 }
 

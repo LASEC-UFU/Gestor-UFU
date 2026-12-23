@@ -1,6 +1,9 @@
 package br.ufu.gestor.mobile
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.ActivityNotFoundException
+import android.net.Uri
 import android.speech.tts.TextToSpeech
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.embedding.android.FlutterActivity
@@ -15,6 +18,28 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        YggTransportHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, YggBridge(flutterEngine.dartExecutor.binaryMessenger))
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "br.ufu.gestor.mobile/external-links")
+            .setMethodCallHandler { call, result ->
+                if (call.method != "open") {
+                    result.notImplemented()
+                } else {
+                    val uri = call.argument<String>("url")?.let { Uri.parse(it) }
+                    if (uri == null || uri.scheme !in listOf("https", "http") ||
+                        uri.host.isNullOrBlank() || !uri.userInfo.isNullOrEmpty()) {
+                        result.success(false)
+                    } else {
+                        try {
+                            startActivity(Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
+                            result.success(true)
+                        } catch (_: ActivityNotFoundException) {
+                            result.success(false)
+                        } catch (_: SecurityException) {
+                            result.success(false)
+                        }
+                    }
+                }
+            }
         textToSpeech = TextToSpeech(this, this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
             .setMethodCallHandler { call, result ->
