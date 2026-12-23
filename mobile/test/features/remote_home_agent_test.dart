@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
@@ -137,6 +138,40 @@ void main() {
         ),
         findsOneWidget,
       );
+      api.socket.controller.add(
+        jsonEncode({
+          'type': 'agent_tool',
+          'conversationId': 'desktop',
+          'id': 'tool-synthetic',
+          'name': 'run_command',
+          'input': {'command': 'ajustaHorarios.listar'},
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('ajustaHorarios.listar'), findsOneWidget);
+      expect(find.text('Executando…'), findsOneWidget);
+      api.socket.controller.add(
+        jsonEncode({
+          'type': 'agent_tool_result',
+          'conversationId': 'desktop',
+          'id': 'tool-synthetic',
+          'result': 'Resultado sintético',
+          'isError': true,
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Erro'), findsOneWidget);
+      api.socket.controller.add(
+        jsonEncode({
+          'type': 'agent_tool',
+          'conversationId': 'other',
+          'id': 'tool-other',
+          'name': 'Não deve aparecer',
+          'input': {},
+        }),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Não deve aparecer'), findsNothing);
       await tester.tap(find.byType(TextField));
       await tester.pump();
       tester.view.viewInsets = const FakeViewPadding(bottom: 240);

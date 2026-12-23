@@ -16,6 +16,7 @@ import 'features/machines/machine_hub.dart';
 import 'features/agent/conversation_picker.dart';
 import 'features/agent/agent_timeline.dart';
 import 'features/agent/agent_message.dart';
+import 'features/agent/agent_tool_card.dart';
 import 'core/command_form_values.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
@@ -466,11 +467,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
       final history = await api.history();
       _messages
         ..clear()
-        ..addAll(
-          history.map(
-            (item) => _ChatMessage('${item['role']}', '${item['text']}'),
-          ),
-        );
+        ..addAll(history.map((item) => _ChatMessage.fromMap(item)));
       final agentStatus = await api.agentStatus();
       _sending = agentStatus['busy'] == true;
       if (agentStatus['lastError'] != null)
@@ -584,6 +581,18 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     }
     switch (event['type']) {
       case 'agent_status':
+        if ({'complete', 'failed', 'cancelled'}.contains(event['status'])) {
+          for (var i = 0; i < _messages.length; i++) {
+            final message = _messages[i];
+            if (message.role == 'tool' && message.tool?['running'] == true) {
+              _messages[i] = _ChatMessage(
+                'tool',
+                message.text,
+                tool: {...?message.tool, 'running': false},
+              );
+            }
+          }
+        }
         if (event['status'] == 'processing') {
           _assistantDraft = '';
         }
@@ -625,9 +634,35 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         _messages.add(_ChatMessage('error', '${event['message']}'));
         _sending = false;
       case 'agent_tool':
-        // Tool progress belongs in the activity status, not a new chat bubble
-        // for every call. The final answer remains readable on a small screen.
-        break;
+        if (_assistantDraft.isNotEmpty) {
+          _messages.add(_ChatMessage('assistant', _assistantDraft));
+          _assistantDraft = '';
+        }
+        _messages.add(
+          _ChatMessage.fromMap({
+            ...event,
+            'role': 'tool',
+            'text': event['id'] ?? '',
+            'running': true,
+          }),
+        );
+      case 'agent_tool_result':
+        final index = _messages.lastIndexWhere(
+          (m) => m.role == 'tool' && m.text == '${event['id']}',
+        );
+        if (index >= 0) {
+          final previous = _messages[index];
+          _messages[index] = _ChatMessage(
+            'tool',
+            previous.text,
+            tool: {
+              ...?previous.tool,
+              'result': event['result'],
+              'isError': event['isError'] == true,
+              'running': false,
+            },
+          );
+        }
       case 'approval_required':
         unawaited(_refreshApprovals());
         _messages.add(
@@ -809,7 +844,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                   ..clear()
                   ..addAll(
                     (result['messages'] as List? ?? []).whereType<Map>().map(
-                      (e) => _ChatMessage('${e['role']}', '${e['text']}'),
+                      (e) => _ChatMessage.fromMap(e),
                     ),
                   );
                 _error = null;
@@ -3936,22 +3971,32 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ),
   );
 
-  Widget _agentBubble(_ChatMessage message) => AgentChatMessage(
-    role: message.role,
-    text: message.text,
-    actions: [
-      for (final artifact in message.artifacts)
-        TextButton.icon(
-          onPressed: () => _downloadArtifact(artifact),
-          icon: const Icon(Icons.download_rounded),
-          label: Text(
-            'Baixar ${artifact['name']}',
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
+  Widget _agentBubble(_ChatMessage message) => message.role == 'tool'
+      ? AgentToolCard(
+          name: '${message.tool?['name'] ?? 'Comando'}',
+          input: Map<String, dynamic>.from(
+            message.tool?['input'] as Map? ?? {},
           ),
-        ),
-    ],
-  );
+          result: message.tool?['result']?.toString(),
+          running: message.tool?['running'] == true,
+          isError: message.tool?['isError'] == true,
+        )
+      : AgentChatMessage(
+          role: message.role,
+          text: message.text,
+          actions: [
+            for (final artifact in message.artifacts)
+              TextButton.icon(
+                onPressed: () => _downloadArtifact(artifact),
+                icon: const Icon(Icons.download_rounded),
+                label: Text(
+                  'Baixar ${artifact['name']}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+          ],
+        );
 
   Widget _agentComposer() => SafeArea(
     top: false,
@@ -4310,9 +4355,20 @@ class _RemoteHomePageState extends State<RemoteHomePage>
 }
 
 class _ChatMessage {
-  const _ChatMessage(this.role, this.text, {this.artifacts = const []});
+  const _ChatMessage(
+    this.role,
+    this.text, {
+    this.artifacts = const [],
+    this.tool,
+  });
+  factory _ChatMessage.fromMap(Map item) => _ChatMessage(
+    '${item['role']}',
+    '${item['text'] ?? ''}',
+    tool: item['role'] == 'tool' ? Map<String, dynamic>.from(item) : null,
+  );
   final String role;
   final String text;
+  final Map<String, dynamic>? tool;
   final List<Map<String, dynamic>> artifacts;
 }
 

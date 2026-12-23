@@ -76,14 +76,23 @@ class RemoteAgentService {
               AgentEntryKind.user,
               AgentEntryKind.agent,
               AgentEntryKind.error,
+              AgentEntryKind.tool,
             }.contains(entry.kind))
               {
                 'role': entry.kind == AgentEntryKind.user
                     ? 'user'
                     : entry.kind == AgentEntryKind.agent
                     ? 'assistant'
+                    : entry.kind == AgentEntryKind.tool
+                    ? 'tool'
                     : 'error',
                 'text': entry.text,
+                if (entry.kind == AgentEntryKind.tool) ...{
+                  'name': entry.toolName,
+                  'input': entry.toolInput,
+                  'result': entry.toolResult,
+                  'isError': entry.toolError,
+                },
                 'time': entry.time.toUtc().toIso8601String(),
               },
       ]);
@@ -409,20 +418,53 @@ class RemoteAgentService {
                 'final': false,
               }),
             );
-          case AgentToolEvent(:final name, :final input):
+          case AgentToolEvent(:final id, :final name, :final input):
+            _history.add({
+              'role': 'tool',
+              'text': id,
+              'name': name,
+              'input': input,
+            });
+            current.entries.add(
+              AgentEntry(
+                AgentEntryKind.tool,
+                id,
+                toolName: name,
+                toolInput: input,
+                running: true,
+              ),
+            );
             unawaited(
               onEvent?.call({
                 'type': 'agent_tool',
+                'id': id,
                 'name': name,
                 'input': input,
               }),
             );
-          case AgentToolResultEvent(:final id, :final result):
+          case AgentToolResultEvent(:final id, :final result, :final isError):
+            for (final item in _history.reversed) {
+              if (item['role'] == 'tool' && item['text'] == id) {
+                item['result'] = result;
+                item['isError'] = isError;
+                break;
+              }
+            }
+            for (final entry in current.entries.reversed) {
+              if (entry.kind == AgentEntryKind.tool && entry.text == id) {
+                entry
+                  ..toolResult = result
+                  ..toolError = isError
+                  ..running = false;
+                break;
+              }
+            }
             unawaited(
               onEvent?.call({
                 'type': 'agent_tool_result',
                 'id': id,
                 'result': result,
+                'isError': isError,
               }),
             );
           case AgentThinkingEvent():
