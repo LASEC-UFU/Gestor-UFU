@@ -10,8 +10,96 @@ import 'package:gestor_ufu/data/services/ai_agent/agent_settings.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_skills.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
+import 'package:gestor_ufu/data/services/ai_agent/agent_history.dart';
+import 'package:gestor_ufu/data/services/ai_agent/agent_conversation_store.dart';
+import 'package:gestor_ufu/data/services/shared_preferences_sync_service.dart';
+import 'package:gestor_ufu/platform/services/session_lease.dart';
+import 'package:gestor_remote_core/pairing.dart';
 
 class RemoteAgentService {
+  RemoteAgentService({AgentConversationStore? conversations, File? stateFile})
+    : _conversations = conversations ?? AgentConversationStore.instance,
+      _customStateFile = stateFile;
+  final AgentConversationStore _conversations;
+  final File? _customStateFile;
+  final _lease = SessionLease(
+    SharedPreferencesSyncService.configuredFolderPath,
+  );
+  AgentConversation? _conversation;
+  bool _changing = false;
+  String? _pendingContext;
+  String? get conversationId => _conversation?.id;
+  Future<List<Map<String, Object?>>> conversations() =>
+      _conversations.summaries();
+  Map<String, Object?> get conversationView => {
+    'id': conversationId,
+    'title': _conversation?.title ?? 'Nova conversa',
+    'provider': _remoteProvider?.name,
+    'messages': history,
+  };
+  Future<Map<String, Object?>> openConversation(String? id) async {
+    if (_busy || _changing)
+      throw AgentException(
+        'Aguarde o agente concluir antes de trocar de conversa.',
+      );
+    _changing = true;
+    try {
+      final loaded = id == null ? null : await _conversations.load(id);
+      if (id != null && loaded == null)
+        throw AgentException('Conversa não encontrada neste computador.');
+      await _backend?.dispose();
+      await _mcp?.stop();
+      _backend = null;
+      _mcp = null;
+      _conversation = loaded;
+      _savedBackendState = loaded?.state ?? {};
+      _pendingContext = null;
+      _remoteProvider = loaded == null
+          ? _remoteProvider
+          : AgentProvider.values.firstWhere((p) => p.name == loaded.provider);
+      _replaceHistory(loaded);
+      _stateLoaded = true;
+      await _persistState(saveConversation: false);
+      return conversationView;
+    } finally {
+      _changing = false;
+    }
+  }
+
+  void _replaceHistory(AgentConversation? conversation) {
+    _history
+      ..clear()
+      ..addAll([
+        if (conversation != null)
+          for (final entry in conversation.entries)
+            if ({
+              AgentEntryKind.user,
+              AgentEntryKind.agent,
+              AgentEntryKind.error,
+            }.contains(entry.kind))
+              {
+                'role': entry.kind == AgentEntryKind.user
+                    ? 'user'
+                    : entry.kind == AgentEntryKind.agent
+                    ? 'assistant'
+                    : 'error',
+                'text': entry.text,
+                'time': entry.time.toUtc().toIso8601String(),
+              },
+      ]);
+  }
+
+  Future<List<Map<String, Object?>>> messageHistory() async {
+    if (!_stateLoaded) await _loadState();
+    if (!_busy && !_changing && _conversation != null) {
+      final latest = await _conversations.load(_conversation!.id);
+      if (latest != null && latest.revision != _conversation!.revision) {
+        await openConversation(latest.id);
+      }
+    }
+    return history;
+  }
+
   AgentBackend? _backend;
   AgentMcpServer? _mcp;
   final _approvals = <String, _RemoteApproval>{};
@@ -22,21 +110,30 @@ class RemoteAgentService {
   String? _lastError;
   final _history = <Map<String, Object?>>[];
   Map<String, dynamic> _savedBackendState = const {};
-  File get _stateFile => File(
-    p.join(
-      Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
-      'GestorUFU',
-      'RemoteFiles',
-      'agent-state.json',
-    ),
-  );
+  File get _stateFile =>
+      _customStateFile ??
+      File(
+        p.join(
+          Platform.environment['LOCALAPPDATA'] ?? Directory.systemTemp.path,
+          'GestorUFU',
+          'RemoteFiles',
+          'agent-state.json',
+        ),
+      );
   Future<void> Function(Map<String, Object?> event)? onEvent;
-  bool get busy => _busy;
+  bool get busy => _busy || _changing;
+  bool get canAcceptMessage =>
+      !busy &&
+      (_conversation == null ||
+          !_conversations.heldByOther(_conversation!.id, 'remote'));
   Future<Map<String, Object?>> configuration() async {
     if (!_stateLoaded) await _loadState();
     final settings = await AgentSettings.load();
     return {
       'provider': (_remoteProvider ?? settings.provider).name,
+      'conversationId': conversationId,
+      'conversationTitle': _conversation?.title,
+      'conversationHistory': true,
       'providers': [
         for (final provider in AgentProvider.values)
           {
@@ -49,7 +146,7 @@ class RemoteAgentService {
   }
 
   Future<void> selectProvider(String id) async {
-    if (_busy) {
+    if (_busy || _changing) {
       throw AgentException('Aguarde a tarefa atual antes de trocar de agente.');
     }
     final provider = AgentProvider.values.where((item) => item.name == id);
@@ -64,6 +161,8 @@ class RemoteAgentService {
     _backend = null;
     _mcp = null;
     _savedBackendState = const {};
+    _conversation = null;
+    _history.clear();
     _remoteProvider = provider.first;
     await _persistState();
   }
@@ -96,9 +195,16 @@ class RemoteAgentService {
     if (_backend != null) return;
     if (!_stateLoaded) await _loadState();
     final settings = await AgentSettings.load();
-    final provider = _remoteProvider ?? settings.provider;
+    final provider = _conversation == null
+        ? (_remoteProvider ?? settings.provider)
+        : AgentProvider.values.firstWhere(
+            (item) => item.name == _conversation!.provider,
+          );
+    _remoteProvider = provider;
     // A conta selecionada na aba Agente, se for deste provedor.
-    final account = provider == settings.provider
+    final account = _conversation != null
+        ? AgentAccount(id: _conversation!.effectiveAccount, provider: provider)
+        : provider == settings.provider
         ? settings.selectedAccount
         : AgentAccount.standard(provider);
     final mode = settings.modeOf(account.id);
@@ -166,11 +272,35 @@ class RemoteAgentService {
     }
     backend
       ..access = AgentAccess.gestor
+      ..allowNativeTools = false
       ..toolFilter = _gestorTools
       ..profileEnvironment = account.environment
       ..effort = settings.effort
-      ..systemPrompt = AgentSkills.systemPrompt(AgentSkills.general);
-    backend.restoreState(_savedBackendState);
+      ..systemPrompt = AgentSkills.systemPrompt(
+        _conversation?.skill ?? AgentSkills.general,
+      );
+    final conversation = _conversation;
+    var native = _savedBackendState.isNotEmpty;
+    if (conversation != null) {
+      native = conversation.canRestoreNative(
+        currentMode: mode.name,
+        currentAccount: account.id,
+        currentMachine: Platform.localHostname,
+      );
+      if (native && backend is CliAgentBackend) {
+        final session = conversation.state['sessionId'];
+        native =
+            (conversation.state['machine'] == null ||
+                conversation.state['machine'] == Platform.localHostname) &&
+            session is String &&
+            await backend.canResume(session);
+      }
+      if (!native && conversation.hasMessages) {
+        _pendingContext =
+            '<historico_da_conversa>\n${conversation.transcript()}\n</historico_da_conversa>\n\n';
+      }
+    }
+    if (native) backend.restoreState(_savedBackendState);
     _backend = backend;
   }
 
@@ -178,7 +308,7 @@ class RemoteAgentService {
     if (text.trim().isEmpty) {
       throw AgentException('Diga ou escreva uma solicitação.');
     }
-    if (_busy) {
+    if (_busy || _changing) {
       throw AgentException(
         'O Agente já está atendendo outra solicitação neste celular.',
       );
@@ -186,7 +316,58 @@ class RemoteAgentService {
     _busy = true;
     _cancelRequested = false;
     _lastError = null;
+    String? lockedId;
     try {
+      if (!_stateLoaded) await _loadState();
+      if (_conversation == null) {
+        final settings = await AgentSettings.load();
+        final provider = _remoteProvider ?? settings.provider;
+        final account = provider == settings.provider
+            ? settings.selectedAccount
+            : AgentAccount.standard(provider);
+        _conversation = AgentConversation(
+          id: newDeviceId(),
+          provider: provider.name,
+          mode: settings.modeOf(account.id).name,
+          account: account.id,
+          entries: [
+            for (final item in _history)
+              AgentEntry(
+                item['role'] == 'user'
+                    ? AgentEntryKind.user
+                    : AgentEntryKind.agent,
+                '${item['text'] ?? ''}',
+              ),
+          ],
+        );
+      }
+      final conversation = _conversation!;
+      if (!_conversations.acquire(conversation.id, 'remote')) {
+        throw AgentException(
+          'Esta conversa está respondendo no computador. Aguarde a conclusão.',
+        );
+      }
+      lockedId = conversation.id;
+      final elsewhere = await _lease.openElsewhere('agente', conversation.id);
+      if (elsewhere != null)
+        throw AgentException(
+          'Esta conversa está aberta em ${elsewhere.machine}. Libere-a lá antes de continuar.',
+        );
+      await _lease.take(
+        'agente',
+        conversation.id,
+        onLost: (_) => unawaited(cancel()),
+      );
+      final latest = await _conversations.load(conversation.id);
+      if (latest != null && latest.revision != conversation.revision) {
+        await _backend?.dispose();
+        await _mcp?.stop();
+        _backend = null;
+        _mcp = null;
+        _conversation = latest;
+        _savedBackendState = latest.state;
+        _replaceHistory(latest);
+      }
       await _connect();
       if (_cancelRequested) return false;
       final output = StringBuffer();
@@ -195,8 +376,18 @@ class RemoteAgentService {
         'text': text.trim(),
         'time': DateTime.now().toUtc().toIso8601String(),
       });
+      final current = _conversation!;
+      if (current.title.isEmpty)
+        current.title = text
+            .trim()
+            .split('\n')
+            .first
+            .substring(0, text.trim().split('\n').first.length.clamp(0, 100));
+      current.entries.add(AgentEntry(AgentEntryKind.user, text.trim()));
       await _persistState();
-      await _backend!.send(text.trim(), const [], (event) {
+      final prompt = '${_pendingContext ?? ''}${text.trim()}';
+      _pendingContext = null;
+      await _backend!.send(prompt, const [], (event) {
         switch (event) {
           case AgentTextEvent(:final text):
             output
@@ -253,7 +444,9 @@ class RemoteAgentService {
         'text': output.toString().trim(),
         'time': DateTime.now().toUtc().toIso8601String(),
       });
-      if (_history.length > 100) _history.removeRange(0, _history.length - 100);
+      current.entries.add(
+        AgentEntry(AgentEntryKind.agent, output.toString().trim()),
+      );
       await _persistState();
       return true;
     } catch (error) {
@@ -261,6 +454,10 @@ class RemoteAgentService {
       _lastError = '$error';
       rethrow;
     } finally {
+      if (lockedId != null) {
+        _conversations.release(lockedId, 'remote');
+        await _lease.release('agente', lockedId);
+      }
       _busy = false;
       _cancelRequested = false;
     }
@@ -290,9 +487,18 @@ class RemoteAgentService {
       final data = Map<String, dynamic>.from(
         jsonDecode(await _stateFile.readAsString()) as Map,
       );
-      _savedBackendState = Map<String, dynamic>.from(
-        data['backend'] as Map? ?? const {},
-      );
+      final id = data['conversationId'] as String?;
+      if (id != null) {
+        final loaded = await _conversations.load(id);
+        if (loaded != null) {
+          _conversation = loaded;
+          _savedBackendState = loaded.state;
+        }
+      }
+      if (_conversation == null)
+        _savedBackendState = Map<String, dynamic>.from(
+          data['backend'] as Map? ?? const {},
+        );
       final providerId = data['provider'] as String?;
       _remoteProvider = null;
       for (final provider in AgentProvider.values) {
@@ -305,6 +511,7 @@ class RemoteAgentService {
             (e) => Map<String, Object?>.from(e),
           ),
         );
+      if (_conversation != null) _replaceHistory(_conversation);
     } catch (_) {
       _history.clear();
       _savedBackendState = const {};
@@ -313,13 +520,23 @@ class RemoteAgentService {
     }
   }
 
-  Future<void> _persistState() async {
+  Future<void> _persistState({bool saveConversation = true}) async {
+    final conversation = _conversation;
+    if (saveConversation && conversation != null && conversation.hasMessages) {
+      conversation.updatedAt = DateTime.now();
+      conversation.state = {
+        ...(_backend?.saveState() ?? _savedBackendState),
+        'machine': Platform.localHostname,
+      };
+      await _conversations.save(conversation, owner: 'remote');
+    }
     try {
       await _stateFile.parent.create(recursive: true);
       final temporary = File('${_stateFile.path}.tmp');
       await temporary.writeAsString(
         jsonEncode({
           'history': _history,
+          'conversationId': conversationId,
           if (_remoteProvider != null) 'provider': _remoteProvider!.name,
           'backend': _backend?.saveState() ?? _savedBackendState,
         }),

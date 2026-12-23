@@ -11,6 +11,7 @@ import 'package:gestor_ufu/data/services/ai_agent/agent_files.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_history.dart';
+import 'package:gestor_ufu/data/services/ai_agent/agent_conversation_store.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_skills.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_templates.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_tools.dart';
@@ -57,6 +58,23 @@ class AgentDataHost {
           ? Map<String, dynamic>.from(call.arguments as Map)
           : <String, dynamic>{};
       switch (call.method) {
+        case 'conversationTurnAcquire':
+          return AgentConversationStore.instance.acquire(
+            '${args['id']}',
+            'desktop',
+          );
+        case 'conversationTurnRelease':
+          AgentConversationStore.instance.release('${args['id']}', 'desktop');
+          return true;
+        case 'historySaveChecked':
+          final conversation = AgentConversation.fromJson(
+            Map<String, dynamic>.from(jsonDecode('${args['json']}') as Map),
+          );
+          if (conversation.id != args['id'])
+            throw const FormatException('Conversa inconsistente.');
+          conversation.revision = args['revision'] as String?;
+          await AgentConversationStore.instance.save(conversation);
+          return conversation.revision;
         case 'tool':
           return runTool(
             args['name'] as String,

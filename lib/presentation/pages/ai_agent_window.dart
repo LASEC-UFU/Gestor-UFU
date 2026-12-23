@@ -1447,15 +1447,52 @@ class _AiAgentPageState extends State<AiAgentPage> {
     await _deliver(s, text, attachments);
   }
 
-  /// Entrega a mensagem ao agente da aba [s] e acompanha a resposta.
+  /// The main engine owns the turn lock across desktop and Android.
   Future<void> _deliver(
     _Session s,
     String text,
     List<AgentAttachment> attachments,
   ) async {
+    final acquired = await _host.invokeMethod<bool>('conversationTurnAcquire', {
+      'id': s.conv.id,
+    });
+    if (acquired != true) {
+      _info('Esta conversa está respondendo no celular. Aguarde a conclusão.');
+      if (_input.text.isEmpty) _input.text = text;
+      if (mounted) setState(() => _attachments.insertAll(0, attachments));
+      return;
+    }
+    var delivered = false;
+    try {
+      final latest = await AgentHistory.load(s.conv.id);
+      if (latest != null && latest.revision != s.conv.revision) {
+        if (s.backend != null) await _restoreInto(s, s.backend!, latest);
+        if (mounted) setState(() => s.conv = latest);
+      }
+      delivered = await _deliverOwned(s, text, attachments);
+    } catch (error) {
+      if (mounted) {
+        if (_input.text.isEmpty) _input.text = text;
+        setState(() => _attachments.insertAll(0, attachments));
+        _info('Não foi possível preparar a conversa: $error');
+      }
+    } finally {
+      await _host.invokeMethod<bool>('conversationTurnRelease', {
+        'id': s.conv.id,
+      });
+    }
+    if (delivered && !s.limitHit) _deliverQueue(s);
+  }
+
+  /// Entrega a mensagem ao agente da aba [s] e acompanha a resposta.
+  Future<bool> _deliverOwned(
+    _Session s,
+    String text,
+    List<AgentAttachment> attachments,
+  ) async {
     final backend = s.backend;
-    if (backend == null) return;
-    if (!await _holdConversation(s)) return;
+    if (backend == null) return false;
+    if (!await _holdConversation(s)) return false;
     final prompt = text.isEmpty
         ? 'Analise os anexos e proponha como usá-los no Gestor UFU.'
         : text;
@@ -1535,7 +1572,7 @@ class _AiAgentPageState extends State<AiAgentPage> {
       if (identical(s, _s)) _inputFocus.requestFocus();
     }
     // Limite da conta: a fila fica esperando (o usuário escolhe outra conta).
-    if (!s.limitHit) _deliverQueue(s);
+    return true;
   }
 
   /// Mensagens de erro dos provedores quando a conta fica sem tokens/cota.

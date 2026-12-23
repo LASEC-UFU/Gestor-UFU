@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:gestor_remote_core/pairing.dart';
+import 'package:gestor_remote_core/remote_file_contract.dart';
 import 'package:gestor_ufu/platform/remote/yggstack_agent.dart';
 
 import 'package:gestor_ufu/data/services/ai_agent/agent_backends.dart';
@@ -48,22 +49,6 @@ class RemoteAccessServer {
   final _pairedSockets = <WebSocket, Timer>{};
   DateTime _enrollmentWindow = DateTime.fromMillisecondsSinceEpoch(0);
   int _enrollmentAttempts = 0;
-  static const _uploadInputFields = <String, Set<String>>{
-    'moodle.importarPlanilha': {'path'},
-    'diario.importarPlanilha': {'path'},
-    'diario.carregarJson': {'path'},
-    'ajustaHorarios.importarPlanilha': {'path'},
-    'planosEnsino.importarWord': {'path'},
-    'planosEnsino.importarBackup': {'path'},
-    'planosTrabalho.importarPlanilha': {'path'},
-    'planosTrabalho.preencherPlanilha': {'modelopath'},
-    'planosTrabalho.salvarCadastro': {'pdfpath'},
-    'planosTrabalho.inserirNoSei': {'pdfpath'},
-    'equivalencia.importarCurriculo': {'path'},
-    'equivalencia.importarAnalise': {'path'},
-    'progressao.anexarComprovante': {'path'},
-    'progressao.lancar': {'comprovante'},
-  };
 
   HttpServer? _server;
   Future<void> Function()? onDataChanged;
@@ -112,6 +97,9 @@ class RemoteAccessServer {
         (request) => unawaited(_handle(request, private: true)),
       );
       await _overlay.start(_privateServer!.port);
+      agent
+        ..onEvent = _broadcastAgent
+        ..executeCommand = _runAgentCommand;
       return null;
     } catch (_) {
       await _privateServer?.close(force: true);
@@ -174,7 +162,7 @@ class RemoteAccessServer {
         context,
       );
       agent
-        ..onEvent = _broadcast
+        ..onEvent = _broadcastAgent
         ..executeCommand = _runAgentCommand;
       _server!.listen((request) => unawaited(_handle(request)));
       await _ensureToken();
@@ -370,15 +358,7 @@ class RemoteAccessServer {
     }
     try {
       final path = request.uri.path;
-      if (restricted &&
-          (path == '/api/v1/powershell' ||
-              (path.startsWith('/api/v1/agent/') &&
-                  !{
-                    '/api/v1/agent/config',
-                    '/api/v1/agent/history',
-                    '/api/v1/agent/status',
-                    '/api/v1/agent/approvals',
-                  }.contains(path)))) {
+      if (restricted && path == '/api/v1/powershell') {
         await _json(request.response, HttpStatus.forbidden, {
           'error':
               'Esta capacidade genérica não está disponível pelo acesso privado.',
@@ -469,8 +449,41 @@ class RemoteAccessServer {
         await _downloadFile(request, downloadMatch.group(1)!);
         return;
       }
+      if (request.method == 'GET' && path == '/api/v1/agent/conversations') {
+        await _json(request.response, HttpStatus.ok, {
+          'conversations': await agent.conversations(),
+        });
+        return;
+      }
+      if (request.method == 'POST' && path == '/api/v1/agent/conversation') {
+        final body = await _readJson(request);
+        final id = body['id'];
+        if (id != null && id is! String)
+          throw const FormatException('Conversa inválida.');
+        try {
+          await _json(
+            request.response,
+            HttpStatus.ok,
+            await agent.openConversation(id as String?),
+          );
+        } on AgentException catch (error) {
+          await _json(request.response, HttpStatus.conflict, {
+            'error': '$error',
+          });
+        }
+        return;
+      }
       if (request.method == 'POST' && path == '/api/v1/agent/message') {
         final body = await _readJson(request);
+        if (!agent.canAcceptMessage ||
+            (body.containsKey('conversationId') &&
+                body['conversationId'] != agent.conversationId)) {
+          await _json(request.response, HttpStatus.conflict, {
+            'error':
+                'A conversa está ocupada ou mudou. Atualize antes de enviar.',
+          });
+          return;
+        }
         final message = body['text'];
         if (message is! String ||
             message.trim().isEmpty ||
@@ -537,13 +550,14 @@ class RemoteAccessServer {
       }
       if (request.method == 'GET' && path == '/api/v1/agent/history') {
         await _json(request.response, HttpStatus.ok, {
-          'messages': agent.history,
+          'messages': await agent.messageHistory(),
         });
         return;
       }
       if (request.method == 'GET' && path == '/api/v1/agent/status') {
         await _json(request.response, HttpStatus.ok, {
           'busy': agent.busy,
+          'conversationId': agent.conversationId,
           'lastError': agent.lastError,
           'pendingApprovals': agent.pendingApprovals,
         });
@@ -700,17 +714,23 @@ class RemoteAccessServer {
 
   Future<void> _runAgentMessage(String text) async {
     try {
-      await _broadcast({'type': 'agent_status', 'status': 'processing'});
+      await _broadcastAgent({'type': 'agent_status', 'status': 'processing'});
       final completed = await agent.send(text);
-      await _broadcast({
+      await _broadcastAgent({
         'type': 'agent_status',
         'status': completed ? 'complete' : 'cancelled',
       });
     } catch (error) {
-      await _broadcast({'type': 'agent_error', 'message': '$error'});
-      await _broadcast({'type': 'agent_status', 'status': 'failed'});
+      await _broadcastAgent({'type': 'agent_error', 'message': '$error'});
+      await _broadcastAgent({'type': 'agent_status', 'status': 'failed'});
     }
   }
+
+  Future<void> _broadcastAgent(Map<String, Object?> event) => _broadcast({
+    ...event,
+    'conversationId': agent.conversationId,
+    'conversationTitle': agent.conversationView['title'],
+  });
 
   Future<bool> _authorized(HttpRequest request) async {
     final device = request.headers.value('X-Gestor-Device');
@@ -940,6 +960,13 @@ class RemoteAccessServer {
       await _persistTasks();
       await _broadcast({'type': 'task', 'task': task.toJson()});
       final preparedInput = _resolveUploadedPaths(input, command.id);
+      final outputs = remoteOutputFields[command.id];
+      if (outputs != null) {
+        final folder = Directory(p.join(_localRoot.path, 'generated', task.id));
+        await folder.create(recursive: true);
+        for (final output in outputs.entries)
+          preparedInput[output.key] = p.join(folder.path, output.value);
+      }
       if (command.id == 'planosTrabalho.salvarCadastro') {
         final uploadedPath = preparedInput['pdfPath'];
         if (uploadedPath is String &&
@@ -1017,7 +1044,20 @@ class RemoteAccessServer {
     String error(String message) => jsonEncode({'ok': false, 'error': message});
 
     if (!running) return error('O serviço remoto foi desativado.');
+    if (_hasClientPath(input, commandId))
+      return error(
+        'Use um arquivo enviado pelo celular; caminhos livres não são aceitos pelo acesso remoto.',
+      );
     final command = ModuleRegistry.instance.commandById(commandId);
+    if (ModuleRegistry.instance.modules.any(
+      (module) =>
+          module.id == 'inserir-documentos-sei' &&
+          module.commands.any((c) => c.id == commandId),
+    )) {
+      return error(
+        'Automação Web genérica não está habilitada pelo acesso remoto.',
+      );
+    }
     if (command == null) return error('Comando inexistente: $commandId.');
     if (!command.remoteEnabled) {
       return error('Esta ação não está disponível para execução remota.');
@@ -1127,14 +1167,8 @@ class RemoteAccessServer {
     if (value is Map) {
       for (final entry in value.entries) {
         final key = '${entry.key}'.toLowerCase();
-        final fileField =
-            key.contains('path') ||
-            key.contains('file') ||
-            key.contains('arquivo') ||
-            key.contains('folder') ||
-            key.contains('pasta') ||
-            key == 'comprovante';
-        final permitted = _uploadInputFields[commandId]?.contains(key) == true;
+        final fileField = isRemotePathField(key);
+        final permitted = remoteUploadFields[commandId]?.contains(key) == true;
         if (fileField &&
             entry.value is String &&
             (!permitted || !(entry.value as String).startsWith('upload://'))) {
@@ -1152,7 +1186,7 @@ class RemoteAccessServer {
     Object? resolve(Object? value, {String? key}) {
       if (value is String && value.startsWith('upload://')) {
         if (key == null ||
-            !(_uploadInputFields[commandId]?.contains(key) ?? false)) {
+            !(remoteUploadFields[commandId]?.contains(key) ?? false)) {
           throw const CommandException(
             'arquivo_nao_permitido',
             'Este comando nÃ£o aceita arquivo enviado nesse campo.',
@@ -1216,6 +1250,7 @@ class RemoteAccessServer {
       '.jpg',
       '.jpeg',
       '.zip',
+      '.ofx',
     };
     if (extension.isEmpty || !allowed.contains(extension)) {
       await _json(request.response, HttpStatus.unsupportedMediaType, {

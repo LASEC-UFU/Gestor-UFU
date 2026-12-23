@@ -410,18 +410,49 @@ class RemoteApi implements MachineSession {
     return response.bodyBytes;
   }
 
-  Future<void> sendAgentMessage(String text) async {
+  Future<void> sendAgentMessage(String text, {String? conversationId}) async {
     final response = await _request(
       'POST',
       '/api/v1/agent/message',
       headers: _headers,
-      body: jsonEncode({'text': text}),
+      body: jsonEncode({'text': text, 'conversationId': conversationId}),
       timeout: const Duration(seconds: 20),
     );
     if (response.statusCode != 202) {
       final data = jsonDecode(response.body) as Map;
       throw HttpException('${data['error'] ?? response.statusCode}');
     }
+  }
+
+  Future<List<Map<String, dynamic>>> agentConversations() async {
+    final response = await _request(
+      'GET',
+      '/api/v1/agent/conversations',
+      headers: _headers,
+    );
+    if (response.statusCode != 200)
+      throw const HttpException(
+        'Atualize o Gestor no computador para acessar as conversas.',
+      );
+    final data = jsonDecode(response.body) as Map;
+    return (data['conversations'] as List)
+        .map((e) => Map<String, dynamic>.from(e as Map))
+        .toList();
+  }
+
+  Future<Map<String, dynamic>> openAgentConversation(String? id) async {
+    final response = await _request(
+      'POST',
+      '/api/v1/agent/conversation',
+      headers: _headers,
+      body: jsonEncode({'id': id}),
+    );
+    final data = Map<String, dynamic>.from(jsonDecode(response.body) as Map);
+    if (response.statusCode != 200)
+      throw HttpException(
+        '${data['error'] ?? 'Não foi possível abrir a conversa.'}',
+      );
+    return data;
   }
 
   Future<Map<String, dynamic>> agentConfiguration() async {
