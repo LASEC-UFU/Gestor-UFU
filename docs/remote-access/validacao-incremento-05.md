@@ -27,7 +27,7 @@ isolados; o controle de um turno por conversa continua valendo.
 
 PASS: 10 testes desktop, incluindo dono das prévias, revisão durável inalterada,
 descarte ao liberar, snapshot por ID sem mudar seleção, atividades e supressão
-da retransmissão quando a revisão não muda. PASS: 11 testes mobile, incluindo
+da retransmissão quando a revisão não muda. PASS: 13 testes mobile, incluindo
 nomes de atividades, 320px/fonte1.6, Markdown, eventos e mensagem enviada no PC
 aparecendo por atualização automática sem apagar rascunho ou duplicar mensagem.
 Análise estática dos arquivos desktop alterados sem erros ou warnings;
@@ -37,6 +37,11 @@ Testes usam dados sintéticos. Não foi enviada mensagem ao provedor real nem
 lido histórico pessoal pelas ferramentas. A validação física bidirecional
 depende de abrir o novo Windows e escolher a mesma conversa no Android.
 Não foi declarada sincronização entre computadores desligados ou sem rota.
+
+Dois testes adicionais validam o caminho da API sem query string, compatível
+com a allowlist nativa Go já existente, e recusam traversal, troca de destino
+e revisão livre. Nenhuma permissão da bridge foi ampliada. A leitura utiliza
+`/api/v1/agent/conversation-view/<id>/<revisão-ou-initial>`.
 
 Pacotes previstos: Android1.1.103/code104 e Windows em
 `build/android-chat-sync/Release`. Contas Pessoais continua separado deste pacote.

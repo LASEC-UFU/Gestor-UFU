@@ -473,15 +473,18 @@ class RemoteAccessServer {
         }
         return;
       }
-      if (request.method == 'GET' && path == '/api/v1/agent/conversation') {
-        final id = request.uri.queryParameters['id'];
-        if (id == null) throw const FormatException('Conversa inválida.');
+      final conversationViewMatch = RegExp(
+        r'^/api/v1/agent/conversation-view/([A-Za-z0-9._-]{1,160})/(initial|[a-f0-9]{64})$',
+      ).firstMatch(path);
+      if (request.method == 'GET' && conversationViewMatch != null) {
+        final id = conversationViewMatch.group(1)!;
+        final revision = conversationViewMatch.group(2)!;
         await _json(
           request.response,
           HttpStatus.ok,
           await agent.snapshot(
             id,
-            revision: request.uri.queryParameters['revision'],
+            revision: revision == 'initial' ? null : revision,
           ),
         );
         return;

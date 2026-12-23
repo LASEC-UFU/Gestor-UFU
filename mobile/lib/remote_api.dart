@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'features/agent/conversation_snapshot.dart';
 import 'dart:math';
 import 'dart:typed_data';
 
@@ -459,12 +460,9 @@ class RemoteApi implements MachineSession {
     String id, {
     String? revision,
   }) async {
-    final query = Uri(
-      queryParameters: {'id': id, if (revision != null) 'revision': revision},
-    ).query;
     final response = await _request(
       'GET',
-      '/api/v1/agent/conversation?$query',
+      agentSnapshotPath(id, revision),
       headers: _headers,
       timeout: const Duration(seconds: 10),
     );
