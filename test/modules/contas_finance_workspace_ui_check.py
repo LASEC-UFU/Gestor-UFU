@@ -158,6 +158,35 @@ with sync_playwright() as p:
     assert page.locator('#commandPanel').bounding_box()['x'] >= 0
     page.keyboard.press('Escape')
     page.screenshot(path=str(output / 'painel-compacto.png'))
+    # Three nested levels indent handles and labels together, keeping months aligned.
+    nested = fixture()
+    active = nested['sheets'][1]
+    active['panelParents']['36'] = 32
+    active['panelEnds']['32'] = 42
+    active['collapsed'] = [r for r in active['collapsed'] if r not in [19,32,36]]
+    page.set_viewport_size({'width':1500,'height':980})
+    page.evaluate('(data)=>loadBook(data)', nested)
+    untouched = page.evaluate('JSON.stringify(book.data)')
+    for zoom in [100,130]:
+        page.evaluate('(zoom)=>setSheetZoom(zoom)', zoom)
+        handles = []
+        months = []
+        for row,depth in [(19,0),(32,1),(36,2),(37,3)]:
+            label = page.locator(f'[data-r="{row}"][data-c="3"]')
+            assert label.evaluate('(el)=>Number(el.parentElement.dataset.hierarchyDepth)') == depth
+            padding = label.evaluate('(el)=>parseFloat(getComputedStyle(el).paddingLeft)')
+            assert abs(padding-(12+depth*14)*zoom/100) < 0.1
+            handles.append(page.locator(f'[data-row-index="{row}"]').bounding_box()['x'])
+            months.append(page.locator(f'[data-r="{row}"][data-c="5"]').bounding_box()['x'])
+        assert all(abs(handles[i]-handles[0]-i*14*zoom/100)<0.1 for i in range(4))
+        assert max(months)-min(months) < 0.1
+    page.evaluate('setSheetZoom(100)')
+    page.locator('[data-r="32"][data-c="2"]').click()
+    assert page.locator('[data-r="36"][data-c="3"]').count() == 0
+    page.locator('[data-r="32"][data-c="2"]').click()
+    assert page.locator('[data-r="36"][data-c="3"]').is_visible()
+    assert page.evaluate('JSON.stringify(book.data)') == untouched
+    page.screenshot(path=str(output / 'cards-recuo-hierarquico.png'))
     assert not errors, errors
     browser.close()
     print('PASS: painel financeiro, composição, tipos, menus, edição, navegação, clipboard, cards e persistência.')
