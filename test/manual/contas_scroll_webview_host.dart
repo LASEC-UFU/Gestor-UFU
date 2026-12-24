@@ -1,0 +1,38 @@
+// Manual native wheel check. This host never opens the Gestor database.
+// flutter run -d windows -t test/manual/contas_scroll_webview_host.dart
+import 'dart:io';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:webview_windows/webview_windows.dart';
+
+void main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+  await WebviewController.initializeEnvironment(
+    userDataPath: '${Directory.systemTemp.path}/GestorUFUWheelSynthetic',
+  );
+  final controller = WebviewController();
+  await controller.initialize();
+  controller.webMessage.listen((message) {
+    if (message is Map && message['type'] == 'ready') {
+      controller.executeScript('''
+        actions.new();
+        book.addPanel('Teste de rolagem',
+          Array.from({length:100},(_,i)=>'Linha sintetica '+i),'#fff','#172033');
+        render();
+      ''');
+    }
+  });
+  final html = await rootBundle.loadString('assets/contas/editor.html');
+  final engine = await rootBundle.loadString('assets/contas/engine.js');
+  await controller.loadStringContent(html.replaceFirst('/*ENGINE*/', engine));
+  runApp(
+    MaterialApp(
+      home: Scaffold(
+        appBar: AppBar(
+          title: const Text('TESTE SINTÉTICO — rolagem WebView Gestor'),
+        ),
+        body: Webview(controller),
+      ),
+    ),
+  );
+}

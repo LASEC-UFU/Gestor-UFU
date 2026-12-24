@@ -89,6 +89,23 @@ with sync_playwright() as p:
     assert position() == [200, 100], position()
     assert page.evaluate('JSON.stringify(book.data)') == original
     assert page.locator('[data-note-field=value]').input_value() == '123,45'
+    # Reproduce the embedded plugin's native POINT{0,0}, outside the grid.
+    reset()
+    def native_origin_wheel(delta=100):
+        return page.evaluate("""delta=>{
+          const e=new WheelEvent('wheel',{deltaY:delta,clientX:0,clientY:0,
+              bubbles:true,cancelable:true});
+          document.elementFromPoint(0,0).dispatchEvent(e);return e.defaultPrevented;
+        }""", delta)
+    assert native_origin_wheel()
+    assert position() == [0, 100], position()
+    page.keyboard.down('Alt')
+    assert native_origin_wheel()
+    assert position() == [100, 100], position()
+    page.keyboard.up('Alt')
+    page.mouse.move(20, 200)  # Command area must not move the grid.
+    assert not native_origin_wheel()
+    assert position() == [100, 100], position()
     assert not errors, errors
     browser.close()
     print('PASS: roda vertical, Alt horizontal, reverso, Shift, trackpad, linhas/paginas, campos e rascunho preservados.')

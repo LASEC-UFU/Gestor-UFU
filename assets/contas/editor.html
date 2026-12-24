@@ -351,11 +351,13 @@ $('grid').addEventListener('mousedown',e=>{
 // Handle both axes explicitly, including wheel events over inline inputs.
 // Some embedded WebView wheel events omit Alt; retain its keyboard state too.
 let wheelAltPressed=false;
+let wheelPointer=null;
+document.addEventListener('pointermove',e=>{wheelPointer={x:e.clientX,y:e.clientY};},true);
 document.addEventListener('keydown',e=>{if(e.key==='Alt')wheelAltPressed=true;},true);
 document.addEventListener('keyup',e=>{if(e.key==='Alt')wheelAltPressed=false;},true);
 window.addEventListener('blur',()=>{wheelAltPressed=false;});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)wheelAltPressed=false;});
-$('grid').addEventListener('wheel',e=>{
+function scrollGridWheel(e){
  if(e.ctrlKey||e.metaKey||document.querySelector('dialog[open]'))return;
  const grid=$('grid'),horizontal=e.altKey||wheelAltPressed||e.shiftKey;
  const scale=e.deltaMode===1?Math.max(25,25*sheetZoom()/100):e.deltaMode===2?(horizontal?grid.clientWidth:grid.clientHeight):1;
@@ -363,7 +365,15 @@ $('grid').addEventListener('wheel',e=>{
  e.preventDefault();
  if(horizontal)grid.scrollLeft+=dy||dx;
  else{grid.scrollTop+=dy;grid.scrollLeft+=dx;}
-},{passive:false});
+}
+$('grid').addEventListener('wheel',scrollGridWheel,{passive:false});
+// webview_windows 0.4.0 sends native wheel input at POINT{0,0} instead of
+// last_cursor_pos_. Recover the hit target from actual pointer movement.
+document.addEventListener('wheel',e=>{
+ if(e.clientX!==0||e.clientY!==0||!wheelPointer||$('grid').contains(e.target))return;
+ const target=document.elementFromPoint(wheelPointer.x,wheelPointer.y);
+ if(target&&$('grid').contains(target))scrollGridWheel(e);
+},{capture:true,passive:false});
 $('grid').addEventListener('mouseover',e=>{
  if(rowDragging&&book&&(e.buttons&1)){const rowHeader=e.target.closest('[data-row-index]');if(rowHeader){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds){if(bounds.start===rowDragging.bounds.start&&bounds.end===rowDragging.bounds.end&&row!==selection[0]){dragMoved=true;selectPanelRows(rowDragging.start,row,rowDragging.bounds);}else if(bounds.start!==rowDragging.bounds.start||bounds.end!==rowDragging.bounds.end)dragMoved=true;}return;}}
  const td=e.target.closest('[data-r]');if(!dragging||!td||!(e.buttons&1))return;if(dragOrigin&&!dragMoved&&Math.abs(e.clientX-dragOrigin.x)+Math.abs(e.clientY-dragOrigin.y)<4)return;const r=+td.dataset.r,c=+td.dataset.c;if(r!==selection[0]||c!==selection[1]){dragMoved=true;select(r,c,true);}
