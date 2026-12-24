@@ -16,7 +16,7 @@ const Contas = (() => {
       try{for(let i=0;i<this.data.sheets.length;i++){
         const request=this.data.sheets[i].pendingCardConversion;if(!request)continue;this.data.active=i;
         try{const headers=Object.entries(this.sheet.cells).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)&&this.cell(Number(key.slice(1)),3).v===request.displayName);if(headers.length!==1)throw Error('O nome do card deve identificar um único destino.');
-          this.setCardType(Number(headers[0][0].slice(1)),request.type);delete this.sheet.pendingCardConversion;this.cardConversionsApplied=true;
+          this.setCardType(Number(headers[0][0].slice(1)),request.type==='dual-planned-only'?'dual':request.type,{plannedOnly:request.type==='dual-planned-only'});delete this.sheet.pendingCardConversion;this.cardConversionsApplied=true;
         }catch(error){this.cardConversionErrors.push(this.sheet.name+': '+error.message);}
       }}finally{this.data.active=active;this.reset();}
     }
@@ -52,7 +52,7 @@ const Contas = (() => {
         }
       }
     }
-    setCardType(start,type) {
+    setCardType(start,type,options={}) {
       if(!['single','dual'].includes(type)||!['+','-'].includes(this.cell(start,2).v))throw Error('Selecione o cabeçalho de um card.');
       const s=this.sheet,before=clone(this.data),old=this.cardModel(start);if((old?.type||'single')===type)return;
       try{
@@ -67,7 +67,8 @@ const Contas = (() => {
           const formula=this.cell(start,c).f,custom=formula&&formula.replace(/\bSUM(?=\s*\()/gi,'').replace(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/gi,'r').replace(/[r0(),;+\s]/g,'');(offset?preserveActual:preservePlanned).push(Boolean(custom)||Math.abs(value-sum)>0.005);(offset?actualTotals:totals).push(value);
         }
         const end=this.panelRange(start).end,id=cardId(),ancestors=this.cardScopes(start).filter(parent=>s.panelEnds?.[parent]===end);
-        const hasActual=actualTotals.some(value=>value!==0)||preserveActual.some(Boolean)||Object.entries(s.cells).some(([key,cell])=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&(Boolean(cell.note)||(Boolean(cell.f)&&!['+','-'].includes(this.cell(r,2).v))||(cell.v!==''&&cell.v!=null&&Number(cell.v)!==0));});
+        if(options.plannedOnly){if(actualTotals.some(value=>Math.abs(value)>0.005)||Object.keys(s.cells).some(key=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&Math.abs(Number(this.value(r,c))||0)>0.005;}))throw Error('Já existem valores no Realizado; confira antes de iniciar uma área vazia.');preserveActual.fill(false);}
+        const hasActual=!options.plannedOnly&&(actualTotals.some(value=>value!==0)||preserveActual.some(Boolean)||Object.entries(s.cells).some(([key,cell])=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&(Boolean(cell.note)||(Boolean(cell.f)&&!['+','-'].includes(this.cell(r,2).v))||(cell.v!==''&&cell.v!=null&&Number(cell.v)!==0));}));
         this.shiftSheetRows(end,1,s);for(const parent of ancestors)s.panelEnds[parent]++;s.panelEnds??={};s.panelEnds[start]=end+1;s.rows??={};
         for(let r=start+1;r<end;r++){s.rows[r]??={};s.rows[r].cardAreas={...s.rows[r].cardAreas,[id]:hasActual?'both':'planned'};}
         this.setEmptyPanelRow(end,s,Math.max(start+1,end-1));s.rows[end]??={};s.rows[end].cardAreas={};
