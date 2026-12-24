@@ -555,6 +555,15 @@ const Contas = (() => {
         return m?{...(m[1].startsWith('=')?{formula:m[1].slice(1)}:{amount:money(m[1])}),day:+m[2],month:+m[3],description:m[4],installment:+m[5]||1,total:+m[6]||1,bank:m[7]||'',type:m[8]||'',id:m[9]||''}:null;
       });
     }
+    notePreview(text,s=this.sheet) {
+      const currency=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'});
+      return String(text||'').split(/\r?\n/).filter(line=>line.trim()).map(line=>{
+        const item=this.parseNotes(line)[0];if(!item)return line;
+        let value;try{value=item.formula?this.formula(item.formula,s):item.amount/100;}catch(_){value=NaN;}
+        const amount=typeof value==='number'&&Number.isFinite(value)?currency.format(value):'Valor indisponível';
+        return amount+' — '+item.description+(item.total>1?' · '+item.installment+'/'+item.total:'');
+      }).join('\n');
+    }
     noteLine(t) {return `${t.formula?'='+t.formula:(t.amount/100).toFixed(2)} - ${String(t.day).padStart(2,'0')}/${String(t.month).padStart(2,'0')} - ${t.description} - ${String(t.installment).padStart(2,'0')}/${String(t.total).padStart(2,'0')}${t.bank||t.id?' - '+(t.bank||'')+' - '+(t.type||'')+' - '+(t.id||''):''}`;}
     noteItemsFormula(items) {
       items=items.filter(Boolean);if(!items.some(t=>t.formula))return null;
