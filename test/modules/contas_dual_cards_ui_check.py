@@ -17,29 +17,28 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(h,6)')==0
     assert cell(header+1,3).count()==0
     cell(header,2).click()
-    assert page.locator('#cardAreaDialog').is_visible()
-    page.locator('#cardAreaDialog').get_by_role('button',name='Cancelar',exact=True).click()
+    assert page.locator('#cardAreaMenu').is_visible()
+    page.keyboard.press('Escape')
     assert cell(header+1,3).count()==0
-    cell(header,2).click();page.locator('#cardAreaDialog').get_by_role('button',name='Previsto',exact=True).click()
+    cell(header,2).click();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Previsto',exact=True).click()
     assert cell(header+1,3).inner_text()=='Crédito'
     assert cell(header+3,3).count()==0
     assert 'area-planned' in cell(header+1,5).get_attribute('class')
-    assert cell(header+1,6).get_attribute('aria-disabled')=='true'
-    cell(header+1,6).dblclick();assert page.locator('.cell-notes-panel').count()==0
-    cell(header+1,6).click();assert page.locator('#formula').get_attribute('readonly') is not None
+    assert 'area-planned' in cell(header+1,6).get_attribute('class')
+    cell(header+1,6).click();assert page.locator('#formula').get_attribute('readonly') is None
     cell(header+1,5).click();assert 'area-planned' in cell(3,5).get_attribute('class')
     menu();page.get_by_role('menuitem',name='Abrir Realizado',exact=True).click()
     actual=header+3
     assert cell(header+1,3).count()==0
     assert cell(actual,3).count()==1
     assert 'area-actual' in cell(actual,6).get_attribute('class')
-    assert cell(actual,5).get_attribute('aria-disabled')=='true'
+    assert 'area-actual' in cell(actual,5).get_attribute('class')
     assert 'Realizado' in cell(header,3).inner_text()
     cell(actual,6).dblclick();page.locator('[data-note-field=value]').first.fill('-15,50');page.locator('.cell-notes-panel').get_by_role('button',name='Salvar',exact=True).click()
     assert page.evaluate('book.value(h,6)')==-15.5
     assert page.evaluate('book.value(h,5)')==-70
     cell(header,2).click();assert cell(actual,3).count()==0
-    cell(header,2).click();page.locator('#cardAreaDialog').get_by_role('button',name='Previsto',exact=True).click()
+    cell(header,2).click();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Previsto',exact=True).click()
     assert cell(actual,3).count()==0
     cell(header+1,5).dblclick();page.locator('[data-note-field=value]').first.fill('-42')
     menu()
@@ -52,7 +51,7 @@ with sync_playwright() as p:
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==1
     assert page.evaluate('book.value(h,5)')==-70 and page.evaluate('book.value(h,6)')==-15.5
     page.locator('[data-action=undo]').click();assert page.evaluate('book.cardModel(h).type')=='dual'
-    page.locator('[data-action=expand]').click();assert page.locator('#cardAreaDialog').is_visible();page.locator('#cardAreaDialog').get_by_role('button',name='Realizado',exact=True).click()
+    page.locator('[data-action=expand]').click();assert page.locator('#cardAreaMenu').is_visible();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Realizado',exact=True).click()
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==0
     page.evaluate('loadBook(JSON.parse(JSON.stringify(book.data)))')
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==0

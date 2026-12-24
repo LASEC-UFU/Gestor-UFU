@@ -29,7 +29,7 @@ jobs:
           node-version: '22'
       - run: flutter pub get
       - name: Regras financeiras
-        run: node --test test/modules/contas_engine_test.cjs test/modules/contas_delete_panel_test.cjs test/modules/contas_note_formulas_test.cjs test/modules/contas_row_transfer_test.cjs test/modules/contas_delete_row_test.cjs test/modules/contas_dual_cards_test.cjs
+        run: node --test test/modules/contas_engine_test.cjs test/modules/contas_delete_panel_test.cjs test/modules/contas_note_formulas_test.cjs test/modules/contas_row_transfer_test.cjs test/modules/contas_delete_row_test.cjs test/modules/contas_dual_cards_test.cjs test/modules/contas_cells_clipboard_test.cjs
       - name: Importação OOXML e JSON
         run: dart --disable-dart-dev test/modules/contas_import_check.dart
       - name: Preenchimento inicial privado
@@ -37,7 +37,7 @@ jobs:
       - name: Análise estática
         run: flutter analyze --no-pub lib/modules/contas lib/app/installed_modules.dart test/modules/contas_import_check.dart test/modules/contas_bootstrap_check.dart test/platform/module_registry_test.dart
       - name: Registro do módulo
-        run: flutter test --no-pub test/platform/module_registry_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart
+        run: flutter test --no-pub test/platform/module_registry_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/platform/gestor_process_encoding_test.dart
       - name: Compilar Windows
         run: flutter build windows --release --no-pub
       - uses: actions/upload-artifact@v4

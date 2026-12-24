@@ -11,7 +11,9 @@ cópias de cards recebem IDs próprios e suas linhas são reassociadas.
 Converter cria uma linha Realizado vazia e, sem dados realizados anteriores,
 marca as linhas anteriores planned,
 incluindo os cards aninhados. Ocultar uma área não remove seu conteúdo. Campos
-da coluna oposta ficam bloqueados na interface, editor, classificação e limpeza.
+das duas colunas mensais ficam livres para texto/valor/fórmula na área aberta.
+Subtotais gerados somam ambos os campos de cada filho direto; linhas legadas
+com área both mantêm o cálculo original por coluna para evitar dupla contagem.
 Subtotais duplos somam filhos diretos por área, sem contar descendentes duas vezes.
 Fórmulas personalizadas do Previsto são preservadas; a conversão confere seus
 totais antes/depois e faz rollback em divergência. Converter para único reúne
@@ -19,7 +21,9 @@ linhas e remove a vinculação de área desse card, preservando cards aninhados.
 
 Escolha ao expandir e Expandir todos mostram uma área por card. Azul identifica
 Previsto; verde, Realizado. Nome da área aparece também no cabeçalho, e a coluna
-oposta recebe hachura, sem depender só de cor. Trocas resolvem rascunhos antes.
+ativa fica cinza no cabeçalho, e clicar no total oposto troca a área. O + oferece
+um dropdown com duas opções; clique externo e Esc fecham. Trocas resolvem rascunhos
+antes e conservam o clipboard. Não mostrar diálogo grande de escolha de área.
 
 Uma solicitação pendingCardConversion {id, displayName, type} por aba permite
 aplicar uma conversão explicitamente autorizada na primeira abertura pela nova
