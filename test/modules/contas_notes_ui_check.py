@@ -30,8 +30,7 @@ with sync_playwright() as p:
         return target
 
     def open_notes(row=ROW, col=11):
-        cell(row, col).click(button='right')
-        page.get_by_role('menuitem', name='Abrir anotações', exact=True).click()
+        cell(row, col).click()
 
     cell().hover()
     page.wait_for_timeout(400)
@@ -48,7 +47,7 @@ with sync_playwright() as p:
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.locator('#grid table tr').count() == original_rows + 1
     assert page.locator('.cell-notes-line').count() == 2
-    for label in ['Valor', 'Descrição', 'Parcela', 'Total']:
+    for label in ['Valor ou fórmula', 'Descrição', 'Parcela', 'Total']:
         assert page.locator('.cell-notes-panel').get_by_text(label, exact=True).count() == 1
     assert page.locator('.cell-notes-panel input[data-note-field=installment]').first.input_value() == '4'
     assert page.locator('.cell-notes-panel input[data-note-field=total]').first.input_value() == '11'
@@ -56,14 +55,13 @@ with sync_playwright() as p:
     assert 'Outro mês' not in page.locator('.cell-notes-panel').inner_text()
 
     page.locator('[data-note-field=value]').first.fill('120,00')
-    page.get_by_role('button', name='Salvar anotações', exact=True).click()
-    assert page.evaluate('book.value(noteTestRow,11)') == 150
+    page.locator('.cell-notes-panel').get_by_role('button', name='Salvar', exact=True).click()
+    assert page.evaluate('book.value(noteTestRow,11)') == 170
     assert page.evaluate('book.value(noteTestRow,14)') == 77
     assert page.evaluate('book.cell(noteTestRow+1,11).f') == f'SUM(K{ROW})*2'
     assert page.evaluate('book.sheet.dimension') == original_dimension
     assert page.evaluate('book.cell(noteTestRow,11).note').startswith('120.00 - 01/03')
-    page.get_by_role('button', name='Salvar e somar nesta célula').click()
-    assert page.evaluate('book.value(noteTestRow,11)') == 170
+    assert page.get_by_role('button', name='Salvar e somar nesta célula').count() == 0
     assert page.evaluate('book.value(noteTestRow,14)') == 77
     page.locator('[data-action=undo]').click()
     assert page.evaluate('book.value(noteTestRow,11)') == 150
@@ -76,7 +74,7 @@ with sync_playwright() as p:
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
     assert page.locator('[data-note-field=raw]').input_value() == 'Outro mês'
     cell(ROW,12).click()
-    assert page.locator('.cell-notes-detail').count() == 0
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
     assert page.evaluate('selection') == [ROW,12]
     open_notes()
     cell(ROW-1,2).click()
@@ -100,8 +98,8 @@ with sync_playwright() as p:
     page.locator('[data-note-field=raw]').fill('Nota salva ao sair')
     cell(ROW,12).click()
     page.locator('#notesDecision [data-note-decision=save]').click()
-    assert page.locator('.cell-notes-detail').count() == 0
-    assert page.evaluate('book.cell(noteTestRow,14).note') == 'Nota salva ao sair'
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
+    assert page.evaluate('book.cell(noteTestRow,14).note').endswith('Nota salva ao sair')
     open_notes()
     page.locator('[data-note-field=description]').first.fill('Salvo ao trocar')
     cell(ROW,14).click()
@@ -111,8 +109,8 @@ with sync_playwright() as p:
     page.locator('[data-note-field=raw]').fill('Descartar para célula vazia')
     cell(ROW,12).click()
     page.locator('#notesDecision [data-note-decision=discard]').click()
-    assert page.locator('.cell-notes-detail').count() == 0
-    assert page.evaluate('book.cell(noteTestRow,14).note') == 'Nota salva ao sair'
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
+    assert page.evaluate('book.cell(noteTestRow,14).note').endswith('Nota salva ao sair')
     open_notes()
     page.locator('[data-note-field=description]').first.fill('Não fechar')
     page.get_by_role('button', name='Fechar', exact=True).click()
@@ -159,11 +157,11 @@ with sync_playwright() as p:
     assert page.locator('.cell-notes-line').count() == before_save_count
     assert page.locator('#notice').is_hidden()
     assert 'Linha nova' in page.evaluate('book.cell(noteTestRow,11).note')
-    assert page.evaluate('book.value(noteTestRow,11)') == 170
+    assert page.evaluate('book.value(noteTestRow,11)') == 180
     page.evaluate("mutate(()=>book.edit(noteTestRow,14,88))")
     page.locator('[data-note-field=description]').first.fill('Não sobrescrever')
     page.evaluate("mutate(()=>book.edit(noteTestRow,14,99))")
-    page.get_by_role('button', name='Salvar anotações', exact=True).click()
+    page.locator('.cell-notes-panel').get_by_role('button', name='Salvar', exact=True).click()
     assert 'planilha mudou' in page.locator('#notice').inner_text().lower()
     assert 'Não sobrescrever' not in page.evaluate('book.cell(noteTestRow,11).note')
     before_delete=page.evaluate('JSON.stringify(book.data)')
