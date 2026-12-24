@@ -82,7 +82,31 @@ Anotações livres ficam preservadas e não são silenciosamente descartadas.
 Exportar JSON preserva o estado completo; CSV exporta valores da aba.
 Os dados pessoais ficam na chave contas.workbook.v1 do banco do Gestor.
 
-## Colunas e estrutura da planilha
+## Interface financeira por cards
+A tela é um painel financeiro, sem letras de colunas, números de linhas ou barra
+lateral permanente. Meses ficam lado a lado, com rolagem horizontal; contas e
+categorias ficam na vertical. Use o seletor de mês e as setas no topo para ir ao
+período. A busca também aceita Enter. As abas anuais ficam no rodapé.
+Novo card cria uma categoria Única ou Previsto/Realizado. As cores suaves são
+fixas por categoria visual: Saldos, Receitas, Despesas, Reservas ou Categoria.
+O menu ⋯ no nome do card permite renomear, escolher Categoria visual, converter
+o tipo, inserir conta e excluir o card com confirmação. A categoria visual é
+independente dos cálculos e da organização Único/Previsto/Realizado.
+Importar extrato fica no topo; Mais opções reúne arquivo, edição, organização,
+classificação e visualização. Editar e formatar abre a barra de valor/fórmula,
+cores, alinhamento e mesclagem; ela não fica permanentemente na tela.
+Para selecionar a linha inteira use a pequena alça ⋮ à esquerda da conta;
+arrastar/Shift seleciona várias. Para selecionar colunas, use os cabeçalhos
+Previsto/Realizado dos meses (Shift/arraste/Ctrl), em vez de letras de Excel.
+Arraste a borda desses cabeçalhos para largura e a borda inferior da alça para
+altura. Duplo clique/F2 continua abrindo a edição inline de valor e anotações.
+Na área de card duplo, as duas posições mensais continuam livres para texto,
+valor e fórmula, e a identificação no card indica a área aberta. O cabeçalho
+principal mantém seus totais Previsto e Realizado; clicar neles troca a área.
+Nenhum valor/fórmula/anotação é migrado pelo novo visual. Os endereços abaixo
+continuam sendo o formato interno para comandos e banco, não rótulos visíveis.
+
+## Colunas e estrutura interna da pasta
 Em cada aba anual, a coluna A identifica a linha, B mostra o controle do painel
 (expandir/recolher), C guarda o nome da conta ou categoria e D separa os nomes
 dos valores. Cada mês ocupa três colunas consecutivas: previsto, realizado e
@@ -98,7 +122,7 @@ recebe o caminho de um OFX, CSV ou PDF de extrato, preserva a pasta e acrescenta
 movimentos à lista de pendências; exige aprovação. `contas.exportar` grava a
 pasta completa em JSON.
 
-Na tela, use Contas Pessoais > Importar OFX / CSV (também aceita PDF). OFX lê
+Na tela, use Contas Pessoais > Importar extrato (também aceita PDF). OFX lê
 data, valor, memo/nome, banco/conta, tipo e FITID. CSV requer as colunas
 `data;valor;descricao` e pode acrescentar `banco;tipo;id;parcela;total`; aceita
 separador vírgula também. Datas podem ser ISO ou dia/mês/ano. Valores negativos
@@ -204,10 +228,10 @@ O simples nome de uma conta dentro do Previsto não a torna destino do Realizado
 Não inventar comandos de conversão nem mover dados entre áreas por coincidência
 de nome. Os números de linha mudam; localize os registros pelo nome e pela área.
 
-Clique no número à esquerda para selecionar a linha inteira com bordas azuis;
-arrastar pelos números ou Shift+clique seleciona várias linhas. Se o card estiver
+Clique na alça ⋮ à esquerda para selecionar a linha inteira com bordas azuis;
+arrastar pelas alças ou Shift+clique seleciona várias linhas. Se o card estiver
 recolhido, selecionar seu número inclui também todas as linhas internas.
-Botão direito no número > Recortar linha/card ou Copiar linha/card. No destino,
+Botão direito na alça > Recortar linha/card ou Copiar linha/card. No destino,
 Colar linha/card... oferece Substituir destino ou Inserir e deslocar para baixo.
 Ctrl+X/C/V também funciona na grade. Recortar só remove a origem após colar.
 Substituir remove a linha de destino ou seu card inteiro se estiver recolhido;
@@ -229,23 +253,24 @@ não é uma função de Excel para recomendar ao usuário. Não usar JavaScript 
 Aplicar somente à aba autorizada; não reorganizar outros anos por consequência.
 
 ## Alinhamento e exclusão de linha
-Para cores, clique na seta junto ao balde (Cor de preenchimento) ou ao A (Cor da
+Em Editar e formatar, clique na seta junto ao balde (Cor de preenchimento) ou ao A (Cor da
 fonte). Uma paleta abre na própria tela; escolher uma cor aplica à seleção.
 Também aceita #RRGGBB. Os controles não dependem de janelas nativas do WebView.
-A cor escolhida aparece inclusive no cabeçalho do card; a área ativa mantém
-somente uma faixa cinza inferior, sem encobrir o preenchimento ou a fonte.
-Para pintar só a linha principal, expanda o card e selecione o número da linha.
-Para colunas inteiras, clique nas letras; arraste ou Shift+clique para um intervalo,
+O cabeçalho do card usa a paleta fixa da Categoria visual, escolhida no menu ⋯;
+cores antigas/importadas continuam nos dados, sem dominar a apresentação nova.
+A área ativa mantém uma faixa inferior. Cores manuais nos itens podem ser
+aplicadas pela barra de edição. Para colunas inteiras, clique nos cabeçalhos
+Previsto/Realizado; arraste ou Shift+clique para um intervalo,
 Ctrl+clique para colunas não vizinhas. A formatação alcança as linhas ocultas da
 seleção também, sem alterar seus valores/fórmulas/anotações. Mesclagens tocadas
 pela seleção recebem a formatação inteira. Desfazer restaura os estilos.
-Arraste a borda direita da letra para aumentar/diminuir a largura da coluna;
-arraste a borda inferior do número da linha para mudar a altura. Se várias colunas
+Arraste a borda direita do cabeçalho para aumentar/diminuir a largura;
+arraste a borda inferior da alça ⋮ para mudar a altura. Se várias colunas
 estão selecionadas, redimensionar uma aplica a mesma largura às selecionadas.
 Dimensões são persistidas e preservam os metadados das áreas.
 
 Selecione uma célula, um intervalo (Shift+clique/arraste) ou a linha inteira pelo
-número. Na barra superior, use Alinhar à esquerda, Centralizar ou Alinhar à direita.
+alça ⋮. Em Editar e formatar, use Alinhar à esquerda, Centralizar ou Alinhar à direita.
 Os botões indicam o alinhamento comum da seleção; em seleção mista nenhum fica
 pressionado. A formatação preserva valor, fórmula, anotações, cores e rascunhos,
 é salva na pasta e pode ser desfeita/refeita.

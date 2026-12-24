@@ -1,0 +1,163 @@
+"""Financial workspace: synthetic 2027 composition, no personal workbook data."""
+from copy import deepcopy
+from pathlib import Path
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parents[2]
+HTML = (ROOT / 'assets/contas/editor.html').read_text(encoding='utf-8').replace(
+    '/*ENGINE*/', (ROOT / 'assets/contas/engine.js').read_text(encoding='utf-8'))
+
+
+def fixture():
+    names = {4:'Balanço Geral',5:'Balanço do Mês',6:'Receita do Mês',7:'Rendimentos UFU',
+        8:'Vencimento Básico',9:'Auxílio-Alimentação',17:'Outros',19:'Despesas do Mês',
+        20:'Descontos UFU',21:'Contribuição',32:'Rend./Desc. Eventuais',33:'Eventuais Crédito',
+        34:'Eventuais Débito',35:'Jayne',36:'Alimentação/Higiene',37:'Supermercado',
+        42:'Transporte',43:'Combustível',48:'Saúde',49:'Plano de Saúde',52:'Moradia',
+        53:'Energia',58:'Serviços',59:'Assinaturas',63:'Filhos',64:'Atividades',
+        69:'Outros',70:'Compromissos',78:'Descritivo do Cartão',79:'Cartão principal',
+        113:'Saldo Restante',114:'Contas do Posto',115:'Contas da Jayne'}
+    headers = [6,7,19,20,32,36,42,48,52,58,63,69,78,113]
+    cells = {f'C{row}':{'v':name,'s':0} for row,name in names.items()}
+    for row in headers:
+        cells[f'B{row}'] = {'v':'+','s':0}
+    identity = '26e565da-2bd0-4a74-ad76-e7a974feac7b'
+    cells['B19']['cardModel'] = {'id':identity,'type':'dual','view':'planned',
+        'preservePlanned':[True]*12,'preserveActual':[False]*12}
+    rows = {str(r):{'cardAreas':{identity:'planned' if r<78 else 'actual'}} for r in range(20,113)}
+    rows['112'] = {'cardAreas':{identity:'actual'}}
+    col = lambda n: chr(64+n) if n<=26 else 'A'+chr(64+n-26)
+    for month in range(12):
+        a,b = col(5+month*3),col(6+month*3)
+        for row in names:
+            if row>=4:
+                cells[f'{a}{row}'] = {'v':(100+month)*(-1 if row>=19 else 1),'s':0}
+                cells[f'{b}{row}'] = {'v':0,'s':0}
+        cells[f'{a}19']['f'] = f'SUM({a}20,{a}33:{a}35)'
+        cells[f'{a}19']['note'] = '\n'.join(f'={a}{r} - 01/{month+1:02} - {names[r]} - 01/01' for r in [20,33,34,35])
+    sheet = {'name':'2027','cells':cells,'rows':rows,'cols':{},'dimension':'A1:AM116',
+        'merges':[],'cf':[],'freezeRows':3,'freezeCols':4,'panelRowsEnsured':True,
+        'panelVisibilityMigrated':True,'panelEmptyRows':[112],
+        'collapsed':[6,7,20,32,36,42,48,52,58,63,69,78,113],
+        'panelParents':{str(r):19 for r in headers if 20<=r<=78},
+        'panelEnds':{'6':19,'7':17,'19':113,'20':32,'32':36,'36':42,'42':48,
+            '48':52,'52':58,'58':63,'63':69,'69':78,'78':112}}
+    sheet['panelParents']['7'] = 6
+    previous = deepcopy(sheet)
+    previous['name'] = '2026'
+    return {'version':1,'name':'Modelo sintético','active':1,'styles':[{'bg':'#ffff00','fg':'#ff0000'}],
+        'sheets':[previous,sheet],'rules':[],'pending':[],'seen':[],'settings':{'zoomPercent':100}}
+
+
+with sync_playwright() as p:
+    browser = p.chromium.launch(channel='msedge', headless=True)
+    page = browser.new_page(viewport={'width':1500,'height':980})
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    page.set_content(HTML)
+    page.evaluate('(data)=>loadBook(data)', fixture())
+    before = page.evaluate('JSON.stringify(book.data.sheets[0])')
+    assert page.locator('#commandPanel').is_hidden()
+    assert page.locator('#formulaBar').is_hidden()
+    assert page.locator('[data-finance-month]').count() == 12
+    assert page.locator('[data-col-index="5"]').inner_text() == 'Previsto'
+    assert page.locator('[data-row-index="19"]').inner_text() == '⋮'
+    assert page.locator('tr.finance-card[data-finance-kind="income"]').count() >= 1
+    assert page.locator('tr.finance-card[data-finance-kind="expense"]').count() >= 1
+    header = page.locator('[data-r="19"][data-c="3"]')
+    assert header.evaluate('(el)=>getComputedStyle(el).backgroundColor') == 'rgb(247, 236, 232)'
+    output = ROOT / 'build/contas-finance-ui'
+    output.mkdir(parents=True, exist_ok=True)
+    page.screenshot(path=str(output / 'painel-financeiro.png'))
+
+    # Both directions of navigation remain usable without a spreadsheet index.
+    page.locator('#monthNavigator').select_option('9')
+    assert page.evaluate('document.getElementById("grid").scrollLeft') > 1000
+    page.locator('#previousMonth').click()
+    assert page.locator('#monthNavigator').input_value() == '8'
+    page.locator('#monthNavigator').select_option('0')
+    page.locator('[data-r="19"][data-c="6"]').click()
+    assert page.evaluate('book.cardModel(19).view') == 'actual'
+    assert 'Descritivo do Cartão' in page.locator('#grid').inner_text()
+    assert page.locator('[data-r="20"][data-c="3"]').count() == 0
+    page.locator('[data-r="19"][data-c="5"]').click()
+    assert page.evaluate('book.cardModel(19).view') == 'planned'
+    assert page.locator('[data-r="20"][data-c="3"]').count() == 1
+
+    # Context menu is reachable directly, visual identity is independent from card organization.
+    page.get_by_role('button', name='Opções de Despesas do Mês', exact=True).click()
+    page.get_by_role('menuitem', name='Categoria visual…', exact=True).click()
+    page.locator('#fields select').select_option('reserve')
+    page.locator('#submit').click()
+    assert page.evaluate('book.cell(19,2).presentationKind') == 'reserve'
+    assert page.evaluate('book.cardModel(19).type') == 'dual'
+    page.locator('#toolsButton').click()
+    assert page.locator('#commandPanel').is_visible()
+    page.keyboard.press('Escape')
+    assert page.locator('#commandPanel').is_hidden()
+
+    # Existing inline editing and spreadsheet shortcuts still work behind the new presentation.
+    page.locator('[data-r="20"][data-c="2"]').click()
+    value = page.locator('[data-r="21"][data-c="5"]')
+    value.dblclick()
+    assert page.locator('.cell-notes-panel').is_visible()
+    page.keyboard.press('Escape')
+    page.locator('#inspectorButton').click()
+    assert page.locator('#formulaBar').is_visible()
+    page.locator('#formula').fill('=-25')
+    page.locator('#formula').press('Enter')
+    assert page.evaluate('book.value(21,5)') == -25
+    page.locator('#inspectorButton').click()
+    assert page.locator('#formulaBar').is_hidden()
+    value.click()
+    page.keyboard.press('Control+c')
+    assert page.evaluate('Boolean(cellClipboard)')
+    page.locator('[data-r="19"][data-c="6"]').click()
+    assert page.evaluate('Boolean(cellClipboard)')
+    page.locator('[data-r="78"][data-c="2"]').click()
+    page.locator('[data-r="79"][data-c="5"]').click()
+    page.keyboard.press('Control+v')
+    assert page.evaluate('book.value(79,5)') == -25
+    page.locator('[data-r="19"][data-c="5"]').click()
+
+    # Card creation and deletion through modern entry points, with undo and persistence.
+    page.locator('#newCardButton').click()
+    page.locator('#fields input').first.fill('Reserva de emergência')
+    selects = page.locator('#fields select')
+    selects.nth(0).select_option('dual')
+    selects.nth(1).select_option('reserve')
+    page.locator('#fields textarea').fill('Aportes')
+    page.locator('#submit').click()
+    added = page.evaluate('book.structure().headers.find(r=>book.cell(r,3).v==="Reserva de emergência")')
+    assert added
+    assert page.evaluate(f'book.cardModel({added}).type') == 'dual'
+    page.get_by_role('button', name='Opções de Reserva de emergência', exact=True).click()
+    page.get_by_role('menuitem', name='Excluir card inteiro', exact=True).click()
+    page.locator('#panelDeleteDialog').get_by_role('button',name='Excluir card inteiro',exact=True).click()
+    assert not page.evaluate('Object.values(book.sheet.cells).some(c=>c.v==="Reserva de emergência")')
+    page.keyboard.press('Control+z')
+    assert page.evaluate('Object.values(book.sheet.cells).some(c=>c.v==="Reserva de emergência")')
+    saved = page.evaluate('JSON.parse(JSON.stringify(book.data))')
+    page.evaluate('(data)=>loadBook(data)', saved)
+    assert page.evaluate(f'book.cardModel({added}).type') == 'dual'
+    assert page.evaluate('JSON.stringify(book.data.sheets[0])') == before
+    # Navigation, search and responsive presentation don't mutate financial content.
+    page.locator('#search').fill('Cartão principal')
+    page.locator('#search').press('Enter')
+    assert page.evaluate('book.cardModel(19).view') == 'actual'
+    assert page.locator('[data-r="79"][data-c="3"]').is_visible()
+    page.evaluate('setSheetZoom(130)')
+    month_head = page.locator('[data-finance-month="0"]').bounding_box()
+    sub_head = page.locator('[data-col-index="5"]').bounding_box()
+    assert sub_head['y'] >= month_head['y'] + month_head['height'] - 1
+    page.evaluate('setSheetZoom(100)')
+    page.set_viewport_size({'width':390,'height':844})
+    assert page.evaluate('document.documentElement.scrollWidth <= innerWidth')
+    assert page.locator('[data-r="19"][data-c="3"]').bounding_box()['width'] < 180
+    page.locator('#toolsButton').click()
+    assert page.locator('#commandPanel').bounding_box()['x'] >= 0
+    page.keyboard.press('Escape')
+    page.screenshot(path=str(output / 'painel-compacto.png'))
+    assert not errors, errors
+    browser.close()
+    print('PASS: painel financeiro, composição, tipos, menus, edição, navegação, clipboard, cards e persistência.')

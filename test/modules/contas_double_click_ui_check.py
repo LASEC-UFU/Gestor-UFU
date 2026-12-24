@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Selection vs editing and single-item formula bar; synthetic data only."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -8,7 +9,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(channel='msedge',headless=True)
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.set_content(html);page.locator('[data-action=new]').click()
+    page.set_content(html);click_action(page, 'new')
     row=page.evaluate("""()=>{const r=book.addPanel('Teste',['Conta','Outra'],'#fff','#172033')+1;window.r=r;
       book.edit(r,5,120,'120.00 - 01/03 - Compra - 03/10');
       book.edit(r,8,150,'100.00 - 01/03 - A - 01/01\\n50.00 - 01/03 - B - 01/01');

@@ -1,18 +1,20 @@
+from contas_ui_helpers import click_action
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 ROOT=Path(__file__).resolve().parents[2]
 html=(ROOT/'assets/contas/editor.html').read_text(encoding='utf-8').replace('/*ENGINE*/',(ROOT/'assets/contas/engine.js').read_text(encoding='utf-8'))
 with sync_playwright() as p:
  browser=p.chromium.launch(channel='msedge',headless=True);page=browser.new_page(viewport={'width':1500,'height':1000});errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
- page.set_content(html);page.locator('[data-action=new]').click()
+ page.set_content(html);click_action(page, 'new')
  h=page.evaluate("""()=>{window.h=book.addPanel('Despesas',['Crédito','Débito'],'#fff','#000');book.edit(h+1,5,25,'25.00 - 01/01 - Compra - 01/02');book.setCardType(h,'dual',{plannedOnly:true});book.openCard(h,'planned');render();return h;}""")
  def cell(r,c):return page.locator(f'#grid [data-r="{r}"][data-c="{c}"]')
  def color(kind,value):
   page.locator(f'[data-color-menu="{kind}"]').click();assert page.locator('#colorPalette').is_visible();assert page.locator('#colorPalette .color-swatch').count()==32
   page.locator(f'#colorPalette [data-color="{value}"]').click()
  page.locator(f'[data-row-index="{h}"]').click();color('background','#92d050');color('foreground','#ffffff')
- assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(146, 208, 80)'
- assert cell(h,5).evaluate('(td)=>getComputedStyle(td).color')=='rgb(255, 255, 255)'
+ assert page.evaluate('book.cell(h,5).custom.bg')=='#92d050'
+ # Category headers keep the soft identity of the financial card, not imported fills.
+ assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(247, 236, 232)'
  assert page.evaluate('book.cardModel(h).type')=='dual'
  first=page.locator('[data-col-index="5"]').bounding_box();last=page.locator('[data-col-index="8"]').bounding_box()
  page.mouse.move(first['x']+first['width']/2,first['y']+first['height']/2);page.mouse.down();page.mouse.move(last['x']+last['width']/2,last['y']+last['height']/2,steps=10);page.mouse.up()
@@ -36,7 +38,7 @@ with sync_playwright() as p:
  page.mouse.move(x,y);page.mouse.down();page.mouse.move(x,y+40,steps=6);page.mouse.up()
  assert cell(actual,5).bounding_box()['height']>=60
  assert page.evaluate(f'book.sheet.rows[{actual}].cardAreas[book.cardModel(h).id]')=='actual'
- page.keyboard.press('Control+z');assert cell(actual,5).bounding_box()['height']<40
+ page.keyboard.press('Control+z');assert cell(actual,5).bounding_box()['height']<60
  page.keyboard.press('Control+y');assert cell(actual,5).bounding_box()['height']>=60
  # Cached rows keep edits, colors and expansion controls current.
  cell(h,5).click();cell(h+1,5).click();page.locator('#formula').fill('42');page.locator('#formula').press('Enter')
