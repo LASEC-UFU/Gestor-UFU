@@ -229,6 +229,21 @@ não é uma função de Excel para recomendar ao usuário. Não usar JavaScript 
 Aplicar somente à aba autorizada; não reorganizar outros anos por consequência.
 
 ## Alinhamento e exclusão de linha
+Para cores, clique na seta junto ao balde (Cor de preenchimento) ou ao A (Cor da
+fonte). Uma paleta abre na própria tela; escolher uma cor aplica à seleção.
+Também aceita #RRGGBB. Os controles não dependem de janelas nativas do WebView.
+A cor escolhida aparece inclusive no cabeçalho do card; a área ativa mantém
+somente uma faixa cinza inferior, sem encobrir o preenchimento ou a fonte.
+Para pintar só a linha principal, expanda o card e selecione o número da linha.
+Para colunas inteiras, clique nas letras; arraste ou Shift+clique para um intervalo,
+Ctrl+clique para colunas não vizinhas. A formatação alcança as linhas ocultas da
+seleção também, sem alterar seus valores/fórmulas/anotações. Mesclagens tocadas
+pela seleção recebem a formatação inteira. Desfazer restaura os estilos.
+Arraste a borda direita da letra para aumentar/diminuir a largura da coluna;
+arraste a borda inferior do número da linha para mudar a altura. Se várias colunas
+estão selecionadas, redimensionar uma aplica a mesma largura às selecionadas.
+Dimensões são persistidas e preservam os metadados das áreas.
+
 Selecione uma célula, um intervalo (Shift+clique/arraste) ou a linha inteira pelo
 número. Na barra superior, use Alinhar à esquerda, Centralizar ou Alinhar à direita.
 Os botões indicam o alinhamento comum da seleção; em seleção mista nenhum fica
