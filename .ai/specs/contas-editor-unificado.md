@@ -1,10 +1,13 @@
 # Editor único de células — Contas Pessoais
 
-Entrada manual por seleção de célula e painel inline. Não restaurar o antigo
-valueDialog nem gravação direta pela barra de fórmulas. F2/duplo clique focam
-os campos; Esc e Fechar compartilham o tratamento de rascunho. Setas na grade
-acompanham células visíveis e pulam os limites de mesclagens. Troca de aba e
-busca também resolvem alterações pendentes.
+Clique simples seleciona; duplo clique e F2 abrem o painel inline. Não restaurar
+o antigo valueDialog. A barra de fórmulas é editável quando há no máximo uma
+linha de anotação, sem editor ou seleção de linha inteira ativos. Enter/Tab
+salvam e Esc cancela o rascunho da barra. No painel, Esc e Fechar compartilham
+Salvar/Não salvar/Cancelar. Setas apenas selecionam, fechando o painel anterior
+após tratar o rascunho. Troca de aba e busca também resolvem alterações pendentes.
+Um único item não exibe indicador/prévia rápida, mas permanece nos dados.
+Editar seu valor pela barra preserva descrição, parcelas e metadados.
 
 O editor preserva notas livres e metadados existentes. Notas estruturadas
 aceitam quantia ou fórmula no primeiro campo, sem execução de JavaScript.

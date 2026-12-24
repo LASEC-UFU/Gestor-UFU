@@ -29,8 +29,11 @@ with sync_playwright() as p:
     def save():
         page.locator('.cell-notes-panel').get_by_role('button',name='Salvar',exact=True).click()
     def at(c=11,r=row):
+        assert page.evaluate('selection') == [r,c]
+        if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
         assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == page.evaluate('(p)=>Contas.ref(...p)',[r,c])
         assert not page.locator('#modal').evaluate('(el)=>el.open')
+        page.locator('#grid').focus()
 
     cell(14).click();at(14)
     page.locator('[data-note-field=value]').fill(f'=K{row}*2')
@@ -75,7 +78,7 @@ with sync_playwright() as p:
     assert page.evaluate('selection') == [row,14]
     assert page.locator('[data-note-field=value]').input_value() == '7'
     page.locator('[data-note-field=value]').press('Escape');choose('discard')
-    cell(14).click();page.locator('[data-note-field=value]').fill('8')
+    cell(14).dblclick();page.locator('[data-note-field=value]').fill('8')
     cell(9).click();choose('save');at(9)
     assert page.evaluate('book.value(r,14)') == 8
     assert page.evaluate('book.cell(r,14).f') is None

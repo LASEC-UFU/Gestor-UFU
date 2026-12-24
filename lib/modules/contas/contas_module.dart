@@ -57,8 +57,9 @@ Importar Excel / JSON lê xlsx ou xlsm sem executar macros nem alterar o origina
 Importa todas as abas, fórmulas, notas, cores, mesclagens, dimensões, regras
 condicionais e congelamentos. BDados é migrada para o banco, sem permanecer
 como aba. Configurações permite editar parâmetros e classificações automáticas.
-Selecionar uma célula abre o editor unificado de valor/fórmula e anotações abaixo
-dela. Duplo clique ou F2 foca seus campos; a barra superior é apenas consulta.
+Clique simples seleciona a célula; duplo clique ou F2 abre o editor unificado
+de valor/fórmula e anotações abaixo dela. A barra superior permite editar
+células com no máximo uma linha de anotação; Enter/Tab salva e Esc cancela.
 É possível copiar intervalos, colar valores nos campos, desfazer/refazer, buscar
 contas ou anotações, escolher cores
 e congelamentos, criar painéis (+/−) e duplicar abas para outros anos.
@@ -194,8 +195,13 @@ não é uma função de Excel para recomendar ao usuário. Não usar JavaScript 
 Aplicar somente à aba autorizada; não reorganizar outros anos por consequência.
 
 ## Interface de anotações
-O editor abaixo de cada célula selecionada é o único caminho de edição manual,
-sem diálogo de valor separado. Cada campo Valor aceita quantia ou =fórmula.
+Duplo clique abre o editor abaixo da célula, sem diálogo de valor separado.
+Clique simples e setas apenas selecionam. Cada campo Valor aceita quantia ou =fórmula.
+Com no máximo uma linha de anotação, também é possível editar pela barra superior:
+Enter/Tab confirma; Esc cancela. Alterar o valor/fórmula de um item único preserva
+descrição, parcelas e metadados. Na troca de célula, um rascunho da barra também
+usa Salvar/Não salvar/Cancelar. Com múltiplas linhas ou editor aberto, a barra
+fica somente para consulta, evitando duas edições concorrentes da mesma célula.
 Salvar reúne valor/fórmula e notas; editar os valores dos itens calcula a soma.
 Fórmula manual ou valor divergente de notas antigas aparece em campo explícito:
 alterar um valor de item limpa esse cálculo e passa a usar os itens. Descrição,
@@ -205,9 +211,11 @@ aritmética); expressão inválida/circular impede salvar sem mudar os dados.
 Não use JavaScript nem prometa suportar toda função de Excel.
 O cabeçalho
 Valor/Descrição/Parcela/Total aparece uma única vez. Passar o mouse no indicador
-vermelho mostra a nota, com endereço centralizado na primeira linha. Ao clicar
-em outra célula ou usar setas na grade, o editor acompanha a nova célula mesmo
-que esteja vazia. Esc e Fechar têm a mesma ação. Se houver rascunho,
+vermelho mostra a nota, com endereço centralizado na primeira linha, somente
+quando existem duas ou mais linhas. Um item único não mostra indicador nem
+prévia rápida; seus detalhes continuam disponíveis pelo duplo clique.
+Selecionar outra célula fecha o editor anterior; o novo só abre com duplo clique,
+F2 ou ação explícita de edição. Esc e Fechar têm a mesma ação. Se houver rascunho,
 Salvar/Não salvar/Cancelar controla a troca ou fechamento. Setas dentro de um
 campo editam seu texto; setas com foco na grade trocam a célula. Ctrl+Enter salva.
 Colar intervalo diretamente na grade não grava valores: use os campos do editor.

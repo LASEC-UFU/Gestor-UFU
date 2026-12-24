@@ -17,7 +17,7 @@ with sync_playwright() as p:
       const row=book.addPanel('Teste', Array.from({length:80},(_,i)=>'Conta '+i),'#fff','#172033')+1;
       book.edit(row,5,100);render();return row;
     }""")
-    page.locator(f'[data-r="{row}"][data-c="5"]').click()
+    page.locator(f'[data-r="{row}"][data-c="5"]').dblclick()
     page.locator('[data-note-field=value]').fill('123,45')
     original = page.evaluate('JSON.stringify(book.data)')
 

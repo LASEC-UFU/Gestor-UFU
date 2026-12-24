@@ -55,7 +55,7 @@ with sync_playwright() as p:
     page.keyboard.press('Control+y')
     assert page.evaluate('(r)=>book.cell(r,3).v',target)=='Rubrica 1'
     # Dirty editor must be settled before full-row selection.
-    page.locator(f'[data-r="{target}"][data-c="5"]').click()
+    page.locator(f'[data-r="{target}"][data-c="5"]').dblclick()
     page.locator('[data-note-field=value]').first.fill('123,45')
     number(target+1).click()
     page.locator('[data-note-decision=cancel]').click()
