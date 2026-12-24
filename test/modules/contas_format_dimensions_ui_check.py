@@ -13,8 +13,8 @@ with sync_playwright() as p:
   page.locator(f'#colorPalette [data-color="{value}"]').click()
  page.locator(f'[data-row-index="{h}"]').click();color('background','#92d050');color('foreground','#ffffff')
  assert page.evaluate('book.cell(h,5).custom.bg')=='#92d050'
- # Category headers keep the soft identity of the financial card, not imported fills.
- assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(247, 236, 232)'
+ # The active period keeps its visual identity after formatting the row.
+ assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(198, 216, 255)'
  assert page.evaluate('book.cardModel(h).type')=='dual'
  first=page.locator('[data-col-index="5"]').bounding_box();last=page.locator('[data-col-index="8"]').bounding_box()
  page.mouse.move(first['x']+first['width']/2,first['y']+first['height']/2);page.mouse.down();page.mouse.move(last['x']+last['width']/2,last['y']+last['height']/2,steps=10);page.mouse.up()

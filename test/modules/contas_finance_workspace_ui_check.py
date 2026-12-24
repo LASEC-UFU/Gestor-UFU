@@ -65,7 +65,28 @@ with sync_playwright() as p:
     assert page.locator('tr.finance-card[data-finance-kind="income"]').count() >= 1
     assert page.locator('tr.finance-card[data-finance-kind="expense"]').count() >= 1
     header = page.locator('[data-r="19"][data-c="3"]')
-    assert header.evaluate('(el)=>getComputedStyle(el).backgroundColor') == 'rgb(247, 236, 232)'
+    def color(locator, property_name='color'):
+        return locator.evaluate('(el, prop)=>getComputedStyle(el)[prop]', property_name)
+
+    def cell(row, col):
+        return page.locator(f'[data-r="{row}"][data-c="{col}"]')
+
+    red, green, neutral = 'rgb(175, 35, 58)', 'rgb(8, 103, 71)', 'rgb(83, 99, 122)'
+    assert color(header, 'backgroundColor') == 'rgb(255, 230, 217)'
+    january = page.locator('[data-finance-month="0"]')
+    february = page.locator('[data-finance-month="1"]')
+    categories = page.locator('.account-heading')
+    assert len({color(el, 'backgroundImage') for el in [january, february, categories]}) == 3
+    assert color(page.locator('[data-col-index="5"]'), 'backgroundColor') != color(
+        page.locator('[data-col-index="6"]'), 'backgroundColor'
+    )
+    assert color(cell(19,5)) == red  # formula total
+    assert color(cell(20,5)) == red  # literal value
+    assert color(cell(5,5)) == green
+    assert color(cell(5,6)) == neutral
+    assert color(cell(19,5), 'backgroundColor') == 'rgb(198, 216, 255)'
+    cell(19,5).hover()
+    assert color(cell(19,5)) == red
     output = ROOT / 'build/contas-finance-ui'
     output.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(output / 'painel-financeiro.png'))
@@ -78,6 +99,9 @@ with sync_playwright() as p:
     page.locator('#monthNavigator').select_option('0')
     page.locator('[data-r="19"][data-c="6"]').click()
     assert page.evaluate('book.cardModel(19).view') == 'actual'
+    assert color(cell(19,6), 'backgroundColor') == 'rgb(181, 231, 225)'
+    assert color(cell(19,6)) == red
+    assert cell(78,5).get_attribute('data-finance-period') == 'actual'
     assert 'Descritivo do Cartão' in page.locator('#grid').inner_text()
     assert page.locator('[data-r="20"][data-c="3"]').count() == 0
     page.locator('[data-r="19"][data-c="5"]').click()
@@ -107,6 +131,13 @@ with sync_playwright() as p:
     page.locator('#formula').fill('=-25')
     page.locator('#formula').press('Enter')
     assert page.evaluate('book.value(21,5)') == -25
+    assert color(value) == red
+    assert color(page.locator('#selectionSum')) == red
+    page.locator('#formula').fill('=25')
+    page.locator('#formula').press('Enter')
+    assert color(value) == green
+    page.locator('#formula').fill('=-25')
+    page.locator('#formula').press('Enter')
     page.locator('#inspectorButton').click()
     assert page.locator('#formulaBar').is_hidden()
     value.click()
