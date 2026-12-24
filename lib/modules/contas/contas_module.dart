@@ -194,6 +194,18 @@ ROWSET é um agrupamento interno gerado para referências que ficam descontínua
 não é uma função de Excel para recomendar ao usuário. Não usar JavaScript nas células.
 Aplicar somente à aba autorizada; não reorganizar outros anos por consequência.
 
+## Alinhamento e exclusão de linha
+Selecione uma célula, um intervalo (Shift+clique/arraste) ou a linha inteira pelo
+número. Na barra superior, use Alinhar à esquerda, Centralizar ou Alinhar à direita.
+Os botões indicam o alinhamento comum da seleção; em seleção mista nenhum fica
+pressionado. A formatação preserva valor, fórmula, anotações, cores e rascunhos,
+é salva na pasta e pode ser desfeita/refeita.
+No botão direito da linha, Apagar esta linha remove a linha física e desloca as
+seguintes para cima, inclusive quando for a última conta do card. O card permanece
+vazio e a linha não é recriada ao reabrir. Para adicionar outra, clique com o botão
+direito no cabeçalho do card > Inserir linha abaixo. Desfazer restaura a linha;
+Excluir card inteiro continua sendo a ação separada para remover todo o card.
+
 ## Interface de anotações
 Duplo clique abre o editor abaixo da célula, sem diálogo de valor separado.
 Clique simples e setas apenas selecionam. Cada campo Valor aceita quantia ou =fórmula.

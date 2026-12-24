@@ -80,7 +80,7 @@ const Contas = (() => {
             // Excel redimensiona sum_range ao tamanho de range, mesmo se ele tiver duas colunas.
             const first=sum[0],base=test[0];return test.reduce((n,item)=>n+(this.matches(item.v,criterion)?Number(this.value(first.r+item.r-base.r,first.c+item.c-base.c,first.s))||0:0),0);}
           if(f==='ABS')return Math.abs(scalar(args[0]));if(f==='ROUND')return Number(scalar(args[0]).toFixed(scalar(args[1])));
-          if(f==='MIN')return Math.min(...args.flatMap(flatten).map(Number));if(f==='MAX')return Math.max(...args.flatMap(flatten).map(Number));
+          if(f==='MIN'||f==='MAX'){const values=args.flatMap(flatten).map(Number);return values.length?(f==='MIN'?Math.min(...values):Math.max(...values)):0;}
           throw Error('Função não suportada: '+f);
         }
         if(/\d$/.test(t)){const v=cells(t);return t.includes(':')?v:v[0].v;}
@@ -150,7 +150,7 @@ const Contas = (() => {
         if(!n2){const row=at(n,abs);return row==null?'0':`${prefix}${c}${abs}${row}`;}
         if(Number(n2)-Number(n)>10000)throw Error('Intervalo grande demais para reorganizar com segurança.');
         const rows=[];for(let r=Number(n);r<=Number(n2);r++){const next=at(r,abs);if(next!=null)rows.push(next);}
-        if(!rows.length)return '0';const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else groups.push([r,r]);}
+        if(!rows.length)return 'ROWSET()';const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else groups.push([r,r]);}
         const refs=groups.map(([a,b])=>`${prefix}${c}${abs}${a}:${c2}${abs2}${b}`);return refs.length===1?refs[0]:'ROWSET('+refs.join(',')+')';
       })).join('');
     }
@@ -238,6 +238,7 @@ const Contas = (() => {
       return formula.replace(/__ROW_RANGE_(\d+)__/g,(_,id)=>protectedRanges[Number(id)]);
     }
     shiftSheetRows(at,delta,s=this.sheet) {
+      if(delta===-1){this.removeSheetRow(at,s);return;}
       const targetName=s.name;
       for(const sheet of this.data.sheets)for(const cell of Object.values(sheet.cells||{}))if(cell.f)cell.f=this.adjustFormulaRows(cell.f,sheet.name,targetName,at,delta);
       const cells={};for(const[key,cell]of Object.entries(s.cells||{})){const[row,column]=coord(key),next=row>=at?row+delta:row;if(next>0)cells[ref(next,column)]=cell;}s.cells=cells;
@@ -252,6 +253,32 @@ const Contas = (() => {
       const dimension=/^(.*?)(\d+)$/.exec(s.dimension||'A1');if(dimension)s.dimension=dimension[1]+Math.max(1,Number(dimension[2])+delta);
       for(const rule of this.data.rules||[])if((!rule.sheet||rule.sheet===s.name)&&rule.row>=at)rule.row+=delta;this.reset();
     }
+    removeSheetRow(at,s=this.sheet) {
+      const target=s.name,map=r=>r===at?null:r>at?r-1:r;
+      const rewrite=(formula,owner)=>this.remapRowFormula(formula,owner,target,map);
+      for(const sheet of this.data.sheets)for(const[key,cell]of Object.entries(sheet.cells||{})){
+        if(cell.f){
+          if(sheet===s&&['+','-'].includes(this.cell(coord(key)[0],2,s).v)){
+            const refs=cell.f.split(/("(?:[^"]|"")*")/).filter((_,i)=>i%2===0).join('').match(/\$?[A-Z]+\$?\d+/g)||[];
+            if(!cell.f.includes('!')&&refs.length&&refs.every(text=>coord(text)[0]===at))cell.emptyRowFormula={formula:cell.f,row:at};
+          }
+          cell.f=rewrite(cell.f,sheet.name);
+        }
+        if(cell.note)cell.note=cell.note.split(/(\r?\n)/).map((line,i)=>{if(i%2)return line;const item=this.parseNotes(line)[0];if(!item?.formula)return line;const formula=rewrite(item.formula,sheet.name);return formula===item.formula?line:this.noteLine({...item,formula});}).join('');
+      }
+      s.cells=Object.fromEntries(Object.entries(s.cells).filter(([key])=>coord(key)[0]!==at).map(([key,cell])=>{const[r,c]=coord(key);return[ref(map(r),c),cell];}));
+      s.rows=Object.fromEntries(Object.entries(s.rows||{}).filter(([row])=>Number(row)!==at).map(([row,value])=>[map(Number(row)),value]));
+      const rangeAfter=text=>{const[a,b]=range(text);if(a[0]===at&&b[0]===at)return null;const start=a[0]>at?a[0]-1:a[0],end=b[0]>=at?b[0]-1:b[0];return start>end?null:`${ref(start,a[1])}:${ref(end,b[1])}`;};
+      s.merges=(s.merges||[]).map(rangeAfter).filter(Boolean);
+      s.cf=(s.cf||[]).flatMap(rule=>{const ranges=String(rule.ranges||'').split(/\s+/).filter(Boolean).map(rangeAfter).filter(Boolean).join(' ');return ranges?[{...rule,ranges,...(rule.formula?{formula:rule.formula.map(f=>rewrite(f,s.name))}:{})}]:[];});
+      for(const key of ['collapsed','panelEmptyRows','removedPanelRows'])s[key]=(s[key]||[]).filter(row=>row!==at).map(map);
+      s.panelParents=Object.fromEntries(Object.entries(s.panelParents||{}).filter(([row,parent])=>Number(row)!==at&&Number(parent)!==at).map(([row,parent])=>[map(Number(row)),map(Number(parent))]));
+      s.panelEnds=Object.fromEntries(Object.entries(s.panelEnds||{}).filter(([row])=>Number(row)!==at).map(([row,end])=>[map(Number(row)),Number(end)>at?Number(end)-1:Number(end)]));
+      this.data.rules=(this.data.rules||[]).filter(rule=>!((!rule.sheet||rule.sheet===s.name)&&rule.row===at)).map(rule=>(!rule.sheet||rule.sheet===s.name)&&rule.row>at?{...rule,row:rule.row-1}:rule);
+      const end=range(s.dimension)[1];s.dimension=`A1:${ref(Math.max(1,end[0]-1),end[1])}`;
+      for(const key of ['selectedRow','firstCategoryRow','lastCategoryRow'])if(Number.isInteger(this.data.settings?.[key])&&this.data.settings[key]>at)this.data.settings[key]--;
+      s.panelRowsEnsured=true;this.reset();
+    }
     setEmptyPanelRow(row,s=this.sheet,copyRow=row) {
       const copy=(column,value)=>{const old=this.cell(copyRow,column,s);s.cells[ref(row,column)]={v:value,s:old.s||0,...(old.custom?{custom:{...old.custom}}:{})};};
       copy(2,'');copy(3,'');copy(4,'');for(let month=0;month<12;month++){copy(5+month*3,0);copy(6+month*3,0);copy(7+month*3,'');}
@@ -264,17 +291,18 @@ const Contas = (() => {
       }
     }
     insertPanelRow(row,position='below') {
-      const bounds=this.panelBounds(row);if(!bounds)throw Error('Clique com o botão direito em uma linha dentro de um card.');
-      const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1),extend=this.sheet.panelEnds?.[bounds.start]===target;this.shiftSheetRows(target,1,this.sheet);if(extend)this.sheet.panelEnds[bounds.start]++;this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);return target;
+      const header=['+','-'].includes(this.cell(row,2).v),bounds=header&&position==='below'?this.panelRange(row):this.panelBounds(row);if(!bounds)throw Error('Clique com o botão direito em uma linha dentro de um card.');
+      const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1),extend=this.sheet.panelEnds?.[bounds.start]===target;this.shiftSheetRows(target,1,this.sheet);if(extend)this.sheet.panelEnds[bounds.start]++;this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);
+      if(header)for(const[key,cell]of Object.entries(this.sheet.cells))if(coord(key)[0]===row&&cell.emptyRowFormula){const template=cell.emptyRowFormula;cell.f=this.remapRowFormula(template.formula,this.sheet.name,this.sheet.name,r=>r===template.row?target:r);delete cell.emptyRowFormula;}
+      this.reset();return target;
     }
     deletePanelRow(row) {
       if(['+','-'].includes(this.cell(row,2).v))throw Error('Use Excluir card inteiro para remover o cabeçalho e seus itens.');
       const bounds=this.panelBounds(row);if(!bounds)throw Error('A linha selecionada não pertence a um card.');
-      if(this.panelAccountRows(bounds).length<=1){this.setEmptyPanelRow(row,this.sheet,row);return {cleared:true};}
-      this.shiftSheetRows(row,-1,this.sheet);return {cleared:false};
+      const before=clone(this.data);try{this.shiftSheetRows(row,-1,this.sheet);return {deleted:true,selectRow:Math.max(bounds.start,Math.min(row,this.panelRange(bounds.start).end-1))};}catch(error){this.data=before;this.reset();throw error;}
     }
     panelForDeletion(row) {
-      const s=this.sheet,bounds=['+','-'].includes(this.cell(row,2,s).v)?this.panelBounds(row+1,s):this.panelBounds(row,s);
+      const s=this.sheet,bounds=['+','-'].includes(this.cell(row,2,s).v)?this.panelRange(row,s):this.panelBounds(row,s);
       if(!bounds||!Number.isInteger(row)||row>=bounds.end||bounds.start<=5)throw Error('Selecione uma célula dentro do card que deseja excluir.');
       return {...bounds,name:String(this.cell(bounds.start,3,s).v||'Card'),accounts:this.panelLineRows(bounds,s).length};
     }
