@@ -8,10 +8,83 @@ const Contas = (() => {
   const money = text => { let s=String(text).replace(/R\$|\s/g,''); if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); if(!/^[+-]?\d+(\.\d{1,2})?$/.test(s)) throw Error('Valor monetário inválido.'); return Math.round(Number(s)*100); };
   const normalized = s => String(s).replace(/\s/g,'').toUpperCase();
   const clone = value => JSON.parse(JSON.stringify(value));
+  const cardId = () => typeof globalThis.crypto.randomUUID==='function'?globalThis.crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows(); }
+    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
+    applyCardConversions() {
+      this.cardConversionErrors=[];const active=this.data.active;
+      try{for(let i=0;i<this.data.sheets.length;i++){
+        const request=this.data.sheets[i].pendingCardConversion;if(!request)continue;this.data.active=i;
+        try{const headers=Object.entries(this.sheet.cells).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)&&this.cell(Number(key.slice(1)),3).v===request.displayName);if(headers.length!==1)throw Error('O nome do card deve identificar um único destino.');
+          this.setCardType(Number(headers[0][0].slice(1)),request.type);delete this.sheet.pendingCardConversion;this.cardConversionsApplied=true;
+        }catch(error){this.cardConversionErrors.push(this.sheet.name+': '+error.message);}
+      }}finally{this.data.active=active;this.reset();}
+    }
     get sheet() { return this.data.sheets[this.data.active||0]; }
-    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.ruleIndex=null; }
+    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.ruleIndex=null;this.syncDualTotals(); }
+    cardModel(row,s=this.sheet) { return this.cell(row,2,s).cardModel; }
+    cardScopes(row,s=this.sheet) {
+      const key=s.name+'!'+row;if(this.areaScopeCache.has(key))return this.areaScopeCache.get(key);
+      const scopes=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&cell.cardModel?.type==='dual').map(([key])=>Number(key.slice(1))).filter(start=>row>start&&row<this.panelRange(start,s).end).sort((a,b)=>a-b);this.areaScopeCache.set(key,scopes);return scopes;
+    }
+    cardArea(row,start,s=this.sheet) { const model=this.cardModel(start,s),area=s.rows?.[row]?.cardAreas?.[model?.id]||'planned';return area==='both'?(model.view||'planned'):area; }
+    areaContains(row,start,kind,s=this.sheet) { const area=s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]||'planned';return area===kind||area==='both'; }
+    rowAreaVisible(row,s=this.sheet) { return this.cardScopes(row,s).every(start=>this.cardArea(row,start,s)===(this.cardModel(start,s).view||'planned')); }
+    cellArea(row,column,s=this.sheet) {
+      const scopes=this.cardScopes(row,s),start=scopes[scopes.length-1];return start===undefined?null:this.cardArea(row,start,s);
+    }
+    cellEditable(row,column,s=this.sheet) {
+      if(column<5||column>39||(column-5)%3===2)return true;
+      if(this.cardModel(row,s)?.type==='dual')return false;
+      const kind=(column-5)%3===0?'planned':'actual',area=this.cellArea(row,column,s);return !area||area===kind;
+    }
+    directCardRows(start,s=this.sheet) {
+      const end=this.panelRange(start,s).end,rows=[];for(let r=start+1;r<end;r++){if((s.removedPanelRows||[]).includes(r))continue;rows.push(r);if(['+','-'].includes(this.cell(r,2,s).v))r=this.panelRange(r,s).end-1;}return rows;
+    }
+    syncDualTotals() {
+      for(const s of this.data.sheets||[])for(const[key,marker]of Object.entries(s.cells||{})){
+        if(!/^B\d+$/.test(key)||marker.cardModel?.type!=='dual')continue;
+        const start=Number(key.slice(1)),rows=this.directCardRows(start,s);
+        for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
+          if((offset===0?marker.cardModel.preservePlanned:marker.cardModel.preserveActual)?.[m])continue;
+          const c=5+3*m+offset,kind=offset?'actual':'planned',children=rows.filter(r=>this.areaContains(r,start,kind,s)),cell={...this.cell(start,c,s)};
+          cell.f=children.length?'SUM('+children.map(r=>ref(r,c)).join(',')+')':'0';delete cell.emptyRowFormula;s.cells[ref(start,c)]=cell;
+        }
+      }
+    }
+    setCardType(start,type) {
+      if(!['single','dual'].includes(type)||!['+','-'].includes(this.cell(start,2).v))throw Error('Selecione o cabeçalho de um card.');
+      const s=this.sheet,before=clone(this.data),old=this.cardModel(start);if((old?.type||'single')===type)return;
+      try{
+        if(type==='single'){
+          const rows=this.directCardRows(start);for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){if((offset===0?old.preservePlanned:old.preserveActual)?.[m])continue;const c=5+3*m+offset;this.cell(start,c).f=rows.length?'SUM('+rows.map(r=>ref(r,c)).join(',')+')':'0';}
+          for(const row of Object.values(s.rows||{}))if(row.cardAreas){delete row.cardAreas[old.id];if(!Object.keys(row.cardAreas).length)delete row.cardAreas;}
+          delete this.cell(start,2).cardModel;this.reset();return;
+        }
+        // Preserve custom calculations instead of replacing them with a generic sum.
+        const rows=this.directCardRows(start),totals=[],actualTotals=[],preservePlanned=[],preserveActual=[];for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
+          const c=5+3*m+offset,value=Number(this.value(start,c))||0,sum=rows.reduce((n,r)=>n+(Number(this.value(r,c))||0),0);
+          const formula=this.cell(start,c).f,custom=formula&&formula.replace(/\bSUM(?=\s*\()/gi,'').replace(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/gi,'r').replace(/[r0(),;+\s]/g,'');(offset?preserveActual:preservePlanned).push(Boolean(custom)||Math.abs(value-sum)>0.005);(offset?actualTotals:totals).push(value);
+        }
+        const end=this.panelRange(start).end,id=cardId(),ancestors=this.cardScopes(start).filter(parent=>s.panelEnds?.[parent]===end);
+        const hasActual=actualTotals.some(value=>value!==0)||preserveActual.some(Boolean)||Object.entries(s.cells).some(([key,cell])=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&(Boolean(cell.note)||(Boolean(cell.f)&&!['+','-'].includes(this.cell(r,2).v))||(cell.v!==''&&cell.v!=null&&Number(cell.v)!==0));});
+        this.shiftSheetRows(end,1,s);for(const parent of ancestors)s.panelEnds[parent]++;s.panelEnds??={};s.panelEnds[start]=end+1;s.rows??={};
+        for(let r=start+1;r<end;r++){s.rows[r]??={};s.rows[r].cardAreas={...s.rows[r].cardAreas,[id]:hasActual?'both':'planned'};}
+        this.setEmptyPanelRow(end,s,Math.max(start+1,end-1));s.rows[end]??={};s.rows[end].cardAreas={};
+        // A nested dual card must also belong to the active area of its ancestors.
+        for(const parent of this.cardScopes(start,s))s.rows[end].cardAreas[this.cardModel(parent,s).id]=this.cardArea(start,parent,s);
+        s.rows[end].cardAreas[id]='actual';this.cell(start,2).cardModel={id,type:'dual',view:'planned',preservePlanned,preserveActual};s.collapsed=[...new Set([...(s.collapsed||[]),start])];
+        this.reset();for(let m=0;m<12;m++)if(Math.abs(Number(this.value(start,5+3*m))-totals[m])>0.005||Math.abs(Number(this.value(start,6+3*m))-actualTotals[m])>0.005)throw Error('A conversão alteraria os totais do card.');
+      }catch(error){this.data=before;this.reset();throw error;}
+    }
+    openCard(start,area='planned') {
+      const model=this.cardModel(start);if(model?.type==='dual'){if(!['planned','actual'].includes(area))throw Error('Escolha Previsto ou Realizado.');model.view=area;}
+      this.sheet.collapsed=(this.sheet.collapsed||[]).filter(r=>r!==start);
+    }
+    assignInsertedArea(row,source) {
+      const s=this.sheet;s.rows??={};s.rows[row]??={};s.rows[row].cardAreas={};
+      for(const start of this.cardScopes(row))s.rows[row].cardAreas[this.cardModel(start).id]=source===undefined?(this.cardModel(start).view||'planned'):this.cardArea(source,start);
+    }
     migrateLegacy() {
       const aux=this.data.sheets.find(s=>s.name==='BDados');this.data.settings??={};if(!aux)return;
       const val=(r,c)=>this.cell(r,c,aux).v;
@@ -49,7 +122,7 @@ const Contas = (() => {
     }
     clearRange(r1,c1,r2,c2) {
       let count=0;
-      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2)continue;this.edit(r,c,'','');count++;}}
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
     }
     value(r,c,s=this.sheet) {
@@ -120,7 +193,7 @@ const Contas = (() => {
     visibleRows() {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let inPanel=false;const hidden=[];
       const removed=new Set(s.removedPanelRows||[]);
-      for(let r=1;r<=limit;r++){if(removed.has(r))continue;while(hidden.length&&r>=hidden[hidden.length-1])hidden.pop();const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;if(!hidden.length)out.push(r);if((s.collapsed||[]).includes(r))hidden.push(this.panelRange(r,s).end);}else if(!hidden.length&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
+      for(let r=1;r<=limit;r++){if(removed.has(r))continue;while(hidden.length&&r>=hidden[hidden.length-1])hidden.pop();const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;if(!hidden.length&&this.rowAreaVisible(r,s))out.push(r);if((s.collapsed||[]).includes(r))hidden.push(this.panelRange(r,s).end);}else if(!hidden.length&&this.rowAreaVisible(r,s)&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
     }
     panelLevel(row,s=this.sheet) {let level=0,seen=new Set([row]);while(s.panelParents?.[row]){row=Number(s.panelParents[row]);if(seen.has(row))throw Error('Estrutura de cards circular.');seen.add(row);level++;}return level;}
     panelRange(start,s=this.sheet) {
@@ -196,6 +269,13 @@ const Contas = (() => {
           }
         }
       });
+      // Copied cards receive their own identity; copied line metadata follows it.
+      const copiedIds=new Map();if(!cut)for(let r=at+1;r<=at+count;r++){const model=this.cardModel(r);if(model){const old=model.id;model.id=cardId();copiedIds.set(old,model.id);}}
+      this.areaScopeCache.clear();const mappedTargetParent=targetParent?map(Number(targetParent)):null;
+      for(let r=at+1;r<=at+count;r++){
+        const areas=s.rows[r]?.cardAreas;if(areas)for(const[old,id]of copiedIds)if(areas[old]){areas[id]=areas[old];delete areas[old];}
+        if(mappedTargetParent){const parents=[...this.cardScopes(mappedTargetParent),...(this.cardModel(mappedTargetParent)?.type==='dual'?[mappedTargetParent]:[])];for(const parent of parents){s.rows[r]??={};s.rows[r].cardAreas??={};s.rows[r].cardAreas[this.cardModel(parent).id]=parent===mappedTargetParent?(this.cardModel(parent).view||'planned'):this.cardArea(mappedTargetParent,parent);}}
+      }
       const intervals=(text,mapper)=>{const[a,b]=range(text),rows=[];for(let r=a[0];r<=b[0];r++){const n=mapper(r);if(n!=null)rows.push(n);}rows.sort((a,b)=>a-b);const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else if(!g||r!==g[1])groups.push([r,r]);}return groups.map(([x,y])=>`${ref(x,a[1])}:${ref(y,b[1])}`);};
       s.merges=[];for(const text of source.merges||[]){const[a,b]=range(text);if(mode==='replace'&&a[0]>=target&&b[0]<end)continue;const mapped=intervals(text,map);if(mapped.length>1)throw Error('A operação dividiria uma mesclagem. Desfaça-a antes de mover.');s.merges.push(...mapped);if(!cut&&a[0]>=first&&b[0]<=last)s.merges.push(...intervals(text,r=>at+r-first+1));}
       s.cf=(source.cf||[]).flatMap(rule=>{const result=[],mapped=clone(rule);mapped.ranges=String(rule.ranges||'').split(/\s+/).flatMap(t=>intervals(t,r=>mode==='replace'&&r>=target&&r<end?null:map(r))).join(' ');mapped.formula=(mapped.formula||[]).map(f=>this.remapRowFormula(f,s.name,s.name,map));if(mapped.ranges)result.push(mapped);
@@ -294,7 +374,7 @@ const Contas = (() => {
       const header=['+','-'].includes(this.cell(row,2).v),bounds=header&&position==='below'?this.panelRange(row):this.panelBounds(row);if(!bounds)throw Error('Clique com o botão direito em uma linha dentro de um card.');
       const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1),extend=this.sheet.panelEnds?.[bounds.start]===target;this.shiftSheetRows(target,1,this.sheet);if(extend)this.sheet.panelEnds[bounds.start]++;this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);
       if(header)for(const[key,cell]of Object.entries(this.sheet.cells))if(coord(key)[0]===row&&cell.emptyRowFormula){const template=cell.emptyRowFormula;cell.f=this.remapRowFormula(template.formula,this.sheet.name,this.sheet.name,r=>r===template.row?target:r);delete cell.emptyRowFormula;}
-      this.reset();return target;
+      this.assignInsertedArea(target);this.reset();return target;
     }
     deletePanelRow(row) {
       if(['+','-'].includes(this.cell(row,2).v))throw Error('Use Excluir card inteiro para remover o cabeçalho e seus itens.');
@@ -350,6 +430,7 @@ const Contas = (() => {
       return 'ROUND('+items.map(t=>t.formula?'('+t.formula+')':(t.amount/100).toFixed(2)).join('+')+',2)';
     }
     applyAnnotatedValue(row,column,note,override) {
+      if(!this.cellEditable(row,column))throw Error('Esta célula pertence à outra área ou ao subtotal do card.');
       const items=this.parseNotes(note||'').filter(Boolean),formula=this.noteItemsFormula(items);
       if(items.some(t=>!t.formula&&!Number.isSafeInteger(t.amount)))throw Error('Valor fora do limite permitido.');
       if(!formula&&!Number.isSafeInteger(items.reduce((n,t)=>n+t.amount,0)))throw Error('Soma fora do limite permitido.');
@@ -366,13 +447,14 @@ const Contas = (() => {
       this.applyAnnotatedValue(row,column,cell.note||'');
       if(project&&column>=5&&column<=39&&(column-5)%3===0)for(const t of items){if(t.installment<t.total){const amount=t.formula?Math.round(this.formula(t.formula)*100):t.amount;this.insert(row,{...t,formula:undefined,amount,installment:t.installment+1},column+3,true);}}
     }
-    insert(row,t,column=5+3*(t.month-1),project=true) {
+    insert(row,t,column=5+3*(t.month-1)+(this.cellArea(row,5)==='actual'?1:0),project=true) {
+      if(!this.cellEditable(row,column))throw Error('Selecione uma linha da área correspondente ao lançamento.');
       if(!Number.isInteger(t.amount)||!t.description.trim()||t.month<1||t.month>12||t.day<1||t.day>31||t.installment<1||t.installment>t.total||t.total>600)throw Error('Confira valor, data e parcelas (máximo 600).');
       const target=new Date(Number(this.sheet.name.match(/\d{4}/)?.[0]||2027),t.month-1,t.day);if(target.getMonth()!==t.month-1)throw Error('Data inválida.');
       if(column>39) {const year=Number(this.sheet.name.match(/\d{4}/)?.[0]||new Date().getFullYear())+1;const future={...t,month:1,year,reason:'Parcela no próximo ano: selecione a aba de destino.'};if(!this.data.pending.some(x=>x.year===year&&x.id===future.id&&x.description===future.description&&x.installment===future.installment&&x.amount===future.amount&&x.day===future.day&&x.bank===future.bank))this.data.pending.push(future);return;}
       const old=this.cell(row,column),line=this.noteLine(t),lines=(old.note||'').split(/\r?\n/).filter(Boolean);
       if(!lines.some(x=>normalized(x)===normalized(line))){lines.push(line);lines.sort((a,b)=>{const x=this.parseNotes(a)[0],y=this.parseNotes(b)[0];return x&&y?(x.month*31+x.day)-(y.month*31+y.day):0;});this.edit(row,column,undefined,lines.join('\n'));this.recalcNotes(row,column);}
-      if(project&&t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);
+      if(project&&(column-5)%3===0&&t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);
     }
     importBatch(transactions,keys,format='CSV') {
       if(!Array.isArray(transactions)||!Array.isArray(keys)||transactions.length!==keys.length)throw Error('Lote de extrato inválido.');
@@ -422,6 +504,9 @@ const Contas = (() => {
     cloneSheet(name,clear=false) {
       if(!name.trim()||this.data.sheets.some(s=>s.name===name))throw Error('Nome de aba vazio ou já existente.');
       const sheet=clone(this.sheet);sheet.name=name;if(clear)for(const cell of Object.values(sheet.cells)){if(typeof cell.v==='number'&&!cell.f)cell.v=0;delete cell.note;}
+      const ids=new Map();for(const cell of Object.values(sheet.cells))if(cell.cardModel){const old=cell.cardModel.id;cell.cardModel.id=cardId();ids.set(old,cell.cardModel.id);}
+      for(const row of Object.values(sheet.rows||{}))if(row.cardAreas)for(const[old,id]of ids)if(row.cardAreas[old]){row.cardAreas[id]=row.cardAreas[old];delete row.cardAreas[old];}
+      delete sheet.pendingCardConversion;
       this.data.sheets.push(sheet);this.data.active=this.data.sheets.length-1;this.linkYearBalances();
     }
   }

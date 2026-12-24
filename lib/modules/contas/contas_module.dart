@@ -170,6 +170,31 @@ Ao terminar, informe documento/competência, contas e células de Realizado
 alteradas, quantidade de itens, totais e pendências, sem expor dados sensíveis.
 
 ## Reorganizar linhas e cards
+Há cards Únicos e cards Previsto/Realizado. Botão direito no cabeçalho > Tipo do
+card… converte entre eles; Novo painel também permite escolher o tipo. Converter
+para duplo mantém as linhas existentes no Previsto e cria uma linha vazia para o
+Realizado. Se já havia dados realizados, as contas existentes aparecem nas duas
+visões exclusivas, com nomes compartilhados e valores independentes por coluna.
+Converter para Único reúne as linhas das duas áreas sem apagá-las.
+No duplo, clicar no + pergunta Previsto ou Realizado; o − recolhe. O nome da área
+fica no cabeçalho. Botão direito > Abrir Previsto / Abrir Realizado troca a área.
+Expandir todos também pede a área e nunca mostra as duas áreas do mesmo card.
+Previsto tem destaque azul; Realizado, verde. As células da coluna oposta ficam
+esmaecidas e bloqueadas para edição. Subtotais do card duplo são calculados pelas
+linhas da área correspondente. Cálculos personalizados existentes no Previsto
+são preservados, exigindo conferência ao reorganizar as linhas que utilizam.
+Salvar/Não salvar/Cancelar protege rascunhos ao trocar área ou tipo. Desfazer
+restaura a conversão. Importar/exportar JSON preserva tipos, áreas e estado.
+No banco, cells[B<cabeçalho>].cardModel identifica o card duplo por id e view
+(planned/actual). rows[linha].cardAreas[id] identifica a área de cada linha;
+both identifica uma conta já preenchida nas duas colunas antes da conversão.
+Para documentos bancários/holerites, não preencher as colunas Realizado de linhas
+marcadas planned: localize/crie a conta na área actual do card. Se ainda há só a
+linha vazia, prepare as contas nessa área pela interface antes de classificar.
+O simples nome de uma conta dentro do Previsto não a torna destino do Realizado.
+Não inventar comandos de conversão nem mover dados entre áreas por coincidência
+de nome. Os números de linha mudam; localize os registros pelo nome e pela área.
+
 Clique no número à esquerda para selecionar a linha inteira com bordas azuis;
 arrastar pelos números ou Shift+clique seleciona várias linhas. Se o card estiver
 recolhido, selecionar seu número inclui também todas as linhas internas.
