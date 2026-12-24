@@ -27,4 +27,9 @@ versão. Nome precisa identificar um único cabeçalho. Sucesso remove solicita�
 e persiste; falha preserva os dados e mostra aviso. Não migrar outros anos.
 Não incluir dados pessoais, backups ou snapshots nos commits/releases.
 
+type: dual-planned-only na solicitação reserva as linhas antigas ao Previsto
+mesmo quando têm fórmulas Realizado zeradas. Só permite iniciar Realizado vazio
+se não existirem valores realizados não nulos, e preserva os campos antigos.
+Versões anteriores que não reconhecem esse tipo recusam a solicitação sem migrar.
+
 Testes: contas_dual_cards_test.cjs e contas_dual_cards_ui_check.py.

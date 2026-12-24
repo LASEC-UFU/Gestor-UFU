@@ -39,3 +39,10 @@ test('converter card que já tem realizado preserva ambas as colunas em visões 
 test('copiar ano conserva tipos e áreas com identidades próprias',()=>{
  const b=fixture();b.setCardType(6,'dual');const id=b.cardModel(6).id;b.openCard(6,'actual');b.applyAnnotatedValue(12,6,'','-11');b.cloneSheet('2028');assert.notEqual(b.cardModel(6).id,id);assert.equal(b.value(6,5),-100);assert.equal(b.value(6,6),-11);assert.equal(b.cardArea(12,6),'actual');b.data.active=0;assert.equal(b.cardModel(6).id,id);assert.equal(b.value(6,6),-11);
 });
+test('migração planejada mantém fórmulas zeradas antigas somente no Previsto e abre um Realizado vazio',()=>{
+ const source=fixture().data;source.sheets[0].cells.F8={v:0,f:'0',note:'=0 - 01/01 - Anterior - 01/01'};source.sheets[0].pendingCardConversion={displayName:'Despesas do Mês',type:'dual-planned-only'};
+ const b=new C.Book(source);assert.equal(b.cardConversionErrors.length,0);b.openCard(6,'actual');assert.deepEqual(b.visibleRows().filter(r=>r>6&&r<b.panelRange(6).end),[12]);assert.equal(b.value(6,6),0);assert.equal(b.value(6,5),-100);assert.equal(b.cell(8,6).f,'0');assert.ok(b.cell(8,6).note);assert.equal(b.sheet.pendingCardConversion,undefined);
+});
+test('migração para Realizado vazio recusa valores existentes sem alterar o card',()=>{
+ const source=fixture().data;source.sheets[0].cells.F8={v:-8};source.sheets[0].pendingCardConversion={displayName:'Despesas do Mês',type:'dual-planned-only'};const b=new C.Book(source);assert.equal(b.cardConversionErrors.length,1);assert.equal(b.cardModel(6),undefined);assert.equal(b.cell(8,6).v,-8);assert.ok(b.sheet.pendingCardConversion);
+});
