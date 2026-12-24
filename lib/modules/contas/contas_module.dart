@@ -57,19 +57,21 @@ Importar Excel / JSON lê xlsx ou xlsm sem executar macros nem alterar o origina
 Importa todas as abas, fórmulas, notas, cores, mesclagens, dimensões, regras
 condicionais e congelamentos. BDados é migrada para o banco, sem permanecer
 como aba. Configurações permite editar parâmetros e classificações automáticas.
-O usuário pode editar células (duplo clique, F2 ou barra de fórmulas), copiar e
-colar intervalos TSV, desfazer/refazer, buscar contas ou anotações, escolher cores
+Selecionar uma célula abre o editor unificado de valor/fórmula e anotações abaixo
+dela. Duplo clique ou F2 foca seus campos; a barra superior é apenas consulta.
+É possível copiar intervalos, colar valores nos campos, desfazer/refazer, buscar
+contas ou anotações, escolher cores
 e congelamentos, criar painéis (+/−) e duplicar abas para outros anos.
-Valor novo permite digitar outra quantia; Copiar mês anterior traz o valor
+Valor novo abre um campo no mesmo editor; Copiar mês anterior prepara o valor
 calculado da mesma linha e do mesmo tipo (previsto ou realizado), sem copiar
-fórmulas ou anotações. Copiar e editar permite revisar a quantia antes de salvar.
+fórmulas ou anotações, para revisar e Salvar. Nada é gravado ao apenas copiar.
 Em janeiro, a cópia busca dezembro na aba do ano anterior. O balanço de janeiro
 soma o resultado do mês ao saldo de dezembro do ano anterior (previsto/realizado).
 Novo ano pode copiar todos os dados ou somente a estrutura. Arrastar ou usar
 Shift+clique seleciona vários campos; Apagar valores e notas selecionados mantém
 nomes, cores e totais de painéis. A carga privada é aplicada uma única vez.
-Inserir lançamento preenche notas estruturadas e soma valores. Previsto projeta
-parcelas nos meses seguintes; realizado não projeta. Parcelas que passam do ano
+Inserir lançamento abre outra linha no editor. Recalcular anotação e parcelas
+projeta lançamentos previstos; realizado não deve projetar. Parcelas fora do ano
 vão para classificação pendente, evitando escrever fora dos meses.
 Importar OFX / CSV deduplica por banco, conta e FITID; pendências são classificadas
 em uma conta escolhida, com opção de lembrar a descrição. CSV usa cabeçalho
@@ -167,16 +169,27 @@ Ao terminar, informe documento/competência, contas e células de Realizado
 alteradas, quantidade de itens, totais e pendências, sem expor dados sensíveis.
 
 ## Interface de anotações
-Botão direito > Abrir anotações abre os itens abaixo da célula. O cabeçalho
+O editor abaixo de cada célula selecionada é o único caminho de edição manual,
+sem diálogo de valor separado. Cada campo Valor aceita quantia ou =fórmula.
+Salvar reúne valor/fórmula e notas; editar os valores dos itens calcula a soma.
+Fórmula manual ou valor divergente de notas antigas aparece em campo explícito:
+alterar um valor de item limpa esse cálculo e passa a usar os itens. Descrição,
+parcela ou observação sozinhas preservam o cálculo existente. Fórmulas usam o
+motor restrito da planilha (SUM, SUMIF, ABS, ROUND, MIN, MAX, referências e
+aritmética); expressão inválida/circular impede salvar sem mudar os dados.
+Não use JavaScript nem prometa suportar toda função de Excel.
+O cabeçalho
 Valor/Descrição/Parcela/Total aparece uma única vez. Passar o mouse no indicador
 vermelho mostra a nota, com endereço centralizado na primeira linha. Ao clicar
-em outra célula, o painel acompanha sua anotação ou fecha se ela não tiver nota.
-Se houver rascunho, Salvar/Não salvar/Cancelar controla a troca. Salvar anotações
-preserva valores/fórmulas; Salvar e somar nesta célula recalcula só essa célula.
+em outra célula ou usar setas na grade, o editor acompanha a nova célula mesmo
+que esteja vazia. Esc e Fechar têm a mesma ação. Se houver rascunho,
+Salvar/Não salvar/Cancelar controla a troca ou fechamento. Setas dentro de um
+campo editam seu texto; setas com foco na grade trocam a célula. Ctrl+Enter salva.
+Colar intervalo diretamente na grade não grava valores: use os campos do editor.
 
 ## Outras capacidades disponíveis
-O usuário pode editar células por duplo clique, F2 ou barra de fórmulas; colar
-intervalos TSV; desfazer/refazer; buscar contas e notas; escolher cores e
+O usuário edita pelo painel inline, com duplo clique/F2 para focar campos;
+desfaz/refaz; busca contas e notas; escolhe cores e
 congelamentos; criar painéis (+/-); duplicar abas por ano; criar novo ano com
 dados ou só estrutura; e apagar valores/notas selecionados sem remover nomes,
 cores ou totais. Seleção múltipla aceita arrastar ou Shift+clique. Valor novo,

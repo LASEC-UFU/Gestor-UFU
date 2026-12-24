@@ -22,7 +22,7 @@
   <button class="icon-button" data-ui="toggleCommands" aria-controls="commandPanel" aria-expanded="true" title="Recolher comandos (Ctrl+F1)" aria-label="Recolher comandos"></button>
   <input id="address" value="E7" aria-label="Endereço da célula" title="Endereço da célula">
   <span class="fx" aria-hidden="true">ƒx</span>
-  <input id="formula" aria-label="Valor ou fórmula" title="Valor ou fórmula da célula selecionada" placeholder="Selecione uma célula">
+  <input id="formula" readonly aria-label="Valor ou fórmula (consulta)" title="Edite o valor ou fórmula no painel da célula" placeholder="Selecione uma célula">
   <label class="color-tool" data-color-icon="fill" title="Cor de preenchimento"><input id="background" type="color" value="#ffffff" aria-label="Cor de preenchimento"></label>
   <label class="color-tool" data-color-icon="font" title="Cor da fonte"><input id="foreground" type="color" value="#172033" aria-label="Cor da fonte"></label>
   <button data-action="color">Aplicar cores</button><button data-action="bold">Negrito</button>
@@ -138,7 +138,7 @@ function initializeCommandPanel(){
  for(const button of document.querySelectorAll('[data-ui="toggleCommands"]')){button.replaceChildren(commandIcon('sidebar'));setTooltip(button,commandDescriptions.toggleCommands);button.onclick=()=>setCommandPanel(!document.body.classList.contains('commands-collapsed'));}
  for(const button of document.querySelectorAll('[data-ui="zoomIn"],[data-ui="zoomOut"],[data-ui="zoomReset"]')){button.replaceChildren(commandIcon(button.dataset.ui));setTooltip(button,commandDescriptions[button.dataset.ui]);button.onclick=()=>setSheetZoom(button.dataset.ui==='zoomReset'?100:sheetZoom()+(button.dataset.ui==='zoomIn'?10:-10));}
  for(const label of document.querySelectorAll('[data-color-icon]')){label.prepend(commandIcon(label.dataset.colorIcon));setTooltip(label,label.dataset.colorIcon==='fill'?'Escolher a cor de preenchimento das células.':'Escolher a cor do texto das células.');label.querySelector('input').addEventListener('input',updateColorSwatches);}
- setTooltip($('address'),'Ver ou informar o endereço da célula selecionada.');setTooltip($('formula'),'Ver ou editar o valor ou a fórmula da célula selecionada.');setTooltip($('search'),'Digitar o texto da conta ou anotação que deseja localizar.');
+ setTooltip($('address'),'Ver ou informar o endereço da célula selecionada.');setTooltip($('formula'),'Consultar valor ou fórmula; edite no painel da célula.');setTooltip($('search'),'Digitar o texto da conta ou anotação que deseja localizar.');
  const addFallbackTooltips=root=>{const elements=[...(root.matches?.('button,input')?[root]:[]),...(root.querySelectorAll?.('button,input')||[])];for(const element of elements)if(!element.dataset.tooltip){const label=element.getAttribute('aria-label')||element.getAttribute('placeholder')||element.textContent.trim()||element.getAttribute('title');if(label)setTooltip(element,label);}};addFallbackTooltips(document);
  new MutationObserver(changes=>{for(const change of changes)for(const node of change.addedNodes)if(node.nodeType===Node.ELEMENT_NODE)addFallbackTooltips(node);}).observe(document.body,{childList:true,subtree:true});
  updateColorSwatches();
@@ -153,81 +153,115 @@ window.saved=()=>status('Alterações salvas');window.saveError=text=>fail(Error
 window.loadBook=data=>{notesRevision++;const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(Boolean(book.data.settings.commandsCollapsed),false);render();status('Pasta carregada');if(migrated)persist();};
 function mutate(action){try{book.checkpoint();action();notesRevision++;book.reset();render();persist();return true;}catch(e){book.undo();render();fail(e);return false;}}
 // Cell detail rows are only a view: no physical spreadsheet rows are inserted.
+function draftFingerprint(state){return JSON.stringify([state.content,state.override,state.lines.map(line=>[line.structured,line.raw,line.value,line.description,line.installment,line.total])]);}
 function noteState(r,c){
- const note=String(book.cell(r,c).note||''),structured=r>5&&c>=5&&c<=39&&(c-5)%3<2;
- const lines=(note?note.split(/\r?\n/):['']).map(raw=>{const parsed=book.parseNotes(raw)[0];return{raw,parsed,structured:!!parsed||(!raw&&structured),changed:false,value:parsed?(parsed.amount/100).toFixed(2).replace('.',','):'',description:parsed?.description||'',installment:String(parsed?.installment||1),total:String(parsed?.total||1)};});
- return{r,c,sheet:book.sheet.name,revision:notesRevision,original:note,lines,dirty:false,structured};
+ const cell=book.cell(r,c),note=String(cell.note||''),structured=r>3&&c>=5&&c<=39&&(c-5)%3<2;
+ let lines=(note?note.split(/\r?\n/):['']).map(raw=>{const parsed=book.parseNotes(raw)[0];return{raw,parsed,structured:!!parsed||(!raw&&structured),changed:false,value:parsed?(parsed.formula?'='+parsed.formula:(parsed.amount/100).toFixed(2).replace('.',',')):'',description:parsed?.description||'',installment:String(parsed?.installment||1),total:String(parsed?.total||1)};});
+ const parsed=lines.map(line=>line.parsed).filter(Boolean),generated=book.noteItemsFormula(parsed);
+ let override=structured&&cell.f&&parsed.length&&generated!==cell.f?'='+cell.f:'';
+ if(structured&&parsed.length&&!cell.f&&typeof cell.v==='number'){try{const total=generated?book.formula(generated):parsed.reduce((n,t)=>n+t.amount,0)/100;if(typeof total!=='number'||Math.round(total*100)!==Math.round(cell.v*100))override=String(cell.v);}catch(_){override=String(cell.v);}}
+ if(structured&&!parsed.length){const seed={raw:'',parsed:null,structured:true,changed:true,value:cell.f?'='+cell.f:typeof cell.v==='number'?cell.v.toFixed(2).replace('.',','):String(cell.v||''),description:'',installment:'1',total:'1'};lines=note?[seed,...lines]:[seed];}
+ const state={r,c,sheet:book.sheet.name,revision:notesRevision,original:note,lines,dirty:false,noteDirty:false,valueDirty:false,structured,override,content:cell.f?'='+cell.f:String(cell.v??'')};state.initialFingerprint=draftFingerprint(state);return state;
 }
 function settleCellNotes(next){
+ if(cellNotes?.dirty&&draftFingerprint(cellNotes)===cellNotes.initialFingerprint)cellNotes.dirty=false;
  if(!cellNotes?.dirty){next();return;}
  let modal=$('notesDecision');
  if(!modal){modal=document.createElement('dialog');modal.id='notesDecision';modal.setAttribute('aria-labelledby','notesDecisionTitle');document.body.appendChild(modal);}
  modal.replaceChildren();const title=document.createElement('h2');title.id='notesDecisionTitle';title.textContent='Salvar as alterações da anotação?';const text=document.createElement('p');text.textContent='Há alterações ainda não salvas. Escolha como continuar.';const footer=document.createElement('footer');
  for(const[label,action]of [['Cancelar','cancel'],['Não salvar','discard'],['Salvar','save']]){const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.noteDecision=action;button.onclick=()=>{
-  if(action==='cancel'){modal.close();document.querySelector('.cell-notes-panel input,.cell-notes-panel textarea')?.focus({preventScroll:true});return;}
+  if(action==='cancel'){modal.close();select(...selection);document.querySelector('.cell-notes-panel input,.cell-notes-panel textarea')?.focus({preventScroll:true});return;}
   if(action==='save'&&!saveCellNotes(false)){modal.close();return;}
   modal.close();next();
  };footer.appendChild(button);}
  modal.append(title,text,footer);modal.showModal();
 }
-function closeCellNotes(){settleCellNotes(()=>{cellNotes=null;render();});}
+function inlineNotesRow(){let after=cellNotes?.r,previous;do{previous=after;for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(a[0]<=after&&b[0]>after)after=b[0];}}while(previous!==after);return after;}
+function renderCellEditor(){
+ const table=$('grid').querySelector('table');if(!table){render();return;}
+ table.querySelector('.cell-notes-detail')?.remove();
+ if(cellNotes){const row=inlineNotesRow(),target=table.querySelector('[data-row-index="'+row+'"]')?.closest('tr');if(target){const cols=[];for(let c=1;c<=Math.max(39,Contas.range(book.sheet.dimension)[1][1]);c++)if(!book.sheet.cols?.[c]?.hidden)cols.push(c);appendCellNotes(table,cols,row);const detail=table.querySelector('.cell-notes-detail');if(detail)target.after(detail);}}
+ select(...selection);positionCellEditor();
+}
+function positionCellEditor(){const panel=document.querySelector('.cell-notes-panel');if(!panel||!cellNotes)return;const grid=$('grid'),cols=Array.from({length:cellNotes.c-1},(_,i)=>i+1).filter(c=>!book.sheet.cols?.[c]?.hidden),left=42*sheetZoom()/100+cols.reduce((n,c)=>n+width(c),0),size=Math.min(650,grid.clientWidth-24);panel.style.width=size+'px';panel.style.marginLeft=Math.max(grid.scrollLeft+12,Math.min(left,grid.scrollLeft+grid.clientWidth-size-12))+'px';}
+function closeCellNotes(){settleCellNotes(()=>{cellNotes=null;renderCellEditor();});}
 function openCellNotes(r,c){
- if(cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name)return closeCellNotes();
- settleCellNotes(()=>{hideCellNoteTooltip();cellNotes=noteState(r,c);select(r,c);render();document.querySelector('.cell-notes-panel')?.scrollIntoView({block:'nearest',inline:'nearest'});document.querySelector('.cell-notes-panel input,.cell-notes-panel textarea')?.focus({preventScroll:true});});
+ if(cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name){focusCellEditor();return;}
+ settleCellNotes(()=>{hideCellNoteTooltip();cellNotes=noteState(r,c);select(r,c);renderCellEditor();document.querySelector('.cell-notes-panel')?.scrollIntoView({block:'nearest',inline:'nearest'});document.querySelector('.cell-notes-panel input,.cell-notes-panel textarea')?.focus({preventScroll:true});});
 }
 function moveCellWithNotes(r,c,after){
- settleCellNotes(()=>{cellNotes=book.cell(r,c).note?noteState(r,c):null;select(r,c);render();revealCell(r,c);$('grid').focus({preventScroll:true});after?.();});
+ for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(r>=a[0]&&r<=b[0]&&c>=a[1]&&c<=b[1]){r=a[0];c=a[1];break;}}
+ if(cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name){select(r,c);$('grid').focus({preventScroll:true});after?.();return;}
+ settleCellNotes(()=>{hideCellNoteTooltip();cellNotes=c===2&&['+','-'].includes(book.cell(r,c).v)?null:noteState(r,c);select(r,c);renderCellEditor();revealCell(r,c);$('grid').focus({preventScroll:true});after?.();});
 }
-function encodedCellNotes(state){if(!state.dirty)return state.original;return state.lines.map(line=>{
+function focusCellEditor(){document.querySelector('.cell-notes-panel [data-note-cell-content],.cell-notes-panel [data-note-cell-override],.cell-notes-panel [data-note-field="value"],.cell-notes-panel textarea')?.focus({preventScroll:true});}
+function editCellInline(mode='current',initial){
+ const[r,c]=selection;
+ if(mode==='current'&&cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name){focusCellEditor();return;}
+ const prepare=()=>{try{
+  const previous=mode==='previous'?book.previousMonthValue(r,c):null;
+  cellNotes=noteState(r,c);
+  if(mode==='previous'||mode==='blank'){cellNotes.showOverride=true;cellNotes.override=mode==='previous'?String(previous):'';if(!cellNotes.structured&&mode==='blank')cellNotes.content='';if(mode==='previous'){cellNotes.dirty=true;cellNotes.valueDirty=true;}}
+  if(mode==='append'){cellNotes.lines.push({raw:'',parsed:null,structured:cellNotes.structured,changed:true,value:'',description:'',installment:'1',total:'1'});cellNotes.dirty=true;cellNotes.noteDirty=true;cellNotes.valueDirty=cellNotes.structured;cellNotes.override='';}
+  select(r,c);renderCellEditor();document.querySelector('.cell-notes-panel')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  if(mode==='append')document.querySelector('.cell-notes-line:last-child input,.cell-notes-line:last-child textarea')?.focus();else focusCellEditor();
+  if(initial!==undefined){const input=document.querySelector('.cell-notes-panel [data-note-cell-content],.cell-notes-panel [data-note-cell-override],.cell-notes-panel [data-note-field="value"]');if(input){input.value=initial;input.dispatchEvent(new Event('input',{bubbles:true}));input.focus();}}
+ }catch(error){fail(error);}};
+ settleCellNotes(prepare);
+}
+function encodedCellNotes(state){if(!state.noteDirty)return state.original;return state.lines.map(line=>{
  if(!line.changed)return line.raw;
  if(!line.structured)return line.raw;
  if(!line.description.trim()&&!line.value.trim())return '';
- const amount=Contas.money(line.value),installment=Number(line.installment),total=Number(line.total);
- if(!line.description.trim()||!Number.isSafeInteger(amount)||!Number.isInteger(installment)||!Number.isInteger(total)||installment<1||total<installment||total>600)throw Error('Confira valor, descrição e parcelas (1 a 600).');
- return book.noteLine({...line.parsed,amount,description:line.description.trim(),installment,total,day:line.parsed?.day||1,month:line.parsed?.month||Math.floor((state.c-5)/3)+1});
+ const expression=line.value.trim(),formula=expression.startsWith('=')?expression.slice(1).trim():undefined,amount=formula?undefined:Contas.money(expression),installment=Number(line.installment),total=Number(line.total);
+ if(expression==='='||(!formula&&!Number.isSafeInteger(amount))||!Number.isInteger(installment)||!Number.isInteger(total)||installment<1||total<installment||total>600)throw Error('Confira valor ou fórmula e parcelas (1 a 600).');
+ return book.noteLine({...line.parsed,amount,formula,description:line.description.trim()||'Valor da célula',installment,total,day:line.parsed?.day||1,month:line.parsed?.month||Math.max(1,Math.floor((state.c-5)/3)+1)});
 }).join('\n');}
-function saveCellNotes(sum=false){
+function saveCellNotes(){
  const state=cellNotes;if(!state)return false;
+ if(state.dirty&&draftFingerprint(state)===state.initialFingerprint){state.dirty=false;state.noteDirty=false;state.valueDirty=false;}
+ if(!state.dirty)return true;
  try{
   if(state.sheet!==book.sheet.name||state.revision!==notesRevision||state.original!==String(book.cell(state.r,state.c).note||''))throw Error('A planilha mudou durante a edição. Copie seu rascunho e reabra a anotação antes de salvar.');
   const note=encodedCellNotes(state);
-  if(sum&&book.cell(state.r,state.c).f)throw Error('Uma anotação não pode substituir a fórmula da célula.');
-  const ok=mutate(()=>{book.edit(state.r,state.c,undefined,note);if(sum)book.recalcNotes(state.r,state.c,false);state.original=note;state.dirty=false;state.revision=notesRevision+1;});
-  if(ok){$('notice').style.display='none';$('notice').textContent='';status(sum?'Anotações salvas e valor desta célula recalculado.':'Anotações salvas. Valor e fórmula preservados.');}
+  const ok=mutate(()=>{if(state.structured&&state.valueDirty)book.applyAnnotatedValue(state.r,state.c,note,state.override||undefined);else{book.edit(state.r,state.c,state.valueDirty?parseValue(state.content):undefined,note);if(state.valueDirty&&book.cell(state.r,state.c).f)book.value(state.r,state.c);}cellNotes=noteState(state.r,state.c);cellNotes.revision=notesRevision+1;});
+  if(ok){$('notice').style.display='none';$('notice').textContent='';status('Célula e anotações salvas.');}
   return ok;
  }catch(error){fail(error);return false;}
 }
 function appendCellNotes(table,cols,r){
- if(!cellNotes||cellNotes.r!==r||cellNotes.sheet!==book.sheet.name)return;
+ if(!cellNotes||cellNotes.sheet!==book.sheet.name)return;
+ const after=inlineNotesRow();
+ if(after!==r)return;
  if(!cellNotes.dirty&&cellNotes.revision!==notesRevision)cellNotes=noteState(r,cellNotes.c);
  const state=cellNotes,tr=document.createElement('tr'),td=document.createElement('td'),panel=document.createElement('section');
  tr.className='cell-notes-detail';tr.dataset.noteCell=Contas.ref(state.r,state.c);td.colSpan=cols.length+1;panel.className='cell-notes-panel';panel.setAttribute('aria-label','Anotações da célula '+tr.dataset.noteCell);
  // Anchor under the selected column; other months have no editable cells here.
- panel.style.marginLeft=(42*sheetZoom()/100+cols.filter(c=>c<state.c).reduce((n,c)=>n+width(c),0))+'px';
- const heading=document.createElement('div');heading.className='cell-notes-heading';const title=document.createElement('strong');title.textContent='Anotações · '+tr.dataset.noteCell;heading.appendChild(title);
+ panel.style.marginLeft=(42*sheetZoom()/100+cols.filter(c=>c<state.c).reduce((n,c)=>n+width(c),0))+'px';queueMicrotask(positionCellEditor);
+ const heading=document.createElement('div');heading.className='cell-notes-heading';const title=document.createElement('strong');title.textContent='Valor e anotações · '+tr.dataset.noteCell;heading.appendChild(title);
  const button=(text,fn,aria)=>{const b=document.createElement('button');b.type='button';b.textContent=text;if(aria)b.setAttribute('aria-label',aria);b.onclick=fn;return b;};heading.appendChild(button('Fechar',closeCellNotes));panel.appendChild(heading);
- const headers=document.createElement('div');headers.className='cell-notes-columns';headers.setAttribute('aria-hidden','true');for(const label of ['Valor','Descrição','Parcela','Total','']){const span=document.createElement('span');span.textContent=label;headers.appendChild(span);}headers.hidden=!state.lines.some(line=>line.structured);panel.appendChild(headers);
+ if(!state.structured||state.override||state.showOverride){const label=document.createElement('label');label.textContent=state.structured?'Valor ou fórmula da célula — vazio soma os itens':'Conteúdo ou fórmula da célula';const input=document.createElement('input');input.setAttribute(state.structured?'data-note-cell-override':'data-note-cell-content','');input.value=state.structured?state.override:state.content;input.oninput=()=>{state[state.structured?'override':'content']=input.value;state.valueDirty=true;state.dirty=true;};label.appendChild(input);panel.appendChild(label);}
+ const headers=document.createElement('div');headers.className='cell-notes-columns';headers.setAttribute('aria-hidden','true');for(const label of ['Valor ou fórmula','Descrição','Parcela','Total','']){const span=document.createElement('span');span.textContent=label;headers.appendChild(span);}headers.hidden=!state.lines.some(line=>line.structured);panel.appendChild(headers);
  const list=document.createElement('div');list.className='cell-notes-list';panel.appendChild(list);
  function addLine(line,index){
   const row=document.createElement('div');row.className='cell-notes-line';row.dataset.noteIndex=index;
   if(line.structured)headers.hidden=false;
   const field=(key,label,type='text')=>{const box=document.createElement('label');const input=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;else input.placeholder='Texto livre';input.value=line[key];input.dataset.noteField=key;input.setAttribute('aria-label',label+' da anotação '+(index+1));
-   if(type==='number'){input.min='1';input.max='600';input.step='1';}if(key==='value')input.inputMode='decimal';
-   input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;};
+   if(type==='number'){input.min='1';input.max='600';input.step='1';}if(key==='value')input.placeholder='Valor ou =fórmula';
+   input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;state.noteDirty=true;if(key==='value'){state.valueDirty=true;state.override='';const override=panel.querySelector('[data-note-cell-override]');if(override)override.value='';}};
    input.onkeydown=e=>{if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&type!=='textarea'){e.preventDefault();const next=list.children[index+1]?.querySelector('[data-note-field="'+key+'"]');if(next)next.focus();else addBlank(line.structured,key);}};
    box.appendChild(input);row.appendChild(box);return box;};
   if(line.structured){field('value','Valor');field('description','Descrição');field('installment','Parcela','number');field('total','Total','number');}
   else field('raw','Texto livre','textarea').className='free-note';
-  row.appendChild(button('×',()=>{state.lines.splice(index,1);state.dirty=true;render();},'Remover anotação '+(index+1)));list.appendChild(row);
+  row.appendChild(button('×',()=>{state.lines.splice(index,1);state.dirty=true;state.noteDirty=true;if(line.structured){state.valueDirty=true;state.override='';}render();},'Remover anotação '+(index+1)));list.appendChild(row);
  }
  function addBlank(structured=state.structured,key=structured?'value':'raw'){
-  const line={raw:'',parsed:null,structured,changed:true,value:'',description:'',installment:'1',total:'1'};state.lines.push(line);state.dirty=true;addLine(line,state.lines.length-1);list.lastElementChild.querySelector('[data-note-field="'+key+'"]')?.focus();
+  const line={raw:'',parsed:null,structured,changed:true,value:'',description:'',installment:'1',total:'1'};state.lines.push(line);state.dirty=true;state.noteDirty=true;if(structured){state.valueDirty=true;state.override='';}addLine(line,state.lines.length-1);list.lastElementChild.querySelector('[data-note-field="'+key+'"]')?.focus();
  }
  state.lines.forEach(addLine);
- const controls=document.createElement('div');controls.className='cell-notes-controls';controls.append(button('Adicionar linha',()=>addBlank()),button('Texto livre',()=>addBlank(false)),button('Salvar anotações',()=>saveCellNotes(false)));
- if(state.structured&&!book.cell(state.r,state.c).f)controls.appendChild(button('Salvar e somar nesta célula',()=>saveCellNotes(true)));
- panel.appendChild(controls);const hint=document.createElement('small');hint.className='cell-notes-hint';hint.textContent='Tab muda de campo · Enter abre a próxima linha · Ctrl+Enter salva. Salvar anotações mantém o valor e a fórmula.';panel.appendChild(hint);
- panel.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();saveCellNotes(false);}if(e.key==='Escape'){e.preventDefault();closeCellNotes();}};
+ const controls=document.createElement('div');controls.className='cell-notes-controls';controls.append(button('Adicionar linha',()=>addBlank()),button('Texto livre',()=>addBlank(false)),button('Salvar',()=>saveCellNotes()));
+ panel.appendChild(controls);const hint=document.createElement('small');hint.className='cell-notes-hint';hint.textContent='Valor aceita =fórmula · Ctrl+Enter salva · Esc fecha · Setas na grade trocam a célula. Valores editados são calculados pelos itens.';panel.appendChild(hint);
+ panel.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();e.stopPropagation();saveCellNotes();}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeCellNotes();}};
  td.appendChild(panel);tr.appendChild(td);table.appendChild(tr);
 }
 const cellNoteTooltip=document.createElement('div');cellNoteTooltip.id='cellNoteTooltip';cellNoteTooltip.setAttribute('role','tooltip');document.body.appendChild(cellNoteTooltip);
@@ -241,7 +275,7 @@ function scheduleCellNoteTooltip(td){
 }
 document.addEventListener('pointerover',e=>{const td=e.target.closest?.('td.note[data-r]');if(td&&cellNoteTarget!==td)scheduleCellNoteTooltip(td);});
 document.addEventListener('pointerout',e=>{if(cellNoteTarget&&!cellNoteTarget.contains(e.relatedTarget)&&!cellNoteTooltip.contains(e.relatedTarget))hideCellNoteTooltip();});
-document.addEventListener('mousedown',e=>{if(!cellNoteTooltip.contains(e.target))hideCellNoteTooltip();});window.addEventListener('resize',hideCellNoteTooltip);$('grid').addEventListener('scroll',hideCellNoteTooltip);
+document.addEventListener('mousedown',e=>{if(!cellNoteTooltip.contains(e.target))hideCellNoteTooltip();});window.addEventListener('resize',hideCellNoteTooltip);$('grid').addEventListener('scroll',()=>{hideCellNoteTooltip();positionCellEditor();});window.addEventListener('resize',positionCellEditor);
 function deletePanelDialog(row=selection[0]){
  try{
   const panel=book.panelForDeletion(row),sheet=book.sheet,revision=notesRevision;
@@ -294,58 +328,44 @@ function render(){
    }tr.appendChild(td);
   }table.appendChild(tr);appendCellNotes(table,cols,r);
  }
- grid.replaceChildren(table);let stickyTop=head.getBoundingClientRect().height;const stickyRows=[];for(const tr of [...table.rows].slice(1)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];$('tabs').replaceChildren();book.data.sheets.forEach((s,i)=>{if(s.name==='BDados'||s.hidden)return;const b=document.createElement('button');b.textContent=s.name;b.className=i===book.data.active?'active':'';setTooltip(b,`Abrir a aba financeira ${s.name}.`);b.onclick=()=>{book.data.active=i;book.reset();render();persist();};$('tabs').appendChild(b);});$('pendingCount').textContent=book.data.pending.length;select(...selection);
+ grid.replaceChildren(table);let stickyTop=head.getBoundingClientRect().height;const stickyRows=[];for(const tr of [...table.rows].slice(1)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];$('tabs').replaceChildren();book.data.sheets.forEach((s,i)=>{if(s.name==='BDados'||s.hidden)return;const b=document.createElement('button');b.textContent=s.name;b.className=i===book.data.active?'active':'';setTooltip(b,`Abrir a aba financeira ${s.name}.`);b.onclick=()=>{if(i===book.data.active)return;settleCellNotes(()=>{cellNotes=null;book.data.active=i;book.reset();render();persist();moveCellWithNotes(...selection);});};$('tabs').appendChild(b);});$('pendingCount').textContent=book.data.pending.length;select(...selection);
 }
 function width(c){return Math.max(20,Math.min(450,book.sheet.cols?.[c]?.width||(c===3?210:c===1||c===2||c===4?26:100)))*sheetZoom()/100;}
-let dragging=false,dragMoved=false,suppressClick=false,rowDragging=null,noteNavigationClick=false;
+let dragging=false,dragMoved=false,suppressClick=false,rowDragging=null,noteNavigationClick=false,dragOrigin=null;
 function selectPanelRows(start,end,bounds=book?.panelBounds(start)){
  if(!book||!bounds||start<=bounds.start||start>=bounds.end||end<=bounds.start||end>=bounds.end)return false;
  const maxCol=Math.max(39,Contas.range(book.sheet.dimension)[1][1]);select(end,1);anchor=[start,1];selection=[end,maxCol];mark();return true;
 }
 $('grid').addEventListener('mousedown',e=>{
  const td=e.target.closest('[data-r]');
- if(e.button!==0||e.shiftKey||!td||!cellNotes||!book)return;
+ if(e.button!==0||e.shiftKey||!td||!book)return;
  const r=+td.dataset.r,c=+td.dataset.c;
- if(r===cellNotes.r&&c===cellNotes.c&&cellNotes.sheet===book.sheet.name)return;
- e.preventDefault();e.stopImmediatePropagation();dragging=false;rowDragging=null;suppressClick=true;noteNavigationClick=true;const after=c===2&&['+','-'].includes(book.cell(r,c).v)?()=>mutate(()=>book.toggle(r)):undefined;moveCellWithNotes(r,c,after);
+ if(cellNotes&&r===cellNotes.r&&c===cellNotes.c&&cellNotes.sheet===book.sheet.name)return;
+ e.preventDefault();e.stopImmediatePropagation();dragging=false;rowDragging=null;suppressClick=true;noteNavigationClick=true;const canDrag=!cellNotes?.dirty,toggle=c===2&&['+','-'].includes(book.cell(r,c).v);const after=()=>{if(toggle)mutate(()=>book.toggle(r));else if(canDrag){dragging=true;dragMoved=false;dragOrigin={x:e.clientX,y:e.clientY};}};moveCellWithNotes(r,c,after);
 },{capture:true});
 $('grid').addEventListener('mousedown',e=>{
  const rowHeader=e.target.closest('[data-row-index]');
  if(rowHeader&&book&&e.button===0){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds&&selectPanelRows(row,row,bounds)){rowDragging={start:row,bounds};dragMoved=false;e.preventDefault();return;}}
- const td=e.target.closest('[data-r]');if(!td||!book||e.button!==0||+td.dataset.c===2)return;$('grid').focus({preventScroll:true});dragging=true;dragMoved=false;select(+td.dataset.r,+td.dataset.c,e.shiftKey);e.preventDefault();
+ const td=e.target.closest('[data-r]');if(!td||!book||e.button!==0||+td.dataset.c===2)return;$('grid').focus({preventScroll:true});dragging=true;dragMoved=false;dragOrigin={x:e.clientX,y:e.clientY};select(+td.dataset.r,+td.dataset.c,e.shiftKey);e.preventDefault();
 });
 $('grid').addEventListener('wheel',e=>{if(!e.shiftKey)return;const amount=e.deltaX||e.deltaY;if(!amount)return;$('grid').scrollLeft+=amount;e.preventDefault();},{passive:false});
 $('grid').addEventListener('mouseover',e=>{
  if(rowDragging&&book&&(e.buttons&1)){const rowHeader=e.target.closest('[data-row-index]');if(rowHeader){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds){if(bounds.start===rowDragging.bounds.start&&bounds.end===rowDragging.bounds.end&&row!==selection[0]){dragMoved=true;selectPanelRows(rowDragging.start,row,rowDragging.bounds);}else if(bounds.start!==rowDragging.bounds.start||bounds.end!==rowDragging.bounds.end)dragMoved=true;}return;}}
- const td=e.target.closest('[data-r]');if(!dragging||!td||!(e.buttons&1))return;const r=+td.dataset.r,c=+td.dataset.c;if(r!==selection[0]||c!==selection[1]){dragMoved=true;select(r,c,true);}
+ const td=e.target.closest('[data-r]');if(!dragging||!td||!(e.buttons&1))return;if(dragOrigin&&!dragMoved&&Math.abs(e.clientX-dragOrigin.x)+Math.abs(e.clientY-dragOrigin.y)<4)return;const r=+td.dataset.r,c=+td.dataset.c;if(r!==selection[0]||c!==selection[1]){dragMoved=true;select(r,c,true);}
 });
-window.addEventListener('mouseup',()=>{if(noteNavigationClick){noteNavigationClick=false;setTimeout(()=>suppressClick=false,0);}if((dragging||rowDragging)&&dragMoved){suppressClick=true;setTimeout(()=>suppressClick=false,0);}dragging=false;rowDragging=null;});
+window.addEventListener('mouseup',()=>{if(noteNavigationClick){noteNavigationClick=false;setTimeout(()=>suppressClick=false,0);}if((dragging||rowDragging)&&dragMoved){suppressClick=true;setTimeout(()=>suppressClick=false,0);}dragging=false;rowDragging=null;dragOrigin=null;});
 $('grid').addEventListener('click',e=>{
  if(suppressClick){suppressClick=false;return;}
  const rowHeader=e.target.closest('[data-row-index]');if(rowHeader&&book){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds)selectPanelRows(row,row,bounds);return;}
  const td=e.target.closest('[data-r]');if(!td||!book)return;const r=+td.dataset.r,c=+td.dataset.c;if(c===2&&['+','-'].includes(book.cell(r,c).v)){mutate(()=>book.toggle(r));return;}select(r,c,e.shiftKey);
 });
-$('grid').addEventListener('contextmenu',e=>{const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;const row=Number(td.dataset.r||td.dataset.rowIndex),column=Number(td.dataset.c||0),bounds=book.panelBounds(row);if(!bounds&&!column)return;e.preventDefault();const openMenu=()=>showPanelRowMenu(row,e.clientX,e.clientY,column);if(column&&cellNotes&&(row!==cellNotes.r||column!==cellNotes.c||cellNotes.sheet!==book.sheet.name)){moveCellWithNotes(row,column,openMenu);return;}select(row,column||3);openMenu();});
+$('grid').addEventListener('contextmenu',e=>{const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;const row=Number(td.dataset.r||td.dataset.rowIndex),column=Number(td.dataset.c||0),bounds=book.panelBounds(row);if(!bounds&&!column)return;e.preventDefault();const openMenu=()=>showPanelRowMenu(row,e.clientX,e.clientY,column);if(column&&(!cellNotes||row!==cellNotes.r||column!==cellNotes.c||cellNotes.sheet!==book.sheet.name)){moveCellWithNotes(row,column,openMenu);return;}select(row,column||3);openMenu();});
 $('grid').addEventListener('dblclick',e=>{if(e.target.closest('[data-r]'))actions.edit();});
 function parseValue(v){if(v.startsWith('='))return v;if(/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(v))return Contas.money(v)/100;if(/^[+-]?\d+(?:[.,]\d+)?$/.test(v))return Number(v.replace(',','.'));return v;}
-$('formula').addEventListener('keydown',e=>{if(e.key==='Enter'){mutate(()=>book.edit(...selection,parseValue(e.target.value)));$('grid').focus();}});
-$('address').addEventListener('keydown',e=>{if(e.key==='Enter')try{select(...Contas.coord(e.target.value));document.querySelector(`[data-r="${selection[0]}"][data-c="${selection[1]}"]`)?.scrollIntoView({block:'nearest',inline:'nearest'});}catch(err){fail(err);}});
+$('formula').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key==='F2'){e.preventDefault();editCellInline('current');}});
+$('address').addEventListener('keydown',e=>{if(e.key==='Enter')try{moveCellWithNotes(...Contas.coord(e.target.value));}catch(err){fail(err);}});
 function dialog(title,fields,submit){$('dialogTitle').textContent=title;$('dialogError').textContent='';$('fields').replaceChildren();const inputs={};for(const f of fields){const label=document.createElement('label');label.textContent=f.label;const input=document.createElement(f.type==='textarea'?'textarea':f.type==='select'?'select':'input');if(input.tagName==='INPUT')input.type=f.type||'text';input.value=f.value??'';if(f.type==='select')for(const [value,name]of f.options){const option=document.createElement('option');option.value=value;option.textContent=name;input.appendChild(option);}if(f.type==='select')input.value=f.value??f.options[0]?.[0];label.appendChild(input);$('fields').appendChild(label);inputs[f.key]=input;}$('form').onsubmit=e=>{e.preventDefault();try{submit(Object.fromEntries(Object.entries(inputs).map(([k,v])=>[k,v.value])));$('modal').close();}catch(err){$('dialogError').textContent=err.message;}};$('modal').showModal();}
 $('cancel').onclick=()=>$('modal').close();
-function valueDialog(mode='manual',blank=false){
- let previous,previousError;try{previous=book.previousMonthValue(...selection);}catch(e){previousError=e.message;}
- if(mode!=='manual'&&previousError)throw Error(previousError);
- const cell=book.cell(...selection),current=cell.f?'='+cell.f:String(cell.v??'');
- dialog('Valor da célula '+Contas.ref(...selection),[
-  {key:'mode',label:'Como preencher',type:'select',value:mode,options:[['manual','Informar valor novo'],['previous','Copiar valor do mês anterior'],['previousEdit','Copiar e editar o valor do mês anterior']]},
-  {key:'value',label:'Valor ou fórmula',value:mode==='manual'?(blank?'':current):String(previous)},
- ],v=>{const value=v.mode==='previous'?book.previousMonthValue(...selection):parseValue(v.value);mutate(()=>book.edit(...selection,value));});
- const select=$('fields').querySelector('select'),input=$('fields').querySelector('input');
- for(const option of select.options)if(option.value!=='manual'&&previousError)option.disabled=true;
- const hint=document.createElement('small');hint.textContent=previousError||('Mês anterior: '+previous.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2}));$('fields').appendChild(hint);
- function update(){input.readOnly=select.value==='previous';if(select.value==='manual'){input.value='';}else{input.value=String(previous);}if(!input.readOnly)input.focus();}
- select.onchange=update;input.readOnly=mode==='previous';if(mode!=='previous')input.focus();
-}
 function settingsDialog(){
  const settings=book.data.settings||{},ruleInputs=[];
  dialog('Configurações do banco de dados',[
@@ -378,14 +398,14 @@ function settingsDialog(){
 const actions={
  deletePanel:()=>deletePanelDialog(),
  settings:()=>settingsDialog(),
- clearSelected:()=>mutate(()=>book.clearRange(...anchor,...selection)),
+ clearSelected:()=>settleCellNotes(()=>mutate(()=>{book.clearRange(...anchor,...selection);cellNotes=noteState(...selection);cellNotes.revision=notesRevision+1;})),
  new:()=>{if(book&&!confirm('Criar outra pasta? Exporte uma cópia para manter esta pasta disponível.'))return;const cells={};const months=['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];months.forEach((m,i)=>{cells[Contas.ref(2,5+3*i)]={v:m,s:0};cells[Contas.ref(3,5+3*i)]={v:'Previsto',s:0};cells[Contas.ref(3,6+3*i)]={v:'Realizado',s:0};});loadBook({version:1,name:'Minhas contas',styles:[{bg:'#ffffff',fg:'#172033'}],sheets:[{name:String(new Date().getFullYear()),cells,rows:{},cols:{},dimension:'A1:AM8',freezeRows:3,freezeCols:4,merges:[],cf:[],collapsed:[]}],rules:[],pending:[],seen:[],active:0});persist();},
- edit:()=>valueDialog('manual',false),
- newValue:()=>valueDialog('manual',true),
- copyPrevious:()=>mutate(()=>book.copyPreviousMonth(...selection)),
- copyPreviousEdit:()=>valueDialog('previousEdit',true),
- note:()=>dialog('Anotação — '+Contas.ref(...selection),[{key:'note',label:'Texto (para recalcular: valor - dia/mês - descrição - parcela/total)',type:'textarea',value:book.cell(...selection).note||''}],v=>mutate(()=>book.edit(...selection,undefined,v.note))),
- recalc:()=>mutate(()=>book.recalcNotes(...selection,true)),
+ edit:()=>editCellInline('current'),
+ newValue:()=>editCellInline('blank'),
+ copyPrevious:()=>editCellInline('previous'),
+ copyPreviousEdit:()=>editCellInline('previous'),
+ note:()=>editCellInline('current'),
+ recalc:()=>settleCellNotes(()=>{cellNotes=null;mutate(()=>book.recalcNotes(...selection,true));cellNotes=noteState(...selection);render();}),
  color:()=>mutate(()=>selectedCells((r,c)=>book.edit(r,c,undefined,undefined,{bg:$('background').value,fg:$('foreground').value}))),
  bold:()=>mutate(()=>selectedCells((r,c)=>book.edit(r,c,undefined,undefined,{bold:!book.style(r,c).bold}))),
  undo:()=>undoBook(),redo:()=>undoBook(true),
@@ -393,15 +413,32 @@ const actions={
  panel:()=>dialog('Novo painel expansível',[{key:'name',label:'Nome do painel'},{key:'labels',label:'Contas (uma por linha; opcional)',type:'textarea'},{key:'bg',label:'Cor do painel',type:'color',value:'#dbeafe'},{key:'fg',label:'Cor do texto',type:'color',value:'#172033'}],v=>{if(!v.name.trim())throw Error('Informe o nome do painel.');mutate(()=>book.addPanel(v.name,v.labels.split('\n').map(x=>x.trim()).filter(Boolean),v.bg,v.fg));}),
  sheet:()=>dialog('Criar próximo ano',[{key:'name',label:'Ano da nova aba',value:String(Number(book.sheet.name)+1)},{key:'clear',label:'Valores e anotações',type:'select',options:[['no','Copiar todos os dados do ano anterior'],['yes','Copiar estrutura e fórmulas, sem valores e anotações']]}],v=>{if(book.data.sheets.some(s=>s.name===v.name)||!v.name.trim())throw Error('Nome inválido ou já existente.');mutate(()=>book.cloneSheet(v.name,v.clear==='yes'));}),
  expand:()=>mutate(()=>book.sheet.collapsed=[]),collapse:()=>mutate(()=>{book.sheet.collapsed=Object.entries(book.sheet.cells).filter(([k,v])=>/^B\d+$/.test(k)&&['+','-'].includes(v.v)).map(([k])=>Contas.coord(k)[0]);}),
- find:()=>{const text=$('search').value.toLocaleLowerCase('pt-BR');const entries=Object.entries(book.sheet.cells);const start=entries.findIndex(([k])=>k===Contas.ref(...selection));const ordered=[...entries.slice(start+1),...entries.slice(0,start+1)];const match=ordered.find(([,v])=>String(v.v).toLocaleLowerCase('pt-BR').includes(text)||String(v.note||'').toLocaleLowerCase('pt-BR').includes(text));if(!match){status('Nenhuma ocorrência.');return;}book.sheet.collapsed=[];render();select(...Contas.coord(match[0]));document.querySelector(`[data-r="${selection[0]}"][data-c="${selection[1]}"]`)?.scrollIntoView({block:'center',inline:'nearest'});},
- insert:()=>{const year=Number(book.sheet.name.match(/\d{4}/)?.[0]||new Date().getFullYear());dialog('Inserir lançamento',[{key:'amount',label:'Valor da parcela (negativo para despesa)',value:''},{key:'date',label:'Data',type:'date',value:`${year}-${String(Math.max(1,Math.min(12,Math.floor((selection[1]-5)/3)+1))).padStart(2,'0')}-01`},{key:'description',label:'Descrição'},{key:'installment',label:'Parcela atual',type:'number',value:1},{key:'total',label:'Total de parcelas',type:'number',value:1},{key:'bank',label:'Banco / conta'},{key:'type',label:'Tipo',value:''},{key:'id',label:'Identificador (opcional)'},{key:'column',label:'Lançar em',type:'select',options:[['planned','Previsto (projeta parcelas)'],['actual','Realizado (sem projeção)']]}],v=>{const amount=Contas.money(v.amount),date=new Date(v.date+'T12:00:00');if(!v.description.trim()||!Number.isFinite(date.getTime())||+v.installment<1||+v.total<+v.installment||+v.total>600)throw Error('Confira descrição, data e parcelas.');const month=date.getMonth()+1;mutate(()=>book.insert(selection[0],{amount,day:date.getDate(),month,description:v.description,installment:+v.installment,total:+v.total,bank:v.bank,type:v.type,id:v.id},5+3*(month-1)+(v.column==='actual'?1:0),v.column==='planned'));});},
+ find:()=>{const text=$('search').value.toLocaleLowerCase('pt-BR');const entries=Object.entries(book.sheet.cells);const start=entries.findIndex(([k])=>k===Contas.ref(...selection));const ordered=[...entries.slice(start+1),...entries.slice(0,start+1)];const match=ordered.find(([,v])=>String(v.v).toLocaleLowerCase('pt-BR').includes(text)||String(v.note||'').toLocaleLowerCase('pt-BR').includes(text));if(!match){status('Nenhuma ocorrência.');return;}settleCellNotes(()=>{cellNotes=null;book.sheet.collapsed=[];render();moveCellWithNotes(...Contas.coord(match[0]));document.querySelector(`[data-r="${selection[0]}"][data-c="${selection[1]}"]`)?.scrollIntoView({block:'center',inline:'nearest'});});},
+ insert:()=>editCellInline('append'),
  pending:()=>{if(!book.data.pending.length){status('Nenhum lançamento pendente.');return;}const t=book.data.pending[0];const options=Object.entries(book.sheet.cells).filter(([k,v])=>/^C\d+$/.test(k)&&v.v&&Contas.coord(k)[0]>=(book.data.settings.firstCategoryRow||1)&&Contas.coord(k)[0]<=(book.data.settings.lastCategoryRow||1000000)).map(([k,v])=>[String(Contas.coord(k)[0]),String(v.v)]);dialog('Classificar lançamento pendente',[{key:'info',label:'Lançamento',value:`${t.year||''} ${t.day}/${t.month} • ${(t.amount/100).toFixed(2)} • ${t.description} ${t.reason||''}`},{key:'row',label:'Conta de destino na aba '+book.sheet.name,type:'select',options,value:String(selection[0])},{key:'remember',label:'Lembrar classificação desta descrição',type:'select',value:book.data.settings?.rememberClassification?'yes':'no',options:[['no','Não'],['yes','Sim']]}],v=>{if(!v.row)throw Error('Escolha uma conta.');mutate(()=>book.classify(+v.transaction,+v.row,v.remember==='yes'));});},
 };
 document.querySelectorAll('[data-action]').forEach(button=>button.onclick=()=>{try{if(!book&&button.dataset.action!=='new')throw Error('Importe ou crie uma pasta primeiro.');actions[button.dataset.action]();}catch(e){fail(e);}});
 document.querySelectorAll('[data-host]').forEach(button=>button.onclick=()=>host(button.dataset.host,book?.data));
-document.addEventListener('keydown',e=>{if(!book||e.target.matches('input,textarea,select')||$('modal').open||$('notesDecision')?.open||$('panelDeleteDialog')?.open)return;if(e.ctrlKey&&(e.key==='z'||e.key==='y')){e.preventDefault();actions[e.key==='z'?'undo':'redo']();}if(e.key==='Delete'){e.preventDefault();actions.clearSelected();}if(e.key==='Enter'||e.key==='F2'){e.preventDefault();actions.edit();}const delta={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1],Tab:[0,e.shiftKey?-1:1]}[e.key];if(delta){e.preventDefault();select(Math.max(1,selection[0]+delta[0]),Math.max(1,selection[1]+delta[1]),e.shiftKey&&e.key!=='Tab');revealCell(...selection);}});
+document.addEventListener('keydown',e=>{
+ if(!book||$('modal').open||$('notesDecision')?.open||$('panelDeleteDialog')?.open)return;
+ if(e.key==='Escape'&&cellNotes){e.preventDefault();closeCellNotes();return;}
+ if(e.target.matches('input,textarea,select')||e.target.closest('.cell-notes-panel'))return;
+ if(e.ctrlKey&&(e.key==='z'||e.key==='y')){e.preventDefault();actions[e.key==='z'?'undo':'redo']();return;}
+ if(e.key==='Delete'){e.preventDefault();actions.clearSelected();return;}
+ if(e.key==='Enter'||e.key==='F2'){e.preventDefault();actions.edit();return;}
+ const delta={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1],Tab:[0,e.shiftKey?-1:1]}[e.key];
+ if(delta){e.preventDefault();let r=selection[0]+delta[0],c=selection[1]+delta[1];for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(selection[0]>=a[0]&&selection[0]<=b[0]&&selection[1]>=a[1]&&selection[1]<=b[1]){if(delta[0])r=delta[0]>0?b[0]+1:a[0]-1;if(delta[1])c=delta[1]>0?b[1]+1:a[1]-1;break;}}const visible=book.visibleRows();r=delta[0]<0?([...visible].reverse().find(n=>n<=r)??selection[0]):(visible.find(n=>n>=r)??selection[0]);const columns=Array.from({length:Math.max(39,Contas.range(book.sheet.dimension)[1][1])},(_,i)=>i+1).filter(n=>!book.sheet.cols?.[n]?.hidden);c=delta[1]<0?([...columns].reverse().find(n=>n<=c)??selection[1]):(columns.find(n=>n>=c)??selection[1]);r=Math.max(1,r);c=Math.max(1,c);if(e.shiftKey&&e.key!=='Tab'){select(r,c,true);revealCell(r,c);}else moveCellWithNotes(r,c);return;}
+ if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.length===1){e.preventDefault();editCellInline('blank',e.key);}
+});
+
 document.addEventListener('copy',e=>{if(!book||e.target.matches('input,textarea'))return;const rows=[];for(let r=Math.min(selection[0],anchor[0]);r<=Math.max(selection[0],anchor[0]);r++){const line=[];for(let c=Math.min(selection[1],anchor[1]);c<=Math.max(selection[1],anchor[1]);c++)line.push(book.value(r,c));rows.push(line.join('\t'));}e.clipboardData.setData('text/plain',rows.join('\n'));e.preventDefault();});
-document.addEventListener('paste',e=>{if(!book||e.target.matches('input,textarea')||$('modal').open||$('notesDecision')?.open||$('panelDeleteDialog')?.open)return;const text=e.clipboardData.getData('text/plain');e.preventDefault();mutate(()=>text.replace(/\r/g,'').replace(/\n$/,'').split('\n').forEach((line,i)=>line.split('\t').forEach((v,j)=>book.edit(selection[0]+i,selection[1]+j,parseValue(v)))));});
+document.addEventListener('paste',e=>{
+ if(!book||e.target.matches('input,textarea')||$('modal').open||$('notesDecision')?.open||$('panelDeleteDialog')?.open)return;
+ const text=e.clipboardData.getData('text/plain');e.preventDefault();
+ if(/[\t\r\n]/.test(text)){status('Cole valores ou formulas nos campos do editor da celula.');actions.edit();return;}
+ editCellInline('blank',text);
+});
+
 window.importStatementBatch=(transactions,keys,format,path)=>{if(!book)return fail(Error('Importe ou crie uma pasta primeiro.'));let result;mutate(()=>{result=book.importBatch(transactions,keys,format);if(path)book.data.settings.statementPath=path;});if(result)status(`${result.added} lançamentos importados para revisão; ${result.duplicates} duplicados ignorados.`);};
 window.importStatement=(text,path)=>{if(!book)return fail(Error('Importe ou crie uma pasta primeiro.'));mutate(()=>{const result=/<OFX|<STMTTRN/i.test(text)?book.importOfx(text):book.importCsv(text);if(path)book.data.settings.statementPath=path;status(`${result.added} recebidos; ${result.duplicates} duplicados ignorados.`);});};
 window.csvData=()=>{const s=book.sheet,rows=book.visibleRows(),max=Contas.range(s.dimension)[1][1];return rows.map(r=>Array.from({length:max},(_,i)=>'"'+String(book.value(r,i+1)).replace(/"/g,'""')+'"').join(';')).join('\r\n');};

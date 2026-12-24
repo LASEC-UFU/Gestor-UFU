@@ -26,11 +26,12 @@ with sync_playwright() as p:
     assert page.locator('#formulaBar').bounding_box()['height'] == original_bar['height']
     page.keyboard.press('Control+-')
     assert page.locator('#zoomIndicator').inner_text() == '100%'
-    page.locator('#formula').focus()
-    page.locator('#formula').fill('=1+2')
+    page.locator('[data-r="7"][data-c="5"]').click()
+    page.locator('[data-note-field=value]').fill('=1+2')
     page.keyboard.press('Control+Shift+Equal')
     assert page.locator('#zoomIndicator').inner_text() == '110%'
-    assert page.locator('#formula').input_value() == '=1+2'
+    assert page.locator('[data-note-field=value]').input_value() == '=1+2'
+    page.locator('[data-note-field=value]').press('Control+Enter')
     zoom_state = page.evaluate('JSON.parse(JSON.stringify(book.data))')
     page.evaluate('(data)=>window.loadBook(data)', zoom_state)
     assert page.locator('#zoomIndicator').inner_text() == '110%'
@@ -116,19 +117,20 @@ with sync_playwright() as p:
     assert page.evaluate('({anchor,selection})') == unchanged
     page.locator(f'[data-r="{row}"][data-c="5"]').click()
     page.locator('[data-action="insert"]').click()
-    inputs = page.locator('#fields input')
-    inputs.nth(0).fill('-12,99')
-    inputs.nth(2).fill('Compra de teste')
-    inputs.nth(4).fill('3')
-    page.locator('#submit').click()
+    page.locator('[data-note-field=value]').last.fill('-12,99')
+    page.locator('[data-note-field=description]').last.fill('Compra de teste')
+    page.locator('[data-note-field=total]').last.fill('3')
+    page.locator('.cell-notes-panel').get_by_role('button',name='Salvar',exact=True).click()
+    page.locator('[data-action=recalc]').click()
     assert page.locator(f'[data-r="{row}"][data-c="5"]').inner_text() == '-12,99'
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
     assert page.locator('[data-r="5"][data-c="5"]').inner_text() == '-12,99'
     assert 'Compra de teste' in page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note')
     page.locator('[data-action="note"]').click()
-    page.locator('#fields textarea').fill('Anotação livre preservada')
-    page.locator('#submit').click()
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
+    page.get_by_role('button',name='Texto livre',exact=True).click()
+    page.locator('[data-note-field=raw]').last.fill('Anotação livre preservada')
+    page.locator('[data-note-field=raw]').last.press('Control+Enter')
+    assert 'Anotação livre preservada' in page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note')
     assert page.locator('#selectedNote').is_visible()
     assert 'Anotação livre preservada' in page.locator('#selectedNote').inner_text()
     page.locator(f'[data-r="{row}"][data-c="14"]').click()
@@ -137,24 +139,23 @@ with sync_playwright() as p:
     assert page.locator('#selectedNote').is_visible()
     page.locator(f'[data-r="{row}"][data-c="8"]').click()
     page.locator('[data-action="copyPrevious"]').click()
+    page.locator('.cell-notes-panel').get_by_role('button',name='Salvar',exact=True).click()
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
     page.locator('[data-action="copyPreviousEdit"]').click()
-    page.locator('#fields input').fill('-20,50')
-    page.locator('#submit').click()
+    page.locator('[data-note-cell-override]').fill('-20,50')
+    page.locator('[data-note-cell-override]').press('Control+Enter')
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-20,50'
     assert page.locator(f'[data-r="{row}"][data-c="5"]').inner_text() == '-12,99'
     page.locator(f'[data-r="{row}"][data-c="11"]').dblclick()
-    page.locator('#fields select').select_option('previous')
-    assert page.locator('#fields input').input_value() == '-20.5'
-    assert page.locator('#fields input').get_attribute('readonly') is not None
-    page.locator('#fields select').select_option('previousEdit')
-    page.locator('#fields input').fill('1.234,56')
-    page.locator('#submit').click()
+    page.locator('[data-action=copyPreviousEdit]').click()
+    assert page.locator('[data-note-cell-override]').input_value() == '-20.5'
+    page.locator('[data-note-cell-override]').fill('1.234,56')
+    page.locator('[data-note-cell-override]').press('Control+Enter')
     assert page.locator(f'[data-r="{row}"][data-c="11"]').inner_text() == '1.234,56'
     page.locator('[data-action="newValue"]').click()
-    assert page.locator('#fields input').input_value() == ''
-    page.locator('#fields input').fill('-9')
-    page.locator('#submit').click()
+    assert page.locator('[data-note-cell-override]').input_value() == ''
+    page.locator('[data-note-cell-override]').fill('-9')
+    page.locator('[data-note-cell-override]').press('Control+Enter')
     assert page.locator(f'[data-r="{row}"][data-c="11"]').inner_text() == '-9,00'
     page.locator('[data-action="settings"]').click()
     assert page.locator('#dialogTitle').inner_text() == 'Configurações do banco de dados'
@@ -171,7 +172,7 @@ with sync_playwright() as p:
     assert abs(before - after) < 1, (before, after)
     saved = page.evaluate('JSON.parse(JSON.stringify(book.data))')
     page.evaluate('(data)=>window.loadBook(data)', saved)
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note').endswith('Anotação livre preservada')
     source_year = page.evaluate('book.sheet.name')
     page.evaluate('()=>{book.edit(4,38,1000);book.edit(4,39,900);render();}')
     page.locator('[data-action="sheet"]').click()
@@ -179,7 +180,7 @@ with sync_playwright() as p:
     page.locator('#submit').click()
     assert page.evaluate('book.sheet.name') == str(int(source_year) + 1)
     assert abs(page.evaluate('book.value(4,5)') - 987.01) < .001
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note').endswith('Anotação livre preservada')
     page.evaluate('(row)=>{book.edit(Number(row),6,7,"Nota de teste");render();}', row)
     page.locator('#grid').evaluate('(el)=>{el.scrollTop=0;el.scrollLeft=0;}')
     first = page.locator(f'[data-r="{row}"][data-c="5"]').bounding_box()
@@ -195,7 +196,7 @@ with sync_playwright() as p:
     assert page.evaluate('(r)=>book.cell(Number(r),5).note', row) == ''
     page.locator('[data-action="undo"]').click()
     assert page.evaluate('(r)=>book.value(Number(r),6)', row) == 7
-    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note') == 'Anotação livre preservada'
+    assert page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note').endswith('Anotação livre preservada')
     assert not errors, errors
     page.locator('#formulaBar [data-ui="toggleCommands"]').click()
     page.keyboard.press('Control+z')

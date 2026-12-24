@@ -216,16 +216,32 @@ const Contas = (() => {
     }
     parseNotes(text) {
       return text.split(/\r?\n/).filter(x=>x.trim()).map(line=>{
-        const m=/^\s*([+-]?\d+(?:[.,]\d+)?)\s+-\s+(\d{1,2})\/(\d{1,2})\s+-\s+(.+?)(?:\s+-\s+(\d+)\/(\d+))?(?:\s+-\s+(.*?)\s+-\s+(.*?)\s+-\s+(.*))?\s*$/.exec(line);
-        return m?{amount:money(m[1]),day:+m[2],month:+m[3],description:m[4],installment:+m[5]||1,total:+m[6]||1,bank:m[7]||'',type:m[8]||'',id:m[9]||''}:null;
+        const m=/^\s*((?:[+-]?\d+(?:[.,]\d+)?)|(?:=.+?))\s+-\s+(\d{1,2})\/(\d{1,2})\s+-\s+(.+?)(?:\s+-\s+(\d+)\/(\d+))?(?:\s+-\s+(.*?)\s+-\s+(.*?)\s+-\s+(.*))?\s*$/.exec(line);
+        return m?{...(m[1].startsWith('=')?{formula:m[1].slice(1)}:{amount:money(m[1])}),day:+m[2],month:+m[3],description:m[4],installment:+m[5]||1,total:+m[6]||1,bank:m[7]||'',type:m[8]||'',id:m[9]||''}:null;
       });
     }
-    noteLine(t) {return `${(t.amount/100).toFixed(2)} - ${String(t.day).padStart(2,'0')}/${String(t.month).padStart(2,'0')} - ${t.description} - ${String(t.installment).padStart(2,'0')}/${String(t.total).padStart(2,'0')}${t.bank||t.id?' - '+t.bank+' - '+t.type+' - '+t.id:''}`;}
+    noteLine(t) {return `${t.formula?'='+t.formula:(t.amount/100).toFixed(2)} - ${String(t.day).padStart(2,'0')}/${String(t.month).padStart(2,'0')} - ${t.description} - ${String(t.installment).padStart(2,'0')}/${String(t.total).padStart(2,'0')}${t.bank||t.id?' - '+(t.bank||'')+' - '+(t.type||'')+' - '+(t.id||''):''}`;}
+    noteItemsFormula(items) {
+      items=items.filter(Boolean);if(!items.some(t=>t.formula))return null;
+      if(items.length===1)return items[0].formula;
+      return 'ROUND('+items.map(t=>t.formula?'('+t.formula+')':(t.amount/100).toFixed(2)).join('+')+',2)';
+    }
+    applyAnnotatedValue(row,column,note,override) {
+      const items=this.parseNotes(note||'').filter(Boolean),formula=this.noteItemsFormula(items);
+      if(items.some(t=>!t.formula&&!Number.isSafeInteger(t.amount)))throw Error('Valor fora do limite permitido.');
+      if(!formula&&!Number.isSafeInteger(items.reduce((n,t)=>n+t.amount,0)))throw Error('Soma fora do limite permitido.');
+      let value=override!==undefined&&String(override).trim()!==''?String(override).trim():formula?'='+formula:items.length?items.reduce((n,t)=>n+t.amount,0)/100:'';
+      if(typeof value==='string'&&value&&!value.startsWith('='))value=money(value)/100;
+      const key=ref(row,column),previous=this.sheet.cells[key];
+      try{this.edit(row,column,value,note);const evaluated=this.value(row,column);if(evaluated!==''&&(typeof evaluated!=='number'||!Number.isFinite(evaluated)))throw Error('A fórmula do valor deve retornar um número válido.');}
+      catch(error){if(previous)this.sheet.cells[key]=previous;else delete this.sheet.cells[key];this.reset();throw error;}
+      return this.value(row,column);
+    }
     recalcNotes(row,column,project=false) {
       const cell=this.cell(row,column),items=this.parseNotes(cell.note||'');
       if(items.some(t=>!t))throw Error('Há linhas de anotação fora do padrão valor - dia/mês - descrição - parcela/total. Corrija-as antes de recalcular.');
-      this.edit(row,column,items.reduce((n,t)=>n+t.amount,0)/100);
-      if(project)for(const t of items){if(t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);}
+      this.applyAnnotatedValue(row,column,cell.note||'');
+      if(project&&column>=5&&column<=39&&(column-5)%3===0)for(const t of items){if(t.installment<t.total){const amount=t.formula?Math.round(this.formula(t.formula)*100):t.amount;this.insert(row,{...t,formula:undefined,amount,installment:t.installment+1},column+3,true);}}
     }
     insert(row,t,column=5+3*(t.month-1),project=true) {
       if(!Number.isInteger(t.amount)||!t.description.trim()||t.month<1||t.month>12||t.day<1||t.day>31||t.installment<1||t.installment>t.total||t.total>600)throw Error('Confira valor, data e parcelas (máximo 600).');

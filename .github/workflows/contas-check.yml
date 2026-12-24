@@ -28,7 +28,7 @@ jobs:
           node-version: '22'
       - run: flutter pub get
       - name: Regras financeiras
-        run: node --test test/modules/contas_engine_test.cjs test/modules/contas_delete_panel_test.cjs
+        run: node --test test/modules/contas_engine_test.cjs test/modules/contas_delete_panel_test.cjs test/modules/contas_note_formulas_test.cjs
       - name: Importação OOXML e JSON
         run: dart --disable-dart-dev test/modules/contas_import_check.dart
       - name: Preenchimento inicial privado
