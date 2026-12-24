@@ -87,8 +87,11 @@ A tela é um painel financeiro, sem letras de colunas, números de linhas ou bar
 lateral permanente. Meses ficam lado a lado, com rolagem horizontal; contas e
 categorias ficam na vertical. Use o seletor de mês e as setas no topo para ir ao
 período. A busca também aceita Enter. As abas anuais ficam no rodapé.
-Novo card cria uma categoria Única ou Previsto/Realizado. As cores suaves são
-fixas por categoria visual: Saldos, Receitas, Despesas, Reservas ou Categoria.
+Novo card cria uma categoria Única ou Previsto/Realizado. Cada categoria visual
+tem sua cor: Saldos, Receitas, Despesas, Reservas ou Categoria. Cabeçalhos dos
+meses alternam índigo e azul-petróleo; a coluna de contas e categorias tem
+destaque próprio. Valores negativos aparecem em vermelho, positivos em verde
+e zero em cor neutra, inclusive em fórmulas, totais e na soma da seleção.
 O menu ⋯ no nome do card permite renomear, escolher Categoria visual, converter
 o tipo, inserir conta e excluir o card com confirmação. A categoria visual é
 independente dos cálculos e da organização Único/Previsto/Realizado.
@@ -207,10 +210,11 @@ No duplo, clicar no + expande diretamente no Previsto, sem menu ou diálogo.
 Mesmo após fechar no Realizado, reabrir volta ao Previsto. O − recolhe. O nome da área
 fica no cabeçalho. Botão direito > Abrir Previsto / Abrir Realizado troca a área.
 Expandir todos abre os cards no Previsto e nunca mostra as duas áreas do mesmo card.
-Previsto tem destaque azul; Realizado, verde. As duas colunas mensais da área
+Previsto tem destaque azul; Realizado, turquesa. As duas colunas mensais da área
 aberta aceitam texto, valores e fórmulas: é possível colocar descrição à esquerda
 e quantia à direita ou mesclar ambas. No cabeçalho do card expandido, o total da
-área ativa fica cinza; clicar no total da outra área troca diretamente a lista.
+área ativa ganha cor mais forte e uma faixa inferior; clicar no total da outra
+área troca diretamente a lista.
 O clipboard de células é preservado na troca. Subtotais comuns somam as duas
 colunas das linhas da área, ignorando textos; linhas compartilhadas legadas
 (both) conservam os cálculos por coluna para não duplicar valores antigos.
