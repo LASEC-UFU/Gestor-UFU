@@ -33,3 +33,5 @@ texto não entra na soma. Linhas legadas both mantêm cálculo por coluna.
 Previsto projeta parcelas de qualquer das duas colunas; Realizado nunca projeta.
 Cabeçalho expandido continua tendo total Previsto e Realizado, com a área ativa
 cinza; clicar no outro total troca a lista, após resolver rascunhos.
+O + e Expandir todos abrem diretamente no Previsto; o usuário troca pelo total
+do cabeçalho quando necessário. Não oferecer escolha no ato de expandir.

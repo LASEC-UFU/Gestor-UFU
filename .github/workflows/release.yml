@@ -75,7 +75,7 @@ jobs:
         run: flutter pub get
 
       - name: Validar histórico compartilhado e isolamento de conversas
-        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/platform/gestor_process_encoding_test.dart
+        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart
 
       - uses: actions/setup-node@v4
         with:
@@ -262,6 +262,8 @@ jobs:
     runs-on: ubuntu-latest
     needs: [prepare, build-windows-msi, build-android-apk]
     steps:
+      - uses: actions/checkout@v4
+
       - name: Download MSI
         uses: actions/download-artifact@v4
         with:
@@ -272,14 +274,28 @@ jobs:
         with:
           name: android-apk
 
+      - name: Selecionar notas da versão
+        id: release_notes
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.version || github.ref_name }}
+          RELEASE_NOTES: ${{ inputs.notes }}
+        run: |
+          notes="docs/remote-access/release-${RELEASE_TAG}.md"
+          if [[ -z "${RELEASE_NOTES:-}" && -f "$notes" ]]; then
+            echo "path=$notes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Criar Release e anexar artefatos
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.version || github.ref_name }}
           name: "Gestor UFU ${{ inputs.version || github.ref_name }}"
           body: ${{ inputs.notes }}
-          generate_release_notes: ${{ inputs.notes == '' }}
+          body_path: ${{ steps.release_notes.outputs.path }}
+          generate_release_notes: ${{ inputs.notes == '' && steps.release_notes.outputs.path == '' }}
           prerelease: false
+          make_latest: "true"
           target_commitish: ${{ github.sha }}
           files: |
             ${{ needs.prepare.outputs.msi_name }}

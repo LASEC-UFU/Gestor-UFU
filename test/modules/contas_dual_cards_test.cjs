@@ -46,3 +46,4 @@ test('migração planejada mantém fórmulas zeradas antigas somente no Previsto
 test('migração para Realizado vazio recusa valores existentes sem alterar o card',()=>{
  const source=fixture().data;source.sheets[0].cells.F8={v:-8};source.sheets[0].pendingCardConversion={displayName:'Despesas do Mês',type:'dual-planned-only'};const b=new C.Book(source);assert.equal(b.cardConversionErrors.length,1);assert.equal(b.cardModel(6),undefined);assert.equal(b.cell(8,6).v,-8);assert.ok(b.sheet.pendingCardConversion);
 });
+test('reabrir pelo + sempre volta ao Previsto, mesmo depois de usar Realizado',()=>{const b=fixture();b.setCardType(6,'dual');b.openCard(6,'actual');b.toggle(6);assert.ok(b.sheet.collapsed.includes(6));b.toggle(6);assert.ok(!b.sheet.collapsed.includes(6));assert.equal(b.cardModel(6).view,'planned');});

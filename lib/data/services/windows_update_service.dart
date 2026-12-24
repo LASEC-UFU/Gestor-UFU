@@ -24,7 +24,52 @@ class WindowsUpdateRelease {
   final String? sha256;
 }
 
+class WindowsUpdatePromptPolicy {
+  DateTime? _lastCheck;
+  final Set<String> _announcedTags = {};
+
+  bool beginCheck(DateTime now) {
+    if (_lastCheck != null &&
+        now.difference(_lastCheck!) < const Duration(minutes: 5)) {
+      return false;
+    }
+    _lastCheck = now;
+    return true;
+  }
+
+  bool claimPrompt(String tag) => _announcedTags.add(tag);
+}
+
 class WindowsUpdateService {
+  WindowsUpdateService({
+    http.Client? client,
+    Future<String> Function()? readVersion,
+    bool? isWindows,
+    String? executablePath,
+    List<String>? installationRoots,
+  }) : _httpClient = client,
+       _readVersion =
+           readVersion ??
+           (() async => (await PackageInfo.fromPlatform()).version),
+       _isWindows = isWindows ?? Platform.isWindows,
+       _executablePath = executablePath ?? Platform.resolvedExecutable,
+       _installationRoots =
+           installationRoots ??
+           [
+             if (Platform.environment['ProgramFiles'] case final String root)
+               root,
+             if (Platform.environment['ProgramFiles(x86)']
+                 case final String root)
+               root,
+           ];
+
+  final http.Client? _httpClient;
+  final Future<String> Function() _readVersion;
+  final bool _isWindows;
+  final String _executablePath;
+  final List<String> _installationRoots;
+  String? lastCheckError;
+  bool get canCheckForUpdates => _isWindows;
   static final _releaseUri = Uri.https(
     'api.github.com',
     '/repos/LASEC-UFU/Gestor-UFU/releases/latest',
@@ -33,35 +78,40 @@ class WindowsUpdateService {
   static final _sha256 = Sha256();
 
   bool get isInstalledWindowsApp {
-    if (!Platform.isWindows) return false;
-    final executable = p
-        .normalize(p.absolute(Platform.resolvedExecutable))
-        .toLowerCase();
-    final roots = <String?>[
-      Platform.environment['ProgramFiles'],
-      Platform.environment['ProgramFiles(x86)'],
-    ].whereType<String>().where((root) => root.trim().isNotEmpty);
+    if (!_isWindows) return false;
+    final paths = p.Context(style: p.Style.windows);
+    final executable = paths.normalize(_executablePath).toLowerCase();
+    final roots = _installationRoots.where((root) => root.trim().isNotEmpty);
     return roots.any((root) {
-      final installFolder = p.join(root, 'Gestor UFU').toLowerCase();
-      return executable.startsWith('$installFolder${p.separator}');
+      final installFolder = paths
+          .normalize(paths.join(root, 'Gestor UFU'))
+          .toLowerCase();
+      return executable.startsWith('$installFolder\\');
     });
   }
 
   Future<WindowsUpdateRelease?> findUpdate() async {
-    if (!isInstalledWindowsApp) return null;
+    lastCheckError = null;
+    if (!canCheckForUpdates) return null;
+    final client = _httpClient ?? http.Client();
     try {
-      final info = await PackageInfo.fromPlatform();
-      final response = await http
+      final currentVersion = await _readVersion();
+      final response = await client
           .get(
             _releaseUri,
             headers: const {
               'Accept': 'application/vnd.github+json',
               'User-Agent': _client,
               'X-GitHub-Api-Version': '2022-11-28',
+              'Cache-Control': 'no-cache',
             },
           )
           .timeout(const Duration(seconds: 10));
-      if (response.statusCode != HttpStatus.ok) return null;
+      if (response.statusCode != HttpStatus.ok) {
+        lastCheckError =
+            'GitHub respondeu HTTP ${response.statusCode} ao consultar atualizações.';
+        return null;
+      }
 
       final release = jsonDecode(response.body);
       if (release is! Map<String, dynamic> ||
@@ -72,7 +122,7 @@ class WindowsUpdateService {
       final tag = release['tag_name']?.toString() ?? '';
       final latestVersion = _normalizedVersion(tag);
       if (latestVersion == null ||
-          _compareVersions(latestVersion, info.version) <= 0) {
+          _compareVersions(latestVersion, currentVersion) <= 0) {
         return null;
       }
 
@@ -108,11 +158,30 @@ class WindowsUpdateService {
             ? digest.substring('sha256:'.length).toLowerCase()
             : null,
       );
-    } on Object {
+    } on Object catch (error) {
       // A falta de internet ou uma indisponibilidade do GitHub não bloqueia
       // a inicialização do aplicativo.
+      lastCheckError =
+          'Não foi possível consultar atualizações (${error.runtimeType}).';
       return null;
+    } finally {
+      if (_httpClient == null) client.close();
     }
+  }
+
+  Future<void> openInstaller(String installerPath) async {
+    if (!_isWindows) {
+      throw UnsupportedError('Instalador disponível apenas no Windows.');
+    }
+    final file = File(installerPath);
+    if (!await file.exists() || await file.length() == 0) {
+      throw const FileSystemException('O instalador não existe ou está vazio.');
+    }
+    final windows = Platform.environment['WINDIR'] ?? r'C:\Windows';
+    await Process.start(p.join(windows, 'System32', 'msiexec.exe'), [
+      '/i',
+      file.absolute.path,
+    ], mode: ProcessStartMode.detached);
   }
 
   Future<String> downloadInstaller(
