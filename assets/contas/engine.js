@@ -36,8 +36,12 @@ const Contas = (() => {
     cellEditable(row,column,s=this.sheet) {
       if(column<5||column>39||(column-5)%3===2)return true;
       if(this.cardModel(row,s)?.type==='dual')return false;
-      const kind=(column-5)%3===0?'planned':'actual',area=this.cellArea(row,column,s);return !area||area===kind;
+      return true;
     }
+    cellValueVisible(row,column,s=this.sheet) {
+      return true;
+    }
+    projectsFrom(row,column) { const area=this.cellArea(row,column);return area?area==='planned':(column-5)%3===0; }
     directCardRows(start,s=this.sheet) {
       const end=this.panelRange(start,s).end,rows=[];for(let r=start+1;r<end;r++){if((s.removedPanelRows||[]).includes(r))continue;rows.push(r);if(['+','-'].includes(this.cell(r,2,s).v))r=this.panelRange(r,s).end-1;}return rows;
     }
@@ -48,7 +52,8 @@ const Contas = (() => {
         for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
           if((offset===0?marker.cardModel.preservePlanned:marker.cardModel.preserveActual)?.[m])continue;
           const c=5+3*m+offset,kind=offset?'actual':'planned',children=rows.filter(r=>this.areaContains(r,start,kind,s)),cell={...this.cell(start,c,s)};
-          cell.f=children.length?'SUM('+children.map(r=>ref(r,c)).join(',')+')':'0';delete cell.emptyRowFormula;s.cells[ref(start,c)]=cell;
+          const terms=children.map(r=>s.rows?.[r]?.cardAreas?.[marker.cardModel.id]==='both'||this.cardModel(r,s)?.type==='dual'?ref(r,c):ref(r,5+3*m)+':'+ref(r,6+3*m));
+          cell.f=terms.length?'SUM('+terms.join(',')+')':'0';delete cell.emptyRowFormula;s.cells[ref(start,c)]=cell;
         }
       }
     }
@@ -57,7 +62,7 @@ const Contas = (() => {
       const s=this.sheet,before=clone(this.data),old=this.cardModel(start);if((old?.type||'single')===type)return;
       try{
         if(type==='single'){
-          const rows=this.directCardRows(start);for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){if((offset===0?old.preservePlanned:old.preserveActual)?.[m])continue;const c=5+3*m+offset;this.cell(start,c).f=rows.length?'SUM('+rows.map(r=>ref(r,c)).join(',')+')':'0';}
+          // Keep the computed formulas when joining the lists, so the totals do not change.
           for(const row of Object.values(s.rows||{}))if(row.cardAreas){delete row.cardAreas[old.id];if(!Object.keys(row.cardAreas).length)delete row.cardAreas;}
           delete this.cell(start,2).cardModel;this.reset();return;
         }
@@ -125,6 +130,112 @@ const Contas = (() => {
       let count=0;
       for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
+    }
+    selectionStats(r1,c1,r2,c2) {
+      const visible=new Set(this.visibleRows());let sum=0,correction=0,count=0,errors=0;
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r))for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){
+        if(this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c))continue;
+        try{const value=this.value(r,c);if(typeof value==='number'&&Number.isFinite(value)){const delta=value-correction,next=sum+delta;correction=(next-sum)-delta;sum=next;count++;}}catch(_){errors++;}
+      }return {sum,count,errors};
+    }
+    mergeInfo(r1,c1,r2,c2) {
+      const top=Math.min(r1,r2),bottom=Math.max(r1,r2),left=Math.min(c1,c2),right=Math.max(c1,c2),visible=new Set(this.visibleRows());let discard=0;
+      if(top<6||left<3||right>39||(bottom-top+1)*(right-left+1)>20000)throw Error('Selecione um intervalo de dados com até 20.000 células.');
+      const owner=this.panelBounds(top)?.start;
+      for(let r=top;r<=bottom;r++){if(!visible.has(r)||this.panelBounds(r)?.start!==owner||['+','-'].includes(this.cell(r,2).v))throw Error('Não é possível mesclar cabeçalhos nem atravessar cards ou áreas ocultas.');
+        for(let c=left;c<=right;c++){const cell=this.cell(r,c);if((r!==top||c!==left)&&(cell.f||cell.note||cell.v!==''&&cell.v!=null&&cell.v!==0))discard++;}}
+      for(const text of this.sheet.merges||[]){const[a,b]=range(text),intersects=a[0]<=bottom&&b[0]>=top&&a[1]<=right&&b[1]>=left;if(intersects&&!(a[0]>=top&&b[0]<=bottom&&a[1]>=left&&b[1]<=right))throw Error('Desmescle a mesclagem existente antes de selecionar um trecho parcial.');}
+      return {top,bottom,left,right,discard,address:ref(top,left)+':'+ref(bottom,right)};
+    }
+    mergeCells(r1,c1,r2,c2,allowDiscard=false) {
+      const info=this.mergeInfo(r1,c1,r2,c2),{top,bottom,left,right}=info;if(top===bottom&&left===right)return info;
+      if(info.discard&&!allowDiscard)throw Error('Mesclar mantém apenas o conteúdo da primeira célula. Confirme a exclusão dos demais conteúdos.');
+      this.sheet.merges=(this.sheet.merges||[]).filter(text=>{const[a,b]=range(text);return !(a[0]>=top&&b[0]<=bottom&&a[1]>=left&&b[1]<=right);});this.sheet.merges.push(info.address);
+      for(let r=top;r<=bottom;r++)for(let c=left;c<=right;c++)if(r!==top||c!==left){const next={...this.cell(r,c),v:''};delete next.f;delete next.note;this.sheet.cells[ref(r,c)]=next;}
+      this.reset();return info;
+    }
+    unmergeCells(r1,c1,r2,c2) {
+      const top=Math.min(r1,r2),bottom=Math.max(r1,r2),left=Math.min(c1,c2),right=Math.max(c1,c2),before=(this.sheet.merges||[]).length;
+      this.sheet.merges=(this.sheet.merges||[]).filter(text=>{const[a,b]=range(text);return !(a[0]<=bottom&&b[0]>=top&&a[1]<=right&&b[1]>=left);});this.reset();return before-this.sheet.merges.length;
+    }
+    rewriteCellReferences(formula,owner,finalOwner,transform) {
+      return String(formula).split(/("(?:[^"]|"")*")/).map((part,i)=>i%2?part:part.replace(/((?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?/g,(token,prefix='',a,b,offset,whole)=>{
+        if(whole[offset+token.length]==='(')return token;
+        const sheet=prefix?prefix.slice(0,-1).replace(/^'|'$/g,'').replace(/''/g,"'"):owner;
+        const next=transform({sheet,a,b});if(!next)return token;
+        const targetPrefix=next.sheet===finalOwner&&!prefix?'':next.sheet===sheet&&prefix?prefix:"'"+next.sheet.replace(/'/g,"''")+"'!";
+        return targetPrefix+next.a+(next.b?':'+next.b:'');
+      })).join('');
+    }
+    copyCellFormula(formula,owner,rowDelta,colDelta) {
+      const shift=text=>{const[r,c]=coord(text),absoluteCol=text.startsWith('$'),absoluteRow=/\$\d+$/.test(text),row=r+(absoluteRow?0:rowDelta),column=c+(absoluteCol?0:colDelta);if(row<1||row>1048576||column<1||column>16384)throw Error('A cópia criaria uma referência fora da planilha.');return(absoluteCol?'$':'')+col(column)+(absoluteRow?'$':'')+row;};
+      return this.rewriteCellReferences(formula,owner,owner,({sheet,a,b})=>({sheet,a:shift(a),...(b?{b:shift(b)}:{})}));
+    }
+    cellClipboardFingerprint(block) {
+      const s=this.data.sheets.find(s=>s.name===block.sheet);if(!s)throw Error('A aba de origem não existe mais.');
+      return JSON.stringify([block.entries.map(entry=>[entry.r,entry.c,this.cell(entry.r,entry.c,s)]),s.dimension,s.panelParents,s.panelEnds,s.rows,s.merges]);
+    }
+    cellBlock(r1,c1,r2,c2,cut=false) {
+      const s=this.sheet,visible=new Set(this.visibleRows()),rows=[],cols=[];
+      if(r1===r2&&c1===c2)for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]===r1&&a[1]===c1){r2=b[0];c2=b[1];break;}}
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r))rows.push(r);
+      for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++)if(!s.cols?.[c]?.hidden)cols.push(c);
+      if(!rows.length||!cols.length||rows.length*cols.length>20000)throw Error('Selecione até 20.000 células visíveis.');
+      const entries=[],text=rows.map(()=>cols.map(()=>'')),merges=[],sourceMerges=[];
+      for(const value of s.merges||[]){const[a,b]=range(value);if(a[0]>rows[rows.length-1]||b[0]<rows[0]||a[1]>cols[cols.length-1]||b[1]<cols[0])continue;
+        if(a[0]<rows[0]||b[0]>rows[rows.length-1]||a[1]<cols[0]||b[1]>cols[cols.length-1]||b[0]-a[0]!==rows.indexOf(b[0])-rows.indexOf(a[0])||b[1]-a[1]!==cols.indexOf(b[1])-cols.indexOf(a[1]))throw Error('Selecione a mesclagem inteira para copiar ou recortar.');
+        merges.push({top:rows.indexOf(a[0]),bottom:rows.indexOf(b[0]),left:cols.indexOf(a[1]),right:cols.indexOf(b[1])});sourceMerges.push(value);
+      }
+      rows.forEach((r,i)=>cols.forEach((c,j)=>{
+        if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||!this.cellValueVisible(r,c))return;
+        if(cut&&(r<=5||['+','-'].includes(this.cell(r,2).v)))throw Error('Subtotais e cabeçalhos podem ser copiados, mas não recortados como células.');
+        const cell=clone(this.cell(r,c));entries.push({row:i,column:j,r,c,cell});const value=this.value(r,c);text[i][j]=String(value??'');
+      }));
+      if(!entries.length)throw Error('A seleção não contém células disponíveis para copiar.');
+      const quote=value=>/[\t\r\n"]/.test(value)?'"'+value.replace(/"/g,'""')+'"':value;
+      const block={id:cardId(),sheet:s.name,height:rows.length,width:cols.length,entries,merges,sourceMerges,text:text.map(row=>row.map(quote).join('\t')).join('\r\n')};block.fingerprint=this.cellClipboardFingerprint(block);return block;
+    }
+    parseCellText(text) {
+      const rows=[];let row=[],value='',quoted=false;const input=String(text).replace(/\r\n/g,'\n').replace(/\r/g,'\n');
+      if(input.length>2000000)throw Error('Conteúdo grande demais para colar.');
+      for(let i=0;i<input.length;i++){const ch=input[i];if(ch==='"'&&(quoted||value==='')){if(quoted&&input[i+1]==='"'){value+='"';i++;}else quoted=!quoted;}else if(!quoted&&(ch==='\t'||ch==='\n')){row.push(value);value='';if(ch==='\n'){rows.push(row);row=[];}}else value+=ch;}
+      if(quoted)throw Error('O texto copiado contém aspas sem fechamento.');if(value||row.length||!rows.length){row.push(value);rows.push(row);}
+      const width=Math.max(...rows.map(row=>row.length));if(rows.length*width>20000)throw Error('Cole até 20.000 células por vez.');
+      const entries=[];rows.forEach((row,r)=>{for(let c=0;c<width;c++){const text=row[c]||'';let cell={v:text};if(text.startsWith('='))cell={v:'',f:text.slice(1)};else if(text.trim()){try{cell={v:money(text)/100};}catch(_){}}
+        entries.push({row:r,column:c,r:0,c:0,cell});}});return {sheet:null,height:rows.length,width,entries,external:true,text:String(text)};
+    }
+    pasteCells(block,row,column,cut=false) {
+      const before=clone(this.data);try{
+        const dest=this.sheet;if(!Number.isInteger(row)||!Number.isInteger(column)||row<6||column<3||row+block.height>10001||column+block.width>257)throw Error('Destino inválido ou intervalo grande demais.');
+        if(cut&&this.cellClipboardFingerprint(block)!==block.fingerprint)throw Error('A origem mudou depois do recorte. Recorte novamente; nada foi apagado.');
+        const placements=block.entries.map(entry=>({...entry,toRow:row+entry.row,toCol:column+entry.column})).filter(entry=>!(block.external&&entry.cell.v===''&&!entry.cell.f&&(entry.toCol===4||entry.toCol>=5&&entry.toCol<=39&&(entry.toCol-5)%3===2)));
+        for(const entry of placements){const r=entry.toRow,c=entry.toCol;
+          if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||['+','-'].includes(this.cell(r,2).v)||dest.cols?.[c]?.hidden||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||(dest.removedPanelRows||[]).includes(r))throw Error('O destino contém cabeçalho, separador ou células de outra área. Escolha um intervalo de dados disponível.');
+          for(const text of dest.merges||[]){const[a,b]=range(text);if(r>=a[0]&&r<=b[0]&&c>=a[1]&&c<=b[1]&&(a[0]!==r||a[1]!==c)&&!(a[0]>=row&&b[0]<row+block.height&&a[1]>=column&&b[1]<column+block.width))throw Error('O destino atravessa uma célula mesclada.');}
+          if(block.external&&!this.cellArea(r,c)&&c>=5&&c<=39&&typeof entry.cell.v==='string'&&entry.cell.v!==''&&!entry.cell.f)throw Error('Uma célula de valor recebeu texto. Confira o intervalo e as quantias.');
+        }
+        const moved=new Map(placements.map(entry=>[ref(entry.r,entry.c),[entry.toRow,entry.toCol]]));
+        const moveFormula=(formula,owner,finalOwner)=>this.rewriteCellReferences(formula,owner,finalOwner,({sheet,a,b})=>{
+          const relocate=text=>{const[r,c]=coord(text),to=sheet===block.sheet?moved.get(ref(r,c)):null;return to?{sheet:dest.name,text:(text.startsWith('$')?'$':'')+col(to[1])+(/\$\d+$/.test(text)?'$':'')+to[0]}:{sheet,text};};
+          const first=relocate(a),last=b?relocate(b):null;
+          if(b){const[x,y]=range(a+':'+b),count=(y[0]-x[0]+1)*(y[1]-x[1]+1);let included=0;if(sheet===block.sheet)for(const key of moved.keys()){const[r,c]=coord(key);if(r>=x[0]&&r<=y[0]&&c>=x[1]&&c<=y[1])included++;}if(included!==count)return {sheet,a,b};}
+          return {sheet:first.sheet,a:first.text,...(last?{b:last.text}:{})};
+        });
+        const rewriteNotes=(note,rewrite)=>note?.split(/(\r?\n)/).map((line,i)=>{if(i%2)return line;const item=this.parseNotes(line)[0];if(!item?.formula)return line;const formula=rewrite(item.formula);return formula===item.formula?line:this.noteLine({...item,formula});}).join('');
+        const changed=[];
+        if(cut){for(const s of this.data.sheets)for(const[key,cell]of Object.entries(s.cells)){if(cell.f){const next=moveFormula(cell.f,s.name,s.name);if(next!==cell.f){cell.f=next;changed.push([s,key]);}}if(cell.note)cell.note=rewriteNotes(cell.note,f=>moveFormula(f,s.name,s.name));}
+          const source=this.data.sheets.find(s=>s.name===block.sheet);source.merges=(source.merges||[]).filter(text=>!(block.sourceMerges||[]).includes(text));for(const entry of block.entries){const cell={...this.cell(entry.r,entry.c,source),v:''};delete cell.f;delete cell.note;source.cells[ref(entry.r,entry.c)]=cell;}
+        }
+        for(const entry of placements){const cell=clone(entry.cell),rewrite=f=>cut?moveFormula(f,block.sheet,dest.name):block.external?f:this.copyCellFormula(f,block.sheet,entry.toRow-entry.r,entry.toCol-entry.c);
+          if(cell.f)cell.f=rewrite(cell.f);if(cell.note)cell.note=rewriteNotes(cell.note,rewrite);
+          if(block.external){const old=this.cell(entry.toRow,entry.toCol);cell.s=old.s||0;if(old.custom)cell.custom=clone(old.custom);}
+          dest.cells[ref(entry.toRow,entry.toCol)]=cell;changed.push([dest,ref(entry.toRow,entry.toCol)]);
+        }
+        dest.merges=(dest.merges||[]).filter(text=>{const[a,b]=range(text);return !(a[0]>=row&&b[0]<row+block.height&&a[1]>=column&&b[1]<column+block.width);});for(const merged of block.merges||[])dest.merges.push(ref(row+merged.top,column+merged.left)+':'+ref(row+merged.bottom,column+merged.right));
+        const end=range(dest.dimension)[1];dest.dimension=ref(1,1)+':'+ref(Math.max(end[0],row+block.height-1),Math.max(end[1],column+block.width-1));this.reset();
+        for(const[s,key]of changed)if(s.cells[key]?.f){const[r,c]=coord(key),value=this.value(r,c,s);if(typeof value==='number'&&!Number.isFinite(value))throw Error('A fórmula colada deve retornar um valor finito.');}
+        return {row,column,height:block.height,width:block.width,count:placements.length};
+      }catch(error){this.data=before;this.reset();throw error;}
     }
     value(r,c,s=this.sheet) {
       const key=s.name+'!'+ref(r,c);if(this.cache.has(key))return this.cache.get(key);
@@ -436,9 +547,9 @@ const Contas = (() => {
       if(items.some(t=>!t.formula&&!Number.isSafeInteger(t.amount)))throw Error('Valor fora do limite permitido.');
       if(!formula&&!Number.isSafeInteger(items.reduce((n,t)=>n+t.amount,0)))throw Error('Soma fora do limite permitido.');
       let value=override!==undefined&&String(override).trim()!==''?String(override).trim():formula?'='+formula:items.length?items.reduce((n,t)=>n+t.amount,0)/100:'';
-      if(typeof value==='string'&&value&&!value.startsWith('='))value=money(value)/100;
+      if(typeof value==='string'&&value&&!value.startsWith('=')){try{value=money(value)/100;}catch(error){if(!this.cellArea(row,column)||items.length)throw error;}}
       const key=ref(row,column),previous=this.sheet.cells[key];
-      try{this.edit(row,column,value,note);const evaluated=this.value(row,column);if(evaluated!==''&&(typeof evaluated!=='number'||!Number.isFinite(evaluated)))throw Error('A fórmula do valor deve retornar um número válido.');}
+      try{this.edit(row,column,value,note);const evaluated=this.value(row,column);if(evaluated!==''&&(typeof evaluated!=='number'||!Number.isFinite(evaluated))&&!(this.cellArea(row,column)&&!this.cell(row,column).f&&typeof evaluated==='string'))throw Error('A fórmula do valor deve retornar um número válido.');}
       catch(error){if(previous)this.sheet.cells[key]=previous;else delete this.sheet.cells[key];this.reset();throw error;}
       return this.value(row,column);
     }
@@ -446,7 +557,7 @@ const Contas = (() => {
       const cell=this.cell(row,column),items=this.parseNotes(cell.note||'');
       if(items.some(t=>!t))throw Error('Há linhas de anotação fora do padrão valor - dia/mês - descrição - parcela/total. Corrija-as antes de recalcular.');
       this.applyAnnotatedValue(row,column,cell.note||'');
-      if(project&&column>=5&&column<=39&&(column-5)%3===0)for(const t of items){if(t.installment<t.total){const amount=t.formula?Math.round(this.formula(t.formula)*100):t.amount;this.insert(row,{...t,formula:undefined,amount,installment:t.installment+1},column+3,true);}}
+      if(project&&column>=5&&column<=39&&this.projectsFrom(row,column))for(const t of items){if(t.installment<t.total){const amount=t.formula?Math.round(this.formula(t.formula)*100):t.amount;this.insert(row,{...t,formula:undefined,amount,installment:t.installment+1},column+3,true);}}
     }
     insert(row,t,column=5+3*(t.month-1)+(this.cellArea(row,5)==='actual'?1:0),project=true) {
       if(!this.cellEditable(row,column))throw Error('Selecione uma linha da área correspondente ao lançamento.');
@@ -455,7 +566,7 @@ const Contas = (() => {
       if(column>39) {const year=Number(this.sheet.name.match(/\d{4}/)?.[0]||new Date().getFullYear())+1;const future={...t,month:1,year,reason:'Parcela no próximo ano: selecione a aba de destino.'};if(!this.data.pending.some(x=>x.year===year&&x.id===future.id&&x.description===future.description&&x.installment===future.installment&&x.amount===future.amount&&x.day===future.day&&x.bank===future.bank))this.data.pending.push(future);return;}
       const old=this.cell(row,column),line=this.noteLine(t),lines=(old.note||'').split(/\r?\n/).filter(Boolean);
       if(!lines.some(x=>normalized(x)===normalized(line))){lines.push(line);lines.sort((a,b)=>{const x=this.parseNotes(a)[0],y=this.parseNotes(b)[0];return x&&y?(x.month*31+x.day)-(y.month*31+y.day):0;});this.edit(row,column,undefined,lines.join('\n'));this.recalcNotes(row,column);}
-      if(project&&(column-5)%3===0&&t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);
+      if(project&&this.projectsFrom(row,column)&&t.installment<t.total)this.insert(row,{...t,installment:t.installment+1},column+3,true);
     }
     importBatch(transactions,keys,format='CSV') {
       if(!Array.isArray(transactions)||!Array.isArray(keys)||transactions.length!==keys.length)throw Error('Lote de extrato inválido.');

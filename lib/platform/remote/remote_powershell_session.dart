@@ -61,7 +61,7 @@ class RemotePowerShellSession {
           '-NoLogo',
           '-NoExit',
           '-Command',
-          r'$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false)',
+          GestorProcessEnvironment.powerShellUtf8Initialization,
         ],
         workingDirectory: _workingDirectory,
         environment: PtyEnvironment.inherit(

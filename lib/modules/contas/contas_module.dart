@@ -139,9 +139,12 @@ seguir o critério já autorizado para a pasta ou esclarecer antes de gravar.
 
 Leia contas.workbook.v1 antes de gravar. Localize a aba anual e as linhas pelas
 colunas C (nomes das contas) e B (painéis); não use números de linha fixos.
-Realizado usa coluna 6+3*(mês-1): janeiro F, fevereiro I, março L, abril O,
+Em cards Únicos/linhas legadas, Realizado usa coluna 6+3*(mês-1): janeiro F, fevereiro I, março L, abril O,
 maio R, junho U, julho X, agosto AA, setembro AD, outubro AG, novembro AJ,
-dezembro AM. Não escrever o Realizado na coluna Previsto adjacente.
+dezembro AM. Não escrever o Realizado na coluna Previsto adjacente nesses cards.
+Em cards duplos, o destino é a área actual (Realizado), e as duas colunas mensais
+da área podem conter texto ou valor. Respeite o layout existente e as mesclagens;
+em uma linha nova vazia, prefira descrição à esquerda e quantia à direita.
 O comentário fica em sheets[índice].cells[referência].note, como texto.
 Itens reconhecidos pelo editor seguem uma linha por movimentação/rubrica:
 valor - dia/mês - descrição - parcela/total (ex.: -120.00 - 15/03 - Compra - 03/10).
@@ -176,12 +179,18 @@ para duplo mantém as linhas existentes no Previsto e cria uma linha vazia para 
 Realizado. Se já havia dados realizados, as contas existentes aparecem nas duas
 visões exclusivas, com nomes compartilhados e valores independentes por coluna.
 Converter para Único reúne as linhas das duas áreas sem apagá-las.
-No duplo, clicar no + pergunta Previsto ou Realizado; o − recolhe. O nome da área
+No duplo, clicar no + abre um pequeno menu Previsto/Realizado junto ao botão;
+clicar fora ou Esc cancela. O − recolhe. O nome da área
 fica no cabeçalho. Botão direito > Abrir Previsto / Abrir Realizado troca a área.
 Expandir todos também pede a área e nunca mostra as duas áreas do mesmo card.
-Previsto tem destaque azul; Realizado, verde. As células da coluna oposta ficam
-esmaecidas e bloqueadas para edição. Subtotais do card duplo são calculados pelas
-linhas da área correspondente. Cálculos personalizados existentes no Previsto
+Previsto tem destaque azul; Realizado, verde. As duas colunas mensais da área
+aberta aceitam texto, valores e fórmulas: é possível colocar descrição à esquerda
+e quantia à direita ou mesclar ambas. No cabeçalho do card expandido, o total da
+área ativa fica cinza; clicar no total da outra área troca diretamente a lista.
+O clipboard de células é preservado na troca. Subtotais comuns somam as duas
+colunas das linhas da área, ignorando textos; linhas compartilhadas legadas
+(both) conservam os cálculos por coluna para não duplicar valores antigos.
+Cálculos personalizados existentes no Previsto
 são preservados, exigindo conferência ao reorganizar as linhas que utilizam.
 Salvar/Não salvar/Cancelar protege rascunhos ao trocar área ou tipo. Desfazer
 restaura a conversão. Importar/exportar JSON preserva tipos, áreas e estado.
@@ -255,7 +264,19 @@ Selecionar outra célula fecha o editor anterior; o novo só abre com duplo cliq
 F2 ou ação explícita de edição. Esc e Fechar têm a mesma ação. Se houver rascunho,
 Salvar/Não salvar/Cancelar controla a troca ou fechamento. Setas dentro de um
 campo editam seu texto; setas com foco na grade trocam a célula. Ctrl+Enter salva.
-Colar intervalo diretamente na grade não grava valores: use os campos do editor.
+Arrastar ou Shift+clique seleciona um intervalo. A soma dos valores e fórmulas
+visíveis aparece no canto direito da linha das abas anuais. Texto, células vazias
+e erros não entram na soma. Ctrl+C copia células; Ctrl+X prepara recorte e só
+apaga a origem após uma colagem válida; Ctrl+V cola na primeira célula do destino.
+Valores, fórmulas, anotações, estilos e mesclagens completas acompanham o trecho;
+cópias ajustam referências relativas e preservam as absolutas. Funciona entre
+áreas e abas da mesma pasta. Texto tabulado do Excel também pode ser colado.
+Cabeçalhos e controles dos cards são protegidos. Até 20.000 células por operação;
+uma mesclagem parcial é recusada. Desfazer restaura origem e destino. Esc cancela
+o recorte/cópia pendente. Dentro de um campo de texto os atalhos editam só o campo.
+Na barra superior, Mesclar células reúne a seleção; se outras células tiverem
+conteúdo/anotações, pede confirmação para manter só a primeira. Desmesclar células
+separa o intervalo selecionado. A confirmação não é necessária para células vazias.
 
 ## Outras capacidades disponíveis
 O usuário edita pelo painel inline, com duplo clique/F2 para focar campos;

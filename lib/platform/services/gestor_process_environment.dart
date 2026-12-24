@@ -9,6 +9,9 @@ class GestorProcessEnvironment {
   GestorProcessEnvironment._();
 
   static const workspacePreferenceKey = 'gestor.shared_workspace_directory';
+  static const powerShellUtf8Initialization =
+      r'$OutputEncoding = [Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); '
+      r"$PSDefaultParameterValues['Get-Content:Encoding'] = 'utf8'";
 
   static String get gestorHome => p.join(
     Platform.environment['LOCALAPPDATA'] ??
@@ -24,6 +27,8 @@ class GestorProcessEnvironment {
   );
 
   static Map<String, String> variablesFor(String workingDirectory) => {
+    'PYTHONUTF8': '1',
+    'PYTHONIOENCODING': 'utf-8',
     'GESTOR_UFU_HOME': gestorHome,
     'GESTOR_UFU_WORKSPACE': workingDirectory,
     'GESTOR_UFU_OUTPUT': workingDirectory,

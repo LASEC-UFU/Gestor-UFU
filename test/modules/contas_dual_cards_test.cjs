@@ -6,7 +6,7 @@ test('converte para duplo com uma linha Realizado e preserva previstos, notas, v
  const b=fixture(),other=JSON.stringify(b.data.sheets[1]);b.checkpoint();b.setCardType(6,'dual');const id=b.cardModel(6).id;
  assert.equal(b.value(6,5),-100);assert.equal(b.value(6,6),0);assert.equal(b.cell(12,3).v,'');assert.equal(b.cardArea(12,6),'actual');assert.equal(b.cell(13,3).v,'Outro');assert.equal(b.cell(8,5).note,'-10.00 - 01/01 - Item A - 01/01');assert.equal(JSON.stringify(b.data.sheets[1]),other);
  b.openCard(6,'planned');assert.ok(b.visibleRows().includes(7));assert.ok(!b.visibleRows().includes(12));assert.ok(!b.visibleRows().includes(8));
- b.openCard(6,'actual');assert.ok(!b.visibleRows().includes(7));assert.ok(b.visibleRows().includes(12));assert.ok(!b.cellEditable(12,5));assert.ok(b.cellEditable(12,6));assert.ok(!b.cellEditable(6,5));assert.throws(()=>b.applyAnnotatedValue(12,5,'','-8'),/outra área/);
+ b.openCard(6,'actual');assert.ok(!b.visibleRows().includes(7));assert.ok(b.visibleRows().includes(12));assert.ok(b.cellEditable(12,5));assert.ok(b.cellEditable(12,6));assert.ok(!b.cellEditable(6,5));
  b.applyAnnotatedValue(12,6,'-5.00 - 01/01 - Pago - 01/01');assert.equal(b.value(6,6),-5);assert.equal(b.value(6,5),-100);
  const reload=new C.Book(JSON.parse(JSON.stringify(b.data)));assert.equal(reload.cardModel(6).id,id);assert.equal(reload.value(6,6),-5);assert.ok(!reload.visibleRows().includes(7));b.undo();assert.equal(b.cardModel(6),undefined);assert.equal(b.cell(12,3).v,'Outro');b.undo(true);assert.equal(b.cardModel(6).type,'dual');
 });
@@ -32,8 +32,8 @@ test('limpar seleção não apaga outra área e classificar no realizado não pr
 });
 test('converter card que já tem realizado preserva ambas as colunas em visões exclusivas',()=>{
  const b=fixture();b.edit(8,6,-7,'-7.00 - 01/01 - Pago - 01/01');b.setCardType(6,'dual');assert.equal(b.value(6,5),-100);assert.equal(b.value(6,6),-7);
- b.openCard(6,'planned');b.openCard(7);assert.ok(b.visibleRows().includes(8));assert.ok(b.cellEditable(8,5));assert.ok(!b.cellEditable(8,6));
- b.openCard(6,'actual');assert.ok(b.visibleRows().includes(8));assert.ok(!b.cellEditable(8,5));assert.ok(b.cellEditable(8,6));b.applyAnnotatedValue(8,6,'-9.00 - 01/01 - Pago - 01/01','-9');assert.equal(b.value(6,6),-9);assert.equal(b.value(6,5),-100);
+ b.openCard(6,'planned');b.openCard(7);assert.ok(b.visibleRows().includes(8));assert.ok(b.cellEditable(8,5));assert.ok(b.cellEditable(8,6));
+ b.openCard(6,'actual');assert.ok(b.visibleRows().includes(8));assert.ok(b.cellEditable(8,5));assert.ok(b.cellEditable(8,6));b.applyAnnotatedValue(8,6,'-9.00 - 01/01 - Pago - 01/01','-9');assert.equal(b.value(6,6),-9);assert.equal(b.value(6,5),-100);
  b.setCardType(6,'single');assert.equal(b.value(6,6),-9);assert.ok(b.cell(8,6).note);
 });
 test('copiar ano conserva tipos e áreas com identidades próprias',()=>{

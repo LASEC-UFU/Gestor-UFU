@@ -25,6 +25,7 @@ class _ContasPageState extends State<ContasPage> {
   final controller = WebviewController();
   StreamSubscription<dynamic>? messages;
   Future<void> writing = Future.value();
+  Future<void> clipboardAccess = Future.value();
   bool initialized = false;
   String? error;
 
@@ -83,13 +84,34 @@ class _ContasPageState extends State<ContasPage> {
     try {
       switch (event['type']) {
         case 'ready':
-          await _script('window.contasNativePointerBridge = true');
+          await _script(
+            'window.contasNativePointerBridge = true; window.contasNativeClipboardBridge = true',
+          );
           await widget.store.reload();
           final saved = await ContasBootstrap.load(
             read: () => widget.store.readJson(contasStorageKey),
             save: (data) => widget.store.writeJson(contasStorageKey, data),
           );
           if (saved != null) await _script('loadBook(${jsonEncode(saved)})');
+        case 'clipboardWrite':
+          final text = (event['data'] as Map?)?['text'];
+          if (text is! String || text.length > 2000000) return;
+          clipboardAccess = clipboardAccess
+              .catchError((Object _) {})
+              .then((_) => Clipboard.setData(ClipboardData(text: text)));
+          await clipboardAccess;
+        case 'clipboardRead':
+          final id = (event['data'] as Map?)?['id'];
+          if (id is! String) return;
+          clipboardAccess = clipboardAccess.catchError((Object _) {}).then((
+            _,
+          ) async {
+            final data = await Clipboard.getData(Clipboard.kTextPlain);
+            await _script(
+              'window.receiveContasClipboard(${jsonEncode({'id': id, 'text': data?.text ?? ''})})',
+            );
+          });
+          await clipboardAccess;
         case 'save':
           final data = event['data'];
           final json = jsonEncode(data);
