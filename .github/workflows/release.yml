@@ -75,7 +75,7 @@ jobs:
         run: flutter pub get
 
       - name: Validar histórico compartilhado e isolamento de conversas
-        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart
+        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart
 
       - uses: actions/setup-node@v4
         with:

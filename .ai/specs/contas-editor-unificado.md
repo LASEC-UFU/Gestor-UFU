@@ -24,3 +24,8 @@ Verificação: contas_note_formulas_test.cjs, contas_unified_editor_ui_check.py,
 contas_notes_ui_check.py, contas_ui_check.py e regressão do motor. Fixtures
 sintéticas, sem documentos reais ou credenciais. Matriz TSV não é inserida
 diretamente na grade; campos individuais aceitam colagem.
+
+A ponte Windows usa o tempo de duplo clique do sistema e mant?m a c?lula do primeiro
+clique quando fechar um painel muda a posi??o das linhas. Foco interno do WebView
+n?o equivale a sair do aplicativo. O plugin local atualiza o cursor antes de
+down/up. Testes devem incluir cliques de350/430ms, painel acima, zoom e aus?ncia de hover.

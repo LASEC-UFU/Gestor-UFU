@@ -356,16 +356,22 @@ function render(){
  grid.replaceChildren(table);let stickyTop=head.getBoundingClientRect().height;const stickyRows=[];for(const tr of [...table.rows].slice(1)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];$('tabs').replaceChildren();book.data.sheets.forEach((s,i)=>{if(s.name==='BDados'||s.hidden)return;const b=document.createElement('button');b.textContent=s.name;b.className=i===book.data.active?'active':'';setTooltip(b,`Abrir a aba financeira ${s.name}.`);b.onclick=()=>{if(i===book.data.active)return;settleCellNotes(()=>{cellNotes=null;book.data.active=i;book.reset();render();persist();moveCellWithNotes(...selection);});};$('tabs').appendChild(b);});$('pendingCount').textContent=book.data.pending.length;select(...selection,true,true);
 }
 function width(c){return Math.max(20,Math.min(450,book.sheet.cols?.[c]?.width||(c===3?210:c===1||c===2||c===4?26:100)))*sheetZoom()/100;}
-let dragging=false,dragMoved=false,suppressClick=false,rowDragging=null,noteNavigationClick=false,dragOrigin=null;
-function resetGridPointerState(){dragging=false;rowDragging=null;dragMoved=false;dragOrigin=null;suppressClick=false;noteNavigationClick=false;}
-window.addEventListener('blur',resetGridPointerState);
-document.addEventListener('pointercancel',resetGridPointerState);
+let dragging=false,dragMoved=false,suppressClick=false,rowDragging=null,noteNavigationClick=false,dragOrigin=null,nativeCellPresses=[];
+function resetGridPointerState(clearNativePresses=true){dragging=false;rowDragging=null;dragMoved=false;dragOrigin=null;suppressClick=false;noteNavigationClick=false;if(clearNativePresses)nativeCellPresses=[];}
+window.addEventListener('blur',()=>resetGridPointerState(false));
+document.addEventListener('pointercancel',()=>resetGridPointerState(false));
 document.addEventListener('visibilitychange',()=>{if(document.hidden)resetGridPointerState();});
 function selectPanelRows(start,end,deferEditor=false){
  if(!book)return false;const first=Math.min(start,end),last=Math.max(start,end);
  let block;try{block=first===last&&['+','-'].includes(book.cell(first,2).v)&&(book.sheet.collapsed||[]).includes(first)?book.rowBlock(first):{first,last};}catch(error){fail(error);return false;}
  cellNotes=null;if(!deferEditor)renderCellEditor();rowSelection={sheet:book.sheet.name,first:block.first,last:block.last,anchor:start};anchor=[start,1];select(end,Math.max(39,Contas.range(book.sheet.dimension)[1][1]),true,true);$('grid').focus({preventScroll:true});return true;
 }
+document.addEventListener('mousedown',e=>{
+ if(!window.contasNativePointerBridge||e.button!==0||document.querySelector('dialog[open]'))return;
+ const td=e.target.closest('#grid td[data-r]');
+ nativeCellPresses.push({r:td?Number(td.dataset.r):null,c:td?Number(td.dataset.c):null,x:e.clientX,y:e.clientY,time:performance.now(),sheet:book?.sheet.name});
+ nativeCellPresses=nativeCellPresses.slice(-2);
+},true);
 $('grid').addEventListener('mousedown',e=>{
  const td=e.target.closest('[data-r]');
  if(e.button!==0||e.shiftKey||!td||!book)return;
@@ -453,6 +459,15 @@ window.openContasCellEditorAt=point=>{
  if(!point||![point.x,point.y,point.width,point.height].every(Number.isFinite)||point.width<=0||point.height<=0)return false;
  const x=point.x*innerWidth/point.width,y=point.y*innerHeight/point.height;
  if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+ const presses=nativeCellPresses,windowMs=Number.isFinite(point.windowMs)?Math.max(100,Math.min(5000,point.windowMs)):500;
+ if(window.contasNativePointerBridge&&presses.length){
+  const first=presses[0],last=presses[presses.length-1];
+  if(first.sheet===book?.sheet.name&&last.sheet===first.sheet&&last.time-first.time<=windowMs+100&&performance.now()-last.time<2000&&Math.hypot(first.x-x,first.y-y)<=12&&Math.hypot(last.x-first.x,last.y-first.y)<=12){
+   // The first click can close an editor and move the rows under the pointer.
+   // Keep its logical cell, rather than hit-testing the shifted table again.
+   return openCellFromDoubleClick(document.querySelector(`#grid td[data-r="${first.r}"][data-c="${first.c}"]`));
+  }
+ }
  const td=document.elementFromPoint(x,y)?.closest('#grid td[data-r]');
  return openCellFromDoubleClick(td);
 };

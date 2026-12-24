@@ -65,7 +65,7 @@ class _ContasPageState extends State<ContasPage> {
   Future<void> _openEditorAt(Offset position, Size viewport) async {
     try {
       await _script(
-        'window.openContasCellEditorAt?.(${jsonEncode({'x': position.dx, 'y': position.dy, 'width': viewport.width, 'height': viewport.height})})',
+        'window.openContasCellEditorAt?.(${jsonEncode({'x': position.dx, 'y': position.dy, 'width': viewport.width, 'height': viewport.height, 'windowMs': ContasPointerBridge.systemDoubleClickInterval.inMilliseconds})})',
       );
     } catch (_) {
       if (mounted) {

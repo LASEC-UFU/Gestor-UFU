@@ -1,7 +1,7 @@
 name: gestor_ufu
 description: "Ferramentas acadêmicas UFU, incluindo gestão de disciplinas Moodle."
 publish_to: 'none'
-version: 1.1.114+115
+version: 1.1.115+116
 
 environment:
   sdk: ^3.11.3
@@ -47,6 +47,8 @@ dependencies:
   basic_utils: ^5.7.0
 
 dependency_overrides:
+  webview_windows:
+    path: third_party/webview_windows
   # Correção da chamada do compilador em caminhos Windows com espaços.
   native_toolchain_c:
     path: third_party/native_toolchain_c

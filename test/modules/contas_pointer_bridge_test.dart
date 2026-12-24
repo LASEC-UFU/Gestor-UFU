@@ -5,6 +5,101 @@ import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 
 void main() {
   testWidgets(
+    'internal WebView inactive between down/up preserves double click; external focus cancels',
+    (tester) async {
+      var foreground = true, calls = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ContasPointerBridge(
+            isForegroundApp: () => foreground,
+            doubleClickInterval: const Duration(milliseconds: 500),
+            onDoubleTap: (_, _) => calls++,
+            child: const ColoredBox(color: Colors.white),
+          ),
+        ),
+      );
+      Future<void> down(int t, int pointer) => tester.sendEventToBinding(
+        PointerDownEvent(
+          pointer: pointer,
+          kind: PointerDeviceKind.mouse,
+          buttons: kPrimaryMouseButton,
+          position: const Offset(100, 100),
+          timeStamp: Duration(milliseconds: t),
+        ),
+      );
+      Future<void> up(int t, int pointer) => tester.sendEventToBinding(
+        PointerUpEvent(
+          pointer: pointer,
+          kind: PointerDeviceKind.mouse,
+          position: const Offset(100, 100),
+          timeStamp: Duration(milliseconds: t),
+        ),
+      );
+      await down(1000, 1);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await up(1030, 1);
+      await down(1380, 2);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await up(1410, 2);
+      expect(calls, 1);
+      await down(2000, 3);
+      foreground = false;
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await up(2030, 3);
+      foreground = true;
+      await down(2280, 4);
+      await up(2310, 4);
+      expect(calls, 1);
+    },
+  );
+  testWidgets(
+    'respects 500ms system setting, accepts 350/430ms and rejects 600ms',
+    (tester) async {
+      final calls = <Offset>[];
+      await tester.pumpWidget(
+        MaterialApp(
+          home: ContasPointerBridge(
+            doubleClickInterval: const Duration(milliseconds: 500),
+            onDoubleTap: (point, _) => calls.add(point),
+            child: const ColoredBox(color: Colors.white),
+          ),
+        ),
+      );
+      Future<void> click(int time) async {
+        await tester.sendEventToBinding(
+          PointerDownEvent(
+            pointer: 1,
+            kind: PointerDeviceKind.mouse,
+            position: const Offset(180, 180),
+            buttons: kPrimaryMouseButton,
+            timeStamp: Duration(milliseconds: time),
+          ),
+        );
+        await tester.sendEventToBinding(
+          PointerUpEvent(
+            pointer: 1,
+            kind: PointerDeviceKind.mouse,
+            position: const Offset(180, 180),
+            timeStamp: Duration(milliseconds: time + 30),
+          ),
+        );
+        await tester.pump();
+      }
+
+      await click(1000);
+      await click(1380);
+      expect(calls.length, 1);
+      await click(3000);
+      await click(3460);
+      expect(calls.length, 2);
+      await click(5000);
+      await click(5630);
+      expect(calls.length, 2);
+    },
+  );
+  testWidgets(
     'single click passes through; double click reports exact local position',
     (tester) async {
       final calls = <(Offset, Size)>[];
