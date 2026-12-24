@@ -12,6 +12,7 @@ import '../data/contas_import.dart';
 import '../data/contas_statement_import.dart';
 import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
+import '../widgets/contas_pointer_bridge.dart';
 
 class ContasPage extends StatefulWidget {
   const ContasPage({super.key, required this.store});
@@ -61,11 +62,28 @@ class _ContasPageState extends State<ContasPage> {
     }
   }
 
+  Future<void> _openEditorAt(Offset position, Size viewport) async {
+    try {
+      await _script(
+        'window.openContasCellEditorAt?.(${jsonEncode({'x': position.dx, 'y': position.dy, 'width': viewport.width, 'height': viewport.height})})',
+      );
+    } catch (_) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Não foi possível abrir o editor. Tente novamente.'),
+          ),
+        );
+      }
+    }
+  }
+
   Future<void> _message(dynamic event) async {
     if (event is! Map) return;
     try {
       switch (event['type']) {
         case 'ready':
+          await _script('window.contasNativePointerBridge = true');
           await widget.store.reload();
           final saved = await ContasBootstrap.load(
             read: () => widget.store.readJson(contasStorageKey),
@@ -199,7 +217,11 @@ class _ContasPageState extends State<ContasPage> {
     body: error != null
         ? Center(child: SelectableText(error!))
         : initialized
-        ? Webview(controller)
+        ? ContasPointerBridge(
+            onDoubleTap: (position, viewport) =>
+                unawaited(_openEditorAt(position, viewport)),
+            child: Webview(controller),
+          )
         : const Center(child: CircularProgressIndicator()),
   );
 }

@@ -357,6 +357,10 @@ function render(){
 }
 function width(c){return Math.max(20,Math.min(450,book.sheet.cols?.[c]?.width||(c===3?210:c===1||c===2||c===4?26:100)))*sheetZoom()/100;}
 let dragging=false,dragMoved=false,suppressClick=false,rowDragging=null,noteNavigationClick=false,dragOrigin=null;
+function resetGridPointerState(){dragging=false;rowDragging=null;dragMoved=false;dragOrigin=null;suppressClick=false;noteNavigationClick=false;}
+window.addEventListener('blur',resetGridPointerState);
+document.addEventListener('pointercancel',resetGridPointerState);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)resetGridPointerState();});
 function selectPanelRows(start,end,deferEditor=false){
  if(!book)return false;const first=Math.min(start,end),last=Math.max(start,end);
  let block;try{block=first===last&&['+','-'].includes(book.cell(first,2).v)&&(book.sheet.collapsed||[]).includes(first)?book.rowBlock(first):{first,last};}catch(error){fail(error);return false;}
@@ -438,7 +442,21 @@ $('grid').addEventListener('click',e=>{
  const td=e.target.closest('[data-r]');if(!td||!book)return;const r=+td.dataset.r,c=+td.dataset.c;if(c===2&&['+','-'].includes(book.cell(r,c).v)){mutate(()=>book.toggle(r));return;}select(r,c,e.shiftKey);
 });
 $('grid').addEventListener('contextmenu',e=>{const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;const row=Number(td.dataset.r||td.dataset.rowIndex),column=Number(td.dataset.c||0),bounds=book.panelBounds(row);e.preventDefault();const openMenu=()=>showPanelRowMenu(row,e.clientX,e.clientY,column);if(column&&(!cellNotes||row!==cellNotes.r||column!==cellNotes.c||cellNotes.sheet!==book.sheet.name)){moveCellWithNotes(row,column,openMenu);return;}if(!column){settleCellNotes(()=>{if(!rowSelection||row<rowSelection.first||row>rowSelection.last)selectPanelRows(row,row);openMenu();});return;}select(row,column||3);openMenu();});
-$('grid').addEventListener('dblclick',e=>{const td=e.target.closest('[data-r]');if(td&&!(+td.dataset.c===2&&['+','-'].includes(book.cell(+td.dataset.r,2).v)))actions.edit();});
+function openCellFromDoubleClick(td){
+ if(!book||!td||document.querySelector('dialog[open]'))return false;
+ const r=Number(td.dataset.r),c=Number(td.dataset.c);
+ if(c===2&&['+','-'].includes(book.cell(r,c).v))return false;
+ resetGridPointerState();
+ stopWheelMotion();rowSelection=null;openCellNotes(r,c);return true;
+}
+window.openContasCellEditorAt=point=>{
+ if(!point||![point.x,point.y,point.width,point.height].every(Number.isFinite)||point.width<=0||point.height<=0)return false;
+ const x=point.x*innerWidth/point.width,y=point.y*innerHeight/point.height;
+ if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+ const td=document.elementFromPoint(x,y)?.closest('#grid td[data-r]');
+ return openCellFromDoubleClick(td);
+};
+$('grid').addEventListener('dblclick',e=>{if(!window.contasNativePointerBridge)openCellFromDoubleClick(e.target.closest('[data-r]'));});
 function parseValue(v){if(v.startsWith('='))return v;if(/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(v))return Contas.money(v)/100;if(/^[+-]?\d+(?:[.,]\d+)?$/.test(v))return Number(v.replace(',','.'));return v;}
 function noteLines(cell){return String(cell.note||'').split(/\r?\n/).filter(line=>line.trim());}
 function refreshFormulaBar(cell,r,c){
