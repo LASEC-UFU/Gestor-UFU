@@ -21,6 +21,7 @@ td.row-band{box-shadow:inset 0 2px #1760cc,inset 0 -2px #1760cc!important}
 td.index.row-band{background:#dceaff!important;color:#174e9d;font-weight:bold}
 td.row-band:first-child{box-shadow:inset 2px 0 #1760cc,inset 0 2px #1760cc,inset 0 -2px #1760cc!important}
 td.row-band:last-child{box-shadow:inset -2px 0 #1760cc,inset 0 2px #1760cc,inset 0 -2px #1760cc!important}
+.alignment-tools{display:inline-flex;gap:2px;flex-shrink:0;border-left:1px solid #d8e0e7;margin-left:3px;padding-left:5px}.alignment-tools [aria-pressed="true"]{background:#dcebe2;border-color:#9bb9a8;color:#174e36}
 </style></head><body>
 <div class="tools" id="formulaBar" role="toolbar" aria-label="Barra de fórmulas e formatação">
   <button class="icon-button" data-ui="toggleCommands" aria-controls="commandPanel" aria-expanded="true" title="Recolher comandos (Ctrl+F1)" aria-label="Recolher comandos"></button>
@@ -30,6 +31,11 @@ td.row-band:last-child{box-shadow:inset -2px 0 #1760cc,inset 0 2px #1760cc,inset
   <label class="color-tool" data-color-icon="fill" title="Cor de preenchimento"><input id="background" type="color" value="#ffffff" aria-label="Cor de preenchimento"></label>
   <label class="color-tool" data-color-icon="font" title="Cor da fonte"><input id="foreground" type="color" value="#172033" aria-label="Cor da fonte"></label>
   <button data-action="color">Aplicar cores</button><button data-action="bold">Negrito</button>
+  <span class="alignment-tools" role="group" aria-label="Alinhamento horizontal">
+    <button data-action="alignLeft" aria-pressed="false">Alinhar à esquerda</button>
+    <button data-action="alignCenter" aria-pressed="false">Centralizar</button>
+    <button data-action="alignRight" aria-pressed="false">Alinhar à direita</button>
+  </span>
   <input id="search" placeholder="Buscar conta ou anotação" aria-label="Buscar conta ou anotação"><button data-action="find">Buscar</button>
 </div>
 <div id="workspace">
@@ -89,6 +95,9 @@ const commandIcons={
  pending:['M4 3h16v18H4z','M7 8l2 2 4-4M7 15l2 2 4-4M15 8h2M15 15h2'],
  color:['M4 18l4 3 13-13-4-4z','M14 7l3 3M6 16l3 3M3 21h5'],
  bold:[],font:[],fill:['M4 11l8-8 8 8-8 8z','M4 11h16M8 3l7 8','M20 15s-3 3-3 5a3 3 0 0 0 6 0c0-2-3-5-3-5z'],
+ alignLeft:['M4 5h16M4 10h10M4 15h16M4 20h10'],
+ alignCenter:['M4 5h16M7 10h10M4 15h16M7 20h10'],
+ alignRight:['M4 5h16M10 10h10M4 15h16M10 20h10'],
  find:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','M15 15l6 6'],
  sidebar:['M3 3h18v18H3z','M9 3v18M5 7h2M5 11h2M5 15h2'],
  zoomIn:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','M15 15l6 6M6 10h8M10 6v8'],
@@ -96,6 +105,7 @@ const commandIcons={
  zoomReset:['M5 5h14v14H5z','M8 9v6M13 9h3v6h-3z'],
 };
 const commandDescriptions={
+ alignLeft:'Alinhar o conteúdo das células selecionadas à esquerda.',alignCenter:'Centralizar o conteúdo das células selecionadas.',alignRight:'Alinhar o conteúdo das células selecionadas à direita.',
  new:'Criar uma nova pasta financeira.',import:'Importar uma pasta do Excel ou JSON.',export:'Salvar uma cópia completa da pasta em JSON.',csv:'Exportar os valores da aba atual em CSV.',settings:'Editar configurações e regras automáticas.',
  undo:'Desfazer a última alteração.',redo:'Refazer a alteração desfeita.',newValue:'Digitar um valor novo na célula selecionada.',copyPrevious:'Copiar o valor calculado da mesma linha no mês anterior.',copyPreviousEdit:'Copiar o valor do mês anterior e editar antes de salvar.',clearSelected:'Apagar valores e anotações das células selecionadas.',
  panel:'Criar um card de contas expansível.',sheet:'Criar uma aba para o próximo ano.',freeze:'Fixar linhas ou colunas durante a rolagem.',expand:'Expandir todos os cards da aba.',collapse:'Recolher todos os cards da aba.',
@@ -310,7 +320,7 @@ function pasteRowsDialog(target=rowSelection?.first||selection[0]){
  });
 }
 function showPanelRowMenu(row,x,y,column=0){
- closePanelRowMenu();const bounds=book.panelBounds(row);let panel;try{panel=book.panelForDeletion(row);}catch(_){}const lines=bounds?book.panelLineRows(bounds):[],menu=document.createElement('div');menu.className='row-context-menu';menu.setAttribute('role','menu');menu.style.left=Math.max(0,Math.min(x,innerWidth-225))+'px';menu.style.top=Math.max(0,Math.min(y,innerHeight-210))+'px';
+ closePanelRowMenu();const bounds=book.panelBounds(row);let panel;try{panel=book.panelForDeletion(row);}catch(_){}const menu=document.createElement('div');menu.className='row-context-menu';menu.setAttribute('role','menu');menu.style.left=Math.max(0,Math.min(x,innerWidth-225))+'px';menu.style.top=Math.max(0,Math.min(y,innerHeight-210))+'px';
  const add=(label,title,run)=>{const button=document.createElement('button');button.type='button';button.textContent=label;button.title=title;button.setAttribute('role','menuitem');button.onclick=()=>{closePanelRowMenu();run();};menu.appendChild(button);};
  if(column){const opened=cellNotes?.r===row&&cellNotes?.c===column&&cellNotes.sheet===book.sheet.name;add(opened?'Fechar anotações':'Abrir anotações','Editar as anotações apenas desta célula, em linhas abaixo dela.',()=>openCellNotes(row,column));}
  const chosen=rowSelection?.sheet===book.sheet.name&&row>=rowSelection.first&&row<=rowSelection.last?rowSelection:{first:row,last:row};
@@ -320,15 +330,28 @@ function showPanelRowMenu(row,x,y,column=0){
  if(bounds&&!['+','-'].includes(book.cell(row,2).v)){
  add('Inserir linha acima','Criar uma linha de conta vazia acima da linha selecionada.',()=>{let inserted;mutate(()=>{inserted=book.insertPanelRow(row,'above');});if(inserted){select(inserted,3);status('Linha inserida acima.');}});
  add('Inserir linha abaixo','Criar uma linha de conta vazia abaixo da linha selecionada.',()=>{let inserted;mutate(()=>{inserted=book.insertPanelRow(row,'below');});if(inserted){select(inserted,3);status('Linha inserida abaixo.');}});
- add(lines.length<=1?'Limpar última linha':'Excluir linha',lines.length<=1?'Limpar a linha mantendo uma linha vazia no card.':'Excluir a linha selecionada do card.',()=>{let result;mutate(()=>{result=book.deletePanelRow(row);});select(row,3);status(result?.cleared?'O card mantém uma linha vazia.':'Linha excluída.');});
+ add('Apagar esta linha','Remover a linha e deslocar as seguintes para cima; Desfazer restaura.',()=>settleCellNotes(()=>{cellNotes=null;let result;const ok=mutate(()=>{result=book.deletePanelRow(row);});if(ok){rowClipboard=null;select(result.selectRow,3);status('Linha apagada. Use Desfazer para restaurar.');}}));
  }
+ if(panel&&['+','-'].includes(book.cell(row,2).v))add('Inserir linha abaixo','Adicionar uma linha ao card, mesmo quando vazio.',()=>{let inserted;const ok=mutate(()=>{inserted=book.insertPanelRow(row,'below');});if(ok)select(inserted,3);});
  if(panel)add('Excluir card inteiro','Remover este card e suas contas, valores e anotações, após confirmação.',()=>deletePanelDialog(row));
  document.body.appendChild(menu);menu.style.maxHeight='calc(100vh - 16px)';menu.style.overflowY='auto';menu.style.top=Math.max(8,Math.min(y,innerHeight-menu.getBoundingClientRect().height-8))+'px';menu.querySelector('button')?.focus();
 }
 document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-menu'))closePanelRowMenu();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanelRowMenu();});
 function selectedCells(fn){for(let r=Math.min(selection[0],anchor[0]);r<=Math.max(selection[0],anchor[0]);r++)for(let c=Math.min(selection[1],anchor[1]);c<=Math.max(selection[1],anchor[1]);c++)fn(r,c);}
-function select(r,c,extend=false,keepRows=false){if(!keepRows)rowSelection=null;selection=[r,c];if(!extend)anchor=[r,c];$('address').value=Contas.ref(r,c);const cell=book.cell(r,c);refreshFormulaBar(cell,r,c);const note=$('selectedNote');note.classList.toggle('empty',noteLines(cell).length<2);note.setAttribute('aria-hidden',String(noteLines(cell).length<2));note.textContent=noteLines(cell).length>1?`Anotação da célula ${Contas.ref(r,c)}: ${cell.note}`:'';$('background').value=book.style(r,c).bg||'#ffffff';$('foreground').value=book.style(r,c).fg||'#172033';updateColorSwatches();document.querySelector('[data-action="bold"]').setAttribute('aria-pressed',String(Boolean(book.style(r,c).bold)));mark();}
+function updateAlignmentButtons(){
+ const values=new Set();selectedCells((r,c)=>{const cell=book.cell(r,c);values.add(book.style(r,c).align||(typeof cell.v==='number'||cell.f?'right':'left'));});
+ for(const[key,value]of [['alignLeft','left'],['alignCenter','center'],['alignRight','right']])document.querySelector(`[data-action="${key}"]`).setAttribute('aria-pressed',String(values.size===1&&values.has(value)));
+}
+function applyAlignment(align){
+ if(!book)return;mutate(()=>{
+  selectedCells((r,c)=>book.edit(r,c,undefined,undefined,{align}));
+  // Formatting does not invalidate an open value/note draft.
+  if(cellNotes)cellNotes.revision=notesRevision+1;
+  if(formulaDraft){formulaDraft.revision=notesRevision+1;formulaDraft.cell=JSON.stringify(book.cell(formulaDraft.r,formulaDraft.c));}
+ });
+}
+function select(r,c,extend=false,keepRows=false){if(!keepRows)rowSelection=null;selection=[r,c];if(!extend)anchor=[r,c];$('address').value=Contas.ref(r,c);const cell=book.cell(r,c);refreshFormulaBar(cell,r,c);const note=$('selectedNote');note.classList.toggle('empty',noteLines(cell).length<2);note.setAttribute('aria-hidden',String(noteLines(cell).length<2));note.textContent=noteLines(cell).length>1?`Anotação da célula ${Contas.ref(r,c)}: ${cell.note}`:'';$('background').value=book.style(r,c).bg||'#ffffff';$('foreground').value=book.style(r,c).fg||'#172033';updateColorSwatches();document.querySelector('[data-action="bold"]').setAttribute('aria-pressed',String(Boolean(book.style(r,c).bold)));mark();updateAlignmentButtons();}
 function mark(){document.querySelectorAll('.row-band').forEach(td=>td.classList.remove('row-band'));if(rowSelection?.sheet===book.sheet.name)document.querySelectorAll('[data-row-index]').forEach(td=>{const r=Number(td.dataset.rowIndex);if(r>=rowSelection.first&&r<=rowSelection.last)for(const cell of td.parentElement.cells)cell.classList.add('row-band');});document.querySelectorAll('td.selected,td.inrange').forEach(e=>e.classList.remove('selected','inrange'));selectedCells((r,c)=>document.querySelector(`[data-r="${r}"][data-c="${c}"]`)?.classList.add(r===selection[0]&&c===selection[1]?'selected':'inrange'));}
 function revealCell(r,c){const grid=$('grid'),cell=document.querySelector('[data-r="'+r+'"][data-c="'+c+'"]');if(!cell)return;const area=grid.getBoundingClientRect(),box=cell.getBoundingClientRect(),scale=sheetZoom()/100,s=book.sheet;let leftEdge=area.left+42*scale,topEdge=area.top+26*scale;for(let i=1;i<=s.freezeCols;i++)if(!s.cols?.[i]?.hidden)leftEdge+=width(i);for(let i=1;i<=s.freezeRows;i++)if(!s.rows?.[i]?.hidden)topEdge+=Math.max(25,Math.min(70,(s.rows?.[i]?.height||18)*1.333))*scale;if(r>s.freezeRows){if(box.top<topEdge)grid.scrollTop-=topEdge-box.top;else if(box.bottom>area.bottom)grid.scrollTop+=box.bottom-area.bottom;}if(c>s.freezeCols){if(box.left<leftEdge)grid.scrollLeft-=leftEdge-box.left;else if(box.right>area.right)grid.scrollLeft+=box.right-area.right;}}
 function numericText(value,cell,style){if(typeof value!=='number')return String(value??'');if(style?.numberFormat?.includes('R$'))return value.toLocaleString('pt-BR',{style:'currency',currency:'BRL'});if(cell.f||cell.note||cell.s&&book.data.styles[cell.s]?.format>=2)return value.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});return String(value);}
@@ -546,6 +569,7 @@ const actions={
  recalc:()=>settleCellNotes(()=>{cellNotes=null;mutate(()=>book.recalcNotes(...selection,true));cellNotes=noteState(...selection);render();}),
  color:()=>mutate(()=>selectedCells((r,c)=>book.edit(r,c,undefined,undefined,{bg:$('background').value,fg:$('foreground').value}))),
  bold:()=>mutate(()=>selectedCells((r,c)=>book.edit(r,c,undefined,undefined,{bold:!book.style(r,c).bold}))),
+ alignLeft:()=>applyAlignment('left'),alignCenter:()=>applyAlignment('center'),alignRight:()=>applyAlignment('right'),
  undo:()=>undoBook(),redo:()=>undoBook(true),
  freeze:()=>dialog('Congelar painéis',[{key:'rows',type:'number',label:'Quantidade de linhas fixas',value:book.sheet.freezeRows},{key:'cols',type:'number',label:'Quantidade de colunas fixas',value:book.sheet.freezeCols}],v=>{if(!Number.isInteger(+v.rows)||+v.rows<0||+v.rows>150||!Number.isInteger(+v.cols)||+v.cols<0||+v.cols>39)throw Error('Linhas: 0 a 150; colunas: 0 a 39.');mutate(()=>{book.sheet.freezeRows=+v.rows;book.sheet.freezeCols=+v.cols;});}),
  panel:()=>dialog('Novo painel expansível',[{key:'name',label:'Nome do painel'},{key:'labels',label:'Contas (uma por linha; opcional)',type:'textarea'},{key:'bg',label:'Cor do painel',type:'color',value:'#dbeafe'},{key:'fg',label:'Cor do texto',type:'color',value:'#172033'}],v=>{if(!v.name.trim())throw Error('Informe o nome do painel.');mutate(()=>book.addPanel(v.name,v.labels.split('\n').map(x=>x.trim()).filter(Boolean),v.bg,v.fg));}),
