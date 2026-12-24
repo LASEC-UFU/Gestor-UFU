@@ -4,17 +4,23 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_windows/webview_windows.dart';
+import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await WebviewController.initializeEnvironment(
     userDataPath: '${Directory.systemTemp.path}/GestorUFUWheelSynthetic',
+    additionalArguments:
+        const String.fromEnvironment('GESTOR_WHEEL_CDP_PORT').isEmpty
+        ? null
+        : '--remote-debugging-port=${const String.fromEnvironment('GESTOR_WHEEL_CDP_PORT')}',
   );
   final controller = WebviewController();
   await controller.initialize();
   controller.webMessage.listen((message) {
     if (message is Map && message['type'] == 'ready') {
       controller.executeScript('''
+        window.contasNativePointerBridge = true;
         actions.new();
         book.addPanel('Teste de rolagem',
           Array.from({length:100},(_,i)=>'Linha sintetica '+i),'#fff','#172033');
@@ -31,7 +37,12 @@ void main() async {
         appBar: AppBar(
           title: const Text('TESTE SINTÉTICO — rolagem WebView Gestor'),
         ),
-        body: Webview(controller),
+        body: ContasPointerBridge(
+          onDoubleTap: (position, viewport) => controller.executeScript(
+            'window.openContasCellEditorAt?.({x:${position.dx},y:${position.dy},width:${viewport.width},height:${viewport.height}})',
+          ),
+          child: Webview(controller),
+        ),
       ),
     ),
   );

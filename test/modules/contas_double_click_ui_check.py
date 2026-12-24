@@ -66,6 +66,30 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(r,6)')==5
     page.locator('[data-note-field=value]').press('Escape')
     assert page.locator('.cell-notes-panel').count()==0
+    # Native Flutter gesture reports a physical target independently of DOM's
+    # stale selection and dblclick forwarding after focus loss.
+    page.evaluate('window.contasNativePointerBridge=true;dragging=true;suppressClick=true;noteNavigationClick=true')
+    cell().dispatch_event('dblclick')
+    assert page.locator('.cell-notes-panel').count()==0
+    def native_open(c):
+        return page.evaluate("""([r,c])=>{
+          const box=document.querySelector(`[data-r="${r}"][data-c="${c}"]`).getBoundingClientRect();
+          return window.openContasCellEditorAt({x:box.x+box.width/2,y:box.y+box.height/2,width:innerWidth,height:innerHeight});
+        }""",[row,c])
+    page.evaluate("window.dispatchEvent(new Event('blur'))")
+    assert native_open(5)
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell')==f'E{row}'
+    assert page.evaluate('!dragging&&!suppressClick&&!noteNavigationClick')
+    page.locator('[data-note-field=description]').fill('Rascunho nativo')
+    assert native_open(5)  # Duplicate notification must not reset the draft.
+    assert page.locator('[data-note-field=description]').input_value()=='Rascunho nativo'
+    assert native_open(8);choose('cancel')
+    assert page.locator('[data-note-field=description]').input_value()=='Rascunho nativo'
+    assert native_open(8);choose('save')
+    assert page.locator('.cell-notes-detail').get_attribute('data-note-cell')==f'H{row}'
+    assert page.locator('.cell-notes-line').count()==2
+    assert not page.evaluate('window.openContasCellEditorAt({x:-1,y:10,width:innerWidth,height:innerHeight})')
+    assert not page.evaluate('window.openContasCellEditorAt({x:10,y:10,width:innerWidth,height:innerHeight})')
     assert not errors,errors
     browser.close()
     print('PASS: clique simples seleciona, duplo edita, item único sem prévia, barra/fórmulas/metadados e rascunhos seguros.')
