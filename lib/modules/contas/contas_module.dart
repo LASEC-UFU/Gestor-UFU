@@ -179,10 +179,10 @@ para duplo mantém as linhas existentes no Previsto e cria uma linha vazia para 
 Realizado. Se já havia dados realizados, as contas existentes aparecem nas duas
 visões exclusivas, com nomes compartilhados e valores independentes por coluna.
 Converter para Único reúne as linhas das duas áreas sem apagá-las.
-No duplo, clicar no + abre um pequeno menu Previsto/Realizado junto ao botão;
-clicar fora ou Esc cancela. O − recolhe. O nome da área
+No duplo, clicar no + expande diretamente no Previsto, sem menu ou diálogo.
+Mesmo após fechar no Realizado, reabrir volta ao Previsto. O − recolhe. O nome da área
 fica no cabeçalho. Botão direito > Abrir Previsto / Abrir Realizado troca a área.
-Expandir todos também pede a área e nunca mostra as duas áreas do mesmo card.
+Expandir todos abre os cards no Previsto e nunca mostra as duas áreas do mesmo card.
 Previsto tem destaque azul; Realizado, verde. As duas colunas mensais da área
 aberta aceitam texto, valores e fórmulas: é possível colocar descrição à esquerda
 e quantia à direita ou mesclar ambas. No cabeçalho do card expandido, o total da

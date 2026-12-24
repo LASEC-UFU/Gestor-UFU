@@ -249,6 +249,8 @@ class GestorUfuApp extends StatefulWidget {
 
 class _GestorUfuAppState extends State<GestorUfuApp> with WindowListener {
   final _updateService = WindowsUpdateService();
+  final _updatePolicy = WindowsUpdatePromptPolicy();
+  Timer? _updateTimer;
   bool _checkingForUpdates = false;
 
   @override
@@ -258,27 +260,41 @@ class _GestorUfuAppState extends State<GestorUfuApp> with WindowListener {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       unawaited(_checkForUpdates());
     });
+    _updateTimer = Timer.periodic(const Duration(minutes: 30), (_) {
+      unawaited(_checkForUpdates());
+    });
   }
 
   @override
   void onWindowEvent(String eventName) {
-    if (eventName == 'show') unawaited(_checkForUpdates());
+    if (eventName == 'show' || eventName == 'focus') {
+      unawaited(_checkForUpdates());
+    }
   }
 
   @override
   void dispose() {
     windowManager.removeListener(this);
+    _updateTimer?.cancel();
     super.dispose();
   }
 
   Future<void> _checkForUpdates() async {
-    if (_checkingForUpdates) return;
+    if (_checkingForUpdates ||
+        !_updateService.canCheckForUpdates ||
+        !_updatePolicy.beginCheck(DateTime.now())) {
+      return;
+    }
     _checkingForUpdates = true;
     try {
       final release = await _updateService.findUpdate();
+      if (_updateService.lastCheckError != null) {
+        debugPrint('[Atualização] ${_updateService.lastCheckError}');
+      }
       if (!mounted || release == null) return;
       final dialogContext = AppRouter.rootNavigatorKey.currentContext;
       if (dialogContext == null || !dialogContext.mounted) return;
+      if (!_updatePolicy.claimPrompt(release.tag)) return;
       final accepted = await showDialog<bool>(
         context: dialogContext,
         builder: (context) => AlertDialog(
@@ -291,9 +307,10 @@ class _GestorUfuAppState extends State<GestorUfuApp> with WindowListener {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  const Text(
-                    'A versão instalada pode ser atualizada. O Gestor UFU será '
-                    'fechado durante a instalação e reaberto ao final.',
+                  Text(
+                    _updateService.isInstalledWindowsApp
+                        ? 'A versão instalada pode ser atualizada. O Gestor UFU será fechado durante a instalação e reaberto ao final.'
+                        : 'Esta cópia está sendo executada fora da pasta de instalação. Você pode baixar e abrir o instalador oficial. Ao terminar, abra o Gestor UFU pelo Menu Iniciar.',
                   ),
                   const SizedBox(height: 16),
                   const Text(
@@ -321,7 +338,11 @@ class _GestorUfuAppState extends State<GestorUfuApp> with WindowListener {
             FilledButton.icon(
               onPressed: () => Navigator.of(context).pop(true),
               icon: const Icon(Icons.download_rounded),
-              label: const Text('Atualizar'),
+              label: Text(
+                _updateService.isInstalledWindowsApp
+                    ? 'Atualizar'
+                    : 'Baixar instalador',
+              ),
             ),
           ],
         ),
@@ -409,6 +430,11 @@ class _UpdateInstallDialogState extends State<_UpdateInstallDialog> {
           });
         },
       );
+      if (!widget.updateService.isInstalledWindowsApp) {
+        await widget.updateService.openInstaller(installer);
+        if (mounted) Navigator.of(context).pop();
+        return;
+      }
       await widget.updateService.installAfterApplicationCloses(
         installer,
         expectedVersion: widget.release.version,
@@ -445,8 +471,9 @@ class _UpdateInstallDialogState extends State<_UpdateInstallDialog> {
           children: [
             Text(
               _error ??
-                  'Depois do download, o Windows Installer substituirá a '
-                      'versão atual e abrirá o Gestor UFU novamente.',
+                  (widget.updateService.isInstalledWindowsApp
+                      ? 'Depois do download, o Windows Installer substituirá a versão atual e abrirá o Gestor UFU novamente.'
+                      : 'Depois do download, o instalador oficial será aberto. Conclua a instalação e abra o Gestor UFU pelo Menu Iniciar.'),
             ),
             const SizedBox(height: 18),
             if (_error == null) ...[

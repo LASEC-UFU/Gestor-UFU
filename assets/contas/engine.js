@@ -301,7 +301,7 @@ const Contas = (() => {
         });s.collapsed=[...collapsed];s.panelVisibilityMigrated=true;
       }
     }
-    toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row))a.delete(row);else a.add(row);this.sheet.collapsed=[...a];}
+    toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row)){a.delete(row);const model=this.cardModel(row);if(model?.type==='dual')model.view='planned';}else a.add(row);this.sheet.collapsed=[...a];}
     visibleRows() {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let inPanel=false;const hidden=[];
       const removed=new Set(s.removedPanelRows||[]);

@@ -19,11 +19,11 @@ Fórmulas personalizadas do Previsto são preservadas; a conversão confere seus
 totais antes/depois e faz rollback em divergência. Converter para único reúne
 linhas e remove a vinculação de área desse card, preservando cards aninhados.
 
-Escolha ao expandir e Expandir todos mostram uma área por card. Azul identifica
-Previsto; verde, Realizado. Nome da área aparece também no cabeçalho, e a coluna
-ativa fica cinza no cabeçalho, e clicar no total oposto troca a área. O + oferece
-um dropdown com duas opções; clique externo e Esc fecham. Trocas resolvem rascunhos
-antes e conservam o clipboard. Não mostrar diálogo grande de escolha de área.
+O + e Expandir todos abrem diretamente no Previsto, inclusive depois de fechar
+no Realizado. Sem dropdown ou diálogo de escolha. Uma área por card; azul
+identifica Previsto e verde, Realizado. Nome e total ativo cinza no cabeçalho;
+clicar no total oposto troca a área. Trocas resolvem rascunhos antes e conservam
+o clipboard.
 
 Uma solicitação pendingCardConversion {id, displayName, type} por aba permite
 aplicar uma conversão explicitamente autorizada na primeira abertura pela nova

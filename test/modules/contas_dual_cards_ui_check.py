@@ -17,10 +17,8 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(h,6)')==0
     assert cell(header+1,3).count()==0
     cell(header,2).click()
-    assert page.locator('#cardAreaMenu').is_visible()
-    page.keyboard.press('Escape')
-    assert cell(header+1,3).count()==0
-    cell(header,2).click();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Previsto',exact=True).click()
+    assert page.locator('#cardAreaMenu').count()==0
+    assert page.evaluate('book.cardModel(h).view')=='planned'
     assert cell(header+1,3).inner_text()=='Crédito'
     assert cell(header+3,3).count()==0
     assert 'area-planned' in cell(header+1,5).get_attribute('class')
@@ -38,7 +36,7 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(h,6)')==-15.5
     assert page.evaluate('book.value(h,5)')==-70
     cell(header,2).click();assert cell(actual,3).count()==0
-    cell(header,2).click();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Previsto',exact=True).click()
+    cell(header,2).click()
     assert cell(actual,3).count()==0
     cell(header+1,5).dblclick();page.locator('[data-note-field=value]').first.fill('-42')
     menu()
@@ -51,7 +49,9 @@ with sync_playwright() as p:
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==1
     assert page.evaluate('book.value(h,5)')==-70 and page.evaluate('book.value(h,6)')==-15.5
     page.locator('[data-action=undo]').click();assert page.evaluate('book.cardModel(h).type')=='dual'
-    page.locator('[data-action=expand]').click();assert page.locator('#cardAreaMenu').is_visible();page.locator('#cardAreaMenu').get_by_role('menuitem',name='Realizado',exact=True).click()
+    page.locator('[data-action=expand]').click()
+    assert page.evaluate('book.cardModel(h).view')=='planned'
+    cell(header,6).click()
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==0
     page.evaluate('loadBook(JSON.parse(JSON.stringify(book.data)))')
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==0

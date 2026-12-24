@@ -31,13 +31,9 @@ with sync_playwright() as p:
     page.evaluate('receiveContasClipboard(delayed);delayPaste=false')
     assert page.evaluate('book.cell(h+3,5).v')==0
     page.evaluate("book.setCardType(h,'dual',{plannedOnly:true});render()")
-    cell(h,2).click();menu=page.locator('#cardAreaMenu')
-    assert menu.is_visible() and menu.get_by_role('menuitem').count()==2
-    bounds=menu.bounding_box();plus=cell(h,2).bounding_box()
-    assert bounds['width']<200 and bounds['height']<110 and abs(bounds['x']-plus['x'])<4
-    page.keyboard.press('Escape');assert menu.count()==0 and page.evaluate('book.sheet.collapsed.includes(h)')
-    cell(h,2).click();page.locator('#formulaBar .fx').click();assert menu.count()==0
-    cell(h,2).click();menu.get_by_role('menuitem',name='Previsto',exact=True).click()
+    cell(h,2).click()
+    assert page.locator('#cardAreaMenu').count()==0
+    assert page.evaluate('book.cardModel(h).view')=='planned'
     cell(h+1,6).click();page.locator('#formula').fill('17,50');page.locator('#formula').press('Enter')
     assert page.evaluate('book.value(h,5)')==47.5
     # Existing numeric cell can become a description through the unified editor.
@@ -64,7 +60,11 @@ with sync_playwright() as p:
     page.locator('[data-action=unmerge]').click();assert cell(h+5,6).count()==1
     cell(h,5).click();assert page.evaluate('book.cardModel(h).view')=='planned'
     assert 'card-area-current' in cell(h,5).get_attribute('class')
+    cell(h,6).click();assert page.evaluate('book.cardModel(h).view')=='actual'
+    cell(h,2).click();cell(h,2).click()
+    assert page.evaluate('book.cardModel(h).view')=='planned'
+    assert page.locator('dialog[open]').count()==0
     assert not errors,errors
     out=ROOT/'build/contas-cells-ui';out.mkdir(parents=True,exist_ok=True);page.screenshot(path=str(out/'selection.png'))
     browser.close()
-print('PASS: soma no rodapé, clipboard nativo, corrida de destino, dropdown compacto, duas colunas, troca por cabeçalho, colagem entre áreas e mesclar/desmesclar.')
+print('PASS: soma, clipboard, destino protegido, expansão direta no Previsto, duas colunas, troca por cabeçalho, colagem entre áreas e mesclagem.')
