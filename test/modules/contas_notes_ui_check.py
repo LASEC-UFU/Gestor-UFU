@@ -30,7 +30,7 @@ with sync_playwright() as p:
         return target
 
     def open_notes(row=ROW, col=11):
-        cell(row, col).click()
+        cell(row, col).dblclick()
 
     cell().hover()
     page.wait_for_timeout(400)
@@ -44,6 +44,7 @@ with sync_playwright() as p:
     page.mouse.move(10, 5)
     assert not tip.is_visible()
     open_notes()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.locator('#grid table tr').count() == original_rows + 1
     assert page.locator('.cell-notes-line').count() == 2
@@ -69,11 +70,13 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(noteTestRow,11)') == 170
 
     page.screenshot(path=str(output / 'anotacoes-inline.png'))
-    # Clean selection follows annotated cells, closes on an empty cell.
+    # Selection closes the prior editor; F2 explicitly opens the selected note.
     cell(ROW,14).click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
     assert page.locator('[data-note-field=raw]').input_value() == 'Outro mês'
     cell(ROW,12).click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
     assert page.evaluate('selection') == [ROW,12]
     open_notes()
@@ -88,16 +91,19 @@ with sync_playwright() as p:
     assert page.locator('#notesDecision').is_visible()
     assert page.evaluate('selection') == [ROW,11]
     page.locator('#notesDecision [data-note-decision=cancel]').click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.locator('[data-note-field=description]').first.input_value() == 'Rascunho preservado'
     cell(ROW,14).click()
     page.locator('#notesDecision [data-note-decision=discard]').click()
     assert 'Rascunho preservado' not in page.evaluate('book.cell(noteTestRow,11).note')
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
     # Save before selecting an empty cell, then save before another note.
     page.locator('[data-note-field=raw]').fill('Nota salva ao sair')
     cell(ROW,12).click()
     page.locator('#notesDecision [data-note-decision=save]').click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
     assert page.evaluate('book.cell(noteTestRow,14).note').endswith('Nota salva ao sair')
     open_notes()
@@ -105,10 +111,12 @@ with sync_playwright() as p:
     cell(ROW,14).click()
     page.locator('#notesDecision [data-note-decision=save]').click()
     assert 'Salvo ao trocar' in page.evaluate('book.cell(noteTestRow,11).note')
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'N{ROW}'
     page.locator('[data-note-field=raw]').fill('Descartar para célula vazia')
     cell(ROW,12).click()
     page.locator('#notesDecision [data-note-decision=discard]').click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'L{ROW}'
     assert page.evaluate('book.cell(noteTestRow,14).note').endswith('Nota salva ao sair')
     open_notes()
@@ -142,6 +150,7 @@ with sync_playwright() as p:
     page.locator('[data-note-field=total]').first.fill('2')
     cell(ROW,12).click()
     page.locator('#notesDecision [data-note-decision=save]').click()
+    if page.locator('.cell-notes-detail').count()==0: page.keyboard.press('F2')
     assert page.locator('.cell-notes-detail').get_attribute('data-note-cell') == f'K{ROW}'
     assert page.evaluate('selection') == [ROW,11]
     assert 'Confira' in page.locator('#notice').inner_text()

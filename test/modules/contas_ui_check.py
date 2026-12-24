@@ -26,7 +26,7 @@ with sync_playwright() as p:
     assert page.locator('#formulaBar').bounding_box()['height'] == original_bar['height']
     page.keyboard.press('Control+-')
     assert page.locator('#zoomIndicator').inner_text() == '100%'
-    page.locator('[data-r="7"][data-c="5"]').click()
+    page.locator('[data-r="7"][data-c="5"]').dblclick()
     page.locator('[data-note-field=value]').fill('=1+2')
     page.keyboard.press('Control+Shift+Equal')
     assert page.locator('#zoomIndicator').inner_text() == '110%'
@@ -115,7 +115,7 @@ with sync_playwright() as p:
     unchanged = page.evaluate('({anchor,selection})')
     page.locator('[data-row-index="4"]').click()
     assert page.evaluate('({anchor,selection})') == {'anchor':[4,1], 'selection':[4,39]}
-    page.locator(f'[data-r="{row}"][data-c="5"]').click()
+    page.locator(f'[data-r="{row}"][data-c="5"]').dblclick()
     page.locator('[data-action="insert"]').click()
     page.locator('[data-note-field=value]').last.fill('-12,99')
     page.locator('[data-note-field=description]').last.fill('Compra de teste')
@@ -133,11 +133,11 @@ with sync_playwright() as p:
     assert 'Anotação livre preservada' in page.locator(f'[data-r="{row}"][data-c="5"]').get_attribute('data-note')
     assert page.locator('#selectedNote').is_visible()
     assert 'Anotação livre preservada' in page.locator('#selectedNote').inner_text()
-    page.locator(f'[data-r="{row}"][data-c="14"]').click()
+    page.locator(f'[data-r="{row}"][data-c="14"]').dblclick()
     assert page.locator('#selectedNote').is_hidden()
-    page.locator(f'[data-r="{row}"][data-c="5"]').click()
+    page.locator(f'[data-r="{row}"][data-c="5"]').dblclick()
     assert page.locator('#selectedNote').is_visible()
-    page.locator(f'[data-r="{row}"][data-c="8"]').click()
+    page.locator(f'[data-r="{row}"][data-c="8"]').dblclick()
     page.locator('[data-action="copyPrevious"]').click()
     page.locator('.cell-notes-panel').get_by_role('button',name='Salvar',exact=True).click()
     assert page.locator(f'[data-r="{row}"][data-c="8"]').inner_text() == '-12,99'
