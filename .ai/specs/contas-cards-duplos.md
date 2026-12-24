@@ -1,0 +1,30 @@
+# Cards únicos e Previsto/Realizado
+
+Cabeçalhos B guardam cardModel {id UUID v4, type: dual, view: planned|actual,
+preservePlanned/preserveActual: bool[12]}. Metadados rows[linha].cardAreas[id]
+guardam a área (planned/actual). Quando já há dados realizados na conversão,
+linhas anteriores recebem both, preservando os dados nas duas visões exclusivas;
+nomes dessas contas permanecem compartilhados, com valores próprios por coluna.
+Cards sem modelo são únicos. Metadados acompanham shift, delete e transfer;
+cópias de cards recebem IDs próprios e suas linhas são reassociadas.
+
+Converter cria uma linha Realizado vazia e, sem dados realizados anteriores,
+marca as linhas anteriores planned,
+incluindo os cards aninhados. Ocultar uma área não remove seu conteúdo. Campos
+da coluna oposta ficam bloqueados na interface, editor, classificação e limpeza.
+Subtotais duplos somam filhos diretos por área, sem contar descendentes duas vezes.
+Fórmulas personalizadas do Previsto são preservadas; a conversão confere seus
+totais antes/depois e faz rollback em divergência. Converter para único reúne
+linhas e remove a vinculação de área desse card, preservando cards aninhados.
+
+Escolha ao expandir e Expandir todos mostram uma área por card. Azul identifica
+Previsto; verde, Realizado. Nome da área aparece também no cabeçalho, e a coluna
+oposta recebe hachura, sem depender só de cor. Trocas resolvem rascunhos antes.
+
+Uma solicitação pendingCardConversion {id, displayName, type} por aba permite
+aplicar uma conversão explicitamente autorizada na primeira abertura pela nova
+versão. Nome precisa identificar um único cabeçalho. Sucesso remove solicitação
+e persiste; falha preserva os dados e mostra aviso. Não migrar outros anos.
+Não incluir dados pessoais, backups ou snapshots nos commits/releases.
+
+Testes: contas_dual_cards_test.cjs e contas_dual_cards_ui_check.py.
