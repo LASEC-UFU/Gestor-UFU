@@ -74,7 +74,9 @@ const Contas = (() => {
         if(/^\d/.test(t))return Number(t);
         if(tokens[at]==='('){at++;const args=[];if(tokens[at]!==')')do{args.push(expr(0));}while(tokens[at]===','||tokens[at]===';' ? (at++,true):false);if(tokens[at++]!==')')throw Error('Parêntese ausente');
           const f=t.toUpperCase();if(f==='SUM')return args.flatMap(flatten).reduce((n,v)=>n+(Number(v)||0),0);
+          if(f==='ROWSET'){const rows=args.flatMap(v=>Array.isArray(v)?v:[{v}]);rows.rowSet=true;return rows;}
           if(f==='SUMIF'){const test=args[0],criterion=args[1],sum=args[2]||test;if(!Array.isArray(test)||!Array.isArray(sum))throw Error('SUMIF exige intervalos');
+            if(test.rowSet||sum.rowSet){const testWidth=new Set(test.map(x=>x.c)).size||1,sumWidth=new Set(sum.map(x=>x.c)).size||1;return test.reduce((n,item,i)=>n+(this.matches(item.v,criterion)?Number(sum[Math.floor(i/testWidth)*sumWidth+i%testWidth]?.v)||0:0),0);}
             // Excel redimensiona sum_range ao tamanho de range, mesmo se ele tiver duas colunas.
             const first=sum[0],base=test[0];return test.reduce((n,item)=>n+(this.matches(item.v,criterion)?Number(this.value(first.r+item.r-base.r,first.c+item.c-base.c,first.s))||0:0),0);}
           if(f==='ABS')return Math.abs(scalar(args[0]));if(f==='ROUND')return Number(scalar(args[0]).toFixed(scalar(args[1])));
@@ -116,15 +118,103 @@ const Contas = (() => {
     }
     toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row))a.delete(row);else a.add(row);this.sheet.collapsed=[...a];}
     visibleRows() {
-      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let hide=false,inPanel=false;
+      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let inPanel=false;const hidden=[];
       const removed=new Set(s.removedPanelRows||[]);
-      for(let r=1;r<=limit;r++){if(removed.has(r))continue;const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;out.push(r);hide=(s.collapsed||[]).includes(r);}else if(!hide&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
+      for(let r=1;r<=limit;r++){if(removed.has(r))continue;while(hidden.length&&r>=hidden[hidden.length-1])hidden.pop();const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;if(!hidden.length)out.push(r);if((s.collapsed||[]).includes(r))hidden.push(this.panelRange(r,s).end);}else if(!hidden.length&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
+    }
+    panelLevel(row,s=this.sheet) {let level=0,seen=new Set([row]);while(s.panelParents?.[row]){row=Number(s.panelParents[row]);if(seen.has(row))throw Error('Estrutura de cards circular.');seen.add(row);level++;}return level;}
+    panelRange(start,s=this.sheet) {
+      const level=this.panelLevel(start,s),headers=Object.entries(s.cells||{}).filter(([k,v])=>/^B\d+$/.test(k)&&['+','-'].includes(v.v)).map(([k])=>coord(k)[0]).sort((a,b)=>a-b);
+      const end=headers.find(r=>r>start&&this.panelLevel(r,s)<=level)||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]))+1;
+      return {start,end:Math.min(end,Number(s.panelEnds?.[start])||end)};
     }
     panelBounds(row,s=this.sheet) {
       const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>a-b);
-      const index=starts.findIndex((start,i)=>start<row&&row<(starts[i+1]||Infinity));
-      if(index<0)return null;
-      return {start:starts[index],end:starts[index+1]||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells||{}).map(key=>coord(key)[0]))+1};
+      const start=starts.filter(start=>start<row&&row<this.panelRange(start,s).end).pop();return start===undefined?null:this.panelRange(start,s);
+    }
+    rowBlock(first,last=first) {
+      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
+      if(!Number.isInteger(first)||!Number.isInteger(last)||first<6||last<first||last>limit)throw Error('Selecione linhas de dados, a partir da linha 6.');
+      if(first===last&&['+','-'].includes(this.cell(first,2).v)){
+        if(!(s.collapsed||[]).includes(first))throw Error('Recolha o card para recortar ou copiar o card inteiro.');last=this.panelRange(first).end-1;
+      }
+      for(const[k,cell]of Object.entries(s.cells)){const r=coord(k)[0];if(/^B\d+$/.test(k)&&['+','-'].includes(cell.v)&&r>=first&&r<=last&&this.panelRange(r).end-1>last)throw Error('A seleção corta um card. Recolha-o e selecione seu número de linha.');}
+      for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<=last&&b[0]>=first&&(a[0]<first||b[0]>last))throw Error('A seleção corta uma mesclagem. Selecione todas as suas linhas.');}
+      return {sheet:s.name,first,last,signature:JSON.stringify(s),kind:['+','-'].includes(this.cell(first,2).v)?'card':'rows'};
+    }
+    remapRowFormula(formula,owner,target,map,relative=0) {
+      return String(formula).split(/("(?:[^"]|"")*")/).map((part,i)=>i%2?part:part.replace(/((?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]{1,3})(\$?)(\d+)(?::(\$?[A-Z]{1,3})(\$?)(\d+))?/g,(token,prefix='',c,abs,n,c2,abs2,n2)=>{
+        const name=prefix?prefix.slice(0,-1).replace(/^'|'$/g,'').replace(/''/g,"'"):owner;
+        if(name.toLowerCase()!==target.toLowerCase())return token;
+        const at=(r,a)=>{const next=map(Number(r));if(next==null)return null;const value=next+(a?0:relative);if(value<1)throw Error('A cópia criaria uma referência acima da primeira linha.');return value;};
+        if(!n2){const row=at(n,abs);return row==null?'0':`${prefix}${c}${abs}${row}`;}
+        if(Number(n2)-Number(n)>10000)throw Error('Intervalo grande demais para reorganizar com segurança.');
+        const rows=[];for(let r=Number(n);r<=Number(n2);r++){const next=at(r,abs);if(next!=null)rows.push(next);}
+        if(!rows.length)return '0';const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else groups.push([r,r]);}
+        const refs=groups.map(([a,b])=>`${prefix}${c}${abs}${a}:${c2}${abs2}${b}`);return refs.length===1?refs[0]:'ROWSET('+refs.join(',')+')';
+      })).join('');
+    }
+    transferRows(block,target,mode='insert',cut=false) {
+      const before=clone(this.data);try{return this._transferRows(block,target,mode,cut);}catch(error){this.data=before;this.reset();throw error;}
+    }
+    _transferRows(block,target,mode,cut) {
+      const s=this.sheet;if(block.sheet!==s.name||block.signature!==JSON.stringify(s))throw Error('A aba mudou desde a cópia. Selecione e recorte/copie novamente.');
+      if(!['insert','replace'].includes(mode)||!Number.isInteger(target)||target<6)throw Error('Destino inválido: use uma linha de dados a partir da linha 6.');
+      const {first,last}=block,count=last-first+1,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
+      if(target>limit+1||target>=first&&target<=last)throw Error('Escolha um destino fora do trecho de origem.');
+      let end=target+1;if(mode==='replace'&&['+','-'].includes(this.cell(target,2).v)){if(!(s.collapsed||[]).includes(target))throw Error('Recolha o card de destino antes de substituí-lo.');end=this.panelRange(target).end;}
+      if(mode==='replace'&&target<=last&&end>first)throw Error('Origem e destino se sobrepõem.');
+      for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<target&&b[0]>=target||mode==='replace'&&a[0]<end&&b[0]>=end)throw Error('O destino corta uma mesclagem. Escolha outra linha.');}
+      const targetParent=s.panelParents?.[target]||this.panelBounds(target)?.start||null;
+      if(targetParent>=first&&targetParent<=last)throw Error('Não é possível colar um card dentro dele mesmo.');
+      const tokens=Array.from({length:limit},(_,i)=>({old:i+1})).filter(t=>!(cut&&t.old>=first&&t.old<=last)&&!(mode==='replace'&&t.old>=target&&t.old<end));
+      let at=tokens.findIndex(t=>t.old>=target);if(at<0)at=tokens.length;
+      const incoming=Array.from({length:count},(_,i)=>({old:first+i,copy:!cut}));tokens.splice(at,0,...incoming);
+      if(tokens.length>10000)throw Error('A reorganização excede o limite de 10.000 linhas.');
+      const mapping=new Map();tokens.forEach((t,i)=>{if(!t.copy)mapping.set(t.old,i+1);});
+      if(mode==='replace')for(let r=target;r<end;r++)mapping.set(r,at+Math.min(r-target,count-1)+1);
+      const map=r=>r>limit?r+tokens.length-limit:mapping.get(r),source=clone(s),sumHeaders=new Set();
+      for(const[k,cell]of Object.entries(source.cells)){const[r,c]=coord(k);if(!['+','-'].includes(this.cell(r,2,source).v)||!cell.f)continue;const bounds=this.panelRange(r,source),refs=cell.f.match(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/g)||[];
+        if(/^SUM\([A-Z$0-9:,; ]+\)$/i.test(cell.f)&&refs.length&&refs.every(text=>{const[a,b]=range(text);return a[1]===c&&b[1]===c&&a[0]>r&&b[0]<bounds.end;}))sumHeaders.add(k);
+      }
+      const rewriteCell=(cell,owner,delta=0)=>{const next=clone(cell);if(next.f)next.f=this.remapRowFormula(next.f,owner,s.name,map,delta);if(next.note){next.note=next.note.split(/(\r?\n)/).map((line,i)=>{if(i%2)return line;const item=this.parseNotes(line)[0];if(!item?.formula)return line;const formula=this.remapRowFormula(item.formula,owner,s.name,map,delta);return formula===item.formula?line:this.noteLine({...item,formula});}).join('');}return next;};
+      for(const sheet of this.data.sheets)if(sheet!==s)for(const[k,cell]of Object.entries(sheet.cells))sheet.cells[k]=rewriteCell(cell,sheet.name);
+      s.cells={};s.rows={};s.panelParents={};s.panelEnds={};s.collapsed=[];s.panelEmptyRows=[];s.removedPanelRows=[];
+      const sourceCells=new Map();for(const[k,cell]of Object.entries(source.cells)){const[r,c]=coord(k);if(!sourceCells.has(r))sourceCells.set(r,[]);sourceCells.get(r).push([c,cell]);}
+      tokens.forEach((token,i)=>{const row=i+1,delta=token.copy?row-map(token.old):0;
+        for(const[c,cell]of sourceCells.get(token.old)||[])s.cells[ref(row,c)]=rewriteCell(cell,s.name,delta);
+        if(source.rows?.[token.old])s.rows[row]=clone(source.rows[token.old]);
+        for(const name of ['collapsed','panelEmptyRows','removedPanelRows'])if((source[name]||[]).includes(token.old))s[name].push(row);
+        if(['+','-'].includes(this.cell(token.old,2,source).v)){
+          let parent=source.panelParents?.[token.old];
+          if(token.old===first&&block.kind==='card'&&(token.copy||cut))parent=targetParent;
+          if(parent){const nested=token.copy&&parent>=first&&parent<=last?at+parent-first+1:map(Number(parent));if(nested&&nested!==row)s.panelParents[row]=nested;}
+          if(token.old===first&&block.kind==='card')s.panelEnds[row]=at+count+1;
+          else if(source.panelEnds?.[token.old]){const end=Number(source.panelEnds[token.old]);
+            if(i>=at&&i<at+count&&end<=last+1)s.panelEnds[row]=at+end-first;
+            else{const boundary=tokens.findIndex((t,j)=>!(j>=at&&j<at+count)&&!t.copy&&t.old>=end);s.panelEnds[row]=boundary<0?tokens.length+1:boundary+1;}
+          }
+        }
+      });
+      const intervals=(text,mapper)=>{const[a,b]=range(text),rows=[];for(let r=a[0];r<=b[0];r++){const n=mapper(r);if(n!=null)rows.push(n);}rows.sort((a,b)=>a-b);const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else if(!g||r!==g[1])groups.push([r,r]);}return groups.map(([x,y])=>`${ref(x,a[1])}:${ref(y,b[1])}`);};
+      s.merges=[];for(const text of source.merges||[]){const[a,b]=range(text);if(mode==='replace'&&a[0]>=target&&b[0]<end)continue;const mapped=intervals(text,map);if(mapped.length>1)throw Error('A operação dividiria uma mesclagem. Desfaça-a antes de mover.');s.merges.push(...mapped);if(!cut&&a[0]>=first&&b[0]<=last)s.merges.push(...intervals(text,r=>at+r-first+1));}
+      s.cf=(source.cf||[]).flatMap(rule=>{const result=[],mapped=clone(rule);mapped.ranges=String(rule.ranges||'').split(/\s+/).flatMap(t=>intervals(t,r=>mode==='replace'&&r>=target&&r<end?null:map(r))).join(' ');mapped.formula=(mapped.formula||[]).map(f=>this.remapRowFormula(f,s.name,s.name,map));if(mapped.ranges)result.push(mapped);
+        if(!cut){const copied=clone(rule);copied.ranges=String(rule.ranges||'').split(/\s+/).flatMap(t=>intervals(t,r=>r>=first&&r<=last?at+r-first+1:null)).join(' ');copied.formula=(copied.formula||[]).map(f=>this.remapRowFormula(f,s.name,s.name,map,at+1-map(first)));if(copied.ranges)result.push(copied);}return result;});
+      this.data.rules=this.data.rules.flatMap(rule=>{if(rule.sheet&&rule.sheet!==s.name)return [rule];if(mode==='replace'&&rule.row>=target&&rule.row<end)return [];const result=[],row=map(rule.row);if(row)result.push({...rule,row});if(!cut&&rule.row>=first&&rule.row<=last)result.push({...rule,row:at+rule.row-first+1});return result;});
+      for(const key of ['selectedRow','firstCategoryRow','lastCategoryRow'])if(Number.isInteger(this.data.settings?.[key]))this.data.settings[key]=map(this.data.settings[key])||this.data.settings[key];
+      s.dimension=`A1:${col(Math.max(39,range(source.dimension)[1][1]))}${tokens.length}`;
+      // Rebuild only simple card subtotals, summing direct children once.
+      tokens.forEach((token,i)=>{const row=i+1;if(!['+','-'].includes(this.cell(row,2).v))return;const bounds=this.panelRange(row),children=[];for(let r=row+1;r<bounds.end;r++){if((s.removedPanelRows||[]).includes(r))continue;children.push(r);if(['+','-'].includes(this.cell(r,2).v))r=this.panelRange(r).end-1;}
+        for(let c=5;c<=39;c++)if(sumHeaders.has(ref(token.old,c))){const cell=this.cell(row,c);cell.f=children.length?'SUM('+children.map(r=>ref(r,c)).join(',')+')':'0';}
+      });
+      // The monthly balance must not count a nested subtotal again beside
+      // its parent. Limit this change to its simple same-column additive form.
+      if(String(this.cell(5,3).v).normalize('NFD').replace(/[\u0300-\u036f\s]/g,'').toUpperCase()==='BALANCODOMES')for(let c=5;c<=39;c++){
+        const cell=this.cell(5,c),formula=String(cell.f||'').replace(/\s/g,'');if(!/^[A-Z$]+\$?\d+(?:\+[A-Z$]+\$?\d+)*$/i.test(formula))continue;
+        const terms=formula.split('+');if(!terms.every(t=>coord(t)[1]===c))continue;const rows=new Set(terms.map(t=>coord(t)[0]));
+        cell.f=terms.filter(t=>{let row=coord(t)[0],seen=new Set();while(s.panelParents?.[row]){row=Number(s.panelParents[row]);if(seen.has(row))throw Error('Estrutura de cards circular.');seen.add(row);if(rows.has(row))return false;}return true;}).join('+')||'0';
+      }
+      this.reset();return {first:at+1,last:at+count,count,kind:block.kind,sourceFirst:map(first),sourceLast:map(last)};
     }
     panelLineRows(bounds,s=this.sheet) {
       const empty=new Set(s.panelEmptyRows||[]),rows=[];for(let row=bounds.start+1;row<bounds.end;row++)if(String(this.cell(row,3,s).v??'').trim()||empty.has(row))rows.push(row);return rows;
@@ -155,6 +245,8 @@ const Contas = (() => {
       const mapRange=text=>{const[a,b]=range(text),first=[a[0],a[1]],last=[b[0],b[1]];if(delta>0){if(first[0]>=at)first[0]+=delta;if(last[0]>=at)last[0]+=delta;}else{if(first[0]>at)first[0]+=delta;if(last[0]>at)last[0]+=delta;}return `${ref(...first)}:${ref(...last)}`;};
       s.merges=(s.merges||[]).map(mapRange);for(const rule of s.cf||[]){if(rule.ranges)rule.ranges=rule.ranges.split(/\s+/).map(mapRange).join(' ');if(rule.formula)rule.formula=rule.formula.map(formula=>this.adjustFormulaRows(formula,s.name,targetName,at,delta));}
       s.collapsed=(s.collapsed||[]).map(row=>row>=at?row+delta:row);
+      s.panelParents=Object.fromEntries(Object.entries(s.panelParents||{}).filter(([row,parent])=>delta>0||Number(row)!==at&&Number(parent)!==at).map(([row,parent])=>[Number(row)>=at?Number(row)+delta:Number(row),Number(parent)>=at?Number(parent)+delta:Number(parent)]));
+      s.panelEnds=Object.fromEntries(Object.entries(s.panelEnds||{}).filter(([row])=>delta>0||Number(row)!==at).map(([row,end])=>[Number(row)>=at?Number(row)+delta:Number(row),Number(end)>at?Number(end)+delta:Number(end)]));
       s.panelEmptyRows=(s.panelEmptyRows||[]).flatMap(row=>delta>0?(row>=at?[row+delta]:[row]):(row>at?[row+delta]:row===at?[]:[row]));
       s.removedPanelRows=(s.removedPanelRows||[]).flatMap(row=>delta>0?(row>=at?[row+delta]:[row]):(row>at?[row+delta]:row===at?[]:[row]));
       const dimension=/^(.*?)(\d+)$/.exec(s.dimension||'A1');if(dimension)s.dimension=dimension[1]+Math.max(1,Number(dimension[2])+delta);
@@ -166,16 +258,17 @@ const Contas = (() => {
       s.panelEmptyRows=[...new Set([...(s.panelEmptyRows||[]),row])];
     }
     ensurePanelRows() {
-      for(const s of this.data.sheets){const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>b-a);
-        for(const start of starts){const next=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)&&coord(key)[0]>start).map(([key])=>coord(key)[0]).sort((a,b)=>a-b)[0];const end=next||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells||{}).map(key=>coord(key)[0]))+1;const bounds={start,end};if(!this.panelLineRows(bounds,s).length){const row=start+1;this.shiftSheetRows(row,1,s);this.setEmptyPanelRow(row,s,row+1);}}
+      for(const s of this.data.sheets){if(s.panelRowsEnsured)continue;const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>b-a);
+        for(const start of starts){const bounds=this.panelRange(start,s);if(!this.panelLineRows(bounds,s).length){const row=start+1;this.shiftSheetRows(row,1,s);this.setEmptyPanelRow(row,s,row+1);}}
         s.panelRowsEnsured=true;
       }
     }
     insertPanelRow(row,position='below') {
       const bounds=this.panelBounds(row);if(!bounds)throw Error('Clique com o botão direito em uma linha dentro de um card.');
-      const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1);this.shiftSheetRows(target,1,this.sheet);this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);return target;
+      const target=position==='above'?row:row+1,source=Math.min(row,bounds.end-1),extend=this.sheet.panelEnds?.[bounds.start]===target;this.shiftSheetRows(target,1,this.sheet);if(extend)this.sheet.panelEnds[bounds.start]++;this.setEmptyPanelRow(target,this.sheet,source>=target?source+1:source);return target;
     }
     deletePanelRow(row) {
+      if(['+','-'].includes(this.cell(row,2).v))throw Error('Use Excluir card inteiro para remover o cabeçalho e seus itens.');
       const bounds=this.panelBounds(row);if(!bounds)throw Error('A linha selecionada não pertence a um card.');
       if(this.panelAccountRows(bounds).length<=1){this.setEmptyPanelRow(row,this.sheet,row);return {cleared:true};}
       this.shiftSheetRows(row,-1,this.sheet);return {cleared:false};
@@ -195,6 +288,8 @@ const Contas = (() => {
       s.merges=(s.merges||[]).filter(text=>!inside(range(text)[0][0]));
       s.cf=(s.cf||[]).flatMap(rule=>{const ranges=String(rule.ranges||'').split(/\s+/).filter(Boolean).filter(text=>{const[a,b]=range(text);return !(inside(a[0])&&inside(b[0]));});return ranges.length?[{...rule,ranges:ranges.join(' ')}]:[];});
       s.collapsed=(s.collapsed||[]).filter(row=>!inside(row));
+      s.panelParents=Object.fromEntries(Object.entries(s.panelParents||{}).filter(([row,parent])=>!inside(Number(row))&&!inside(Number(parent))));
+      s.panelEnds=Object.fromEntries(Object.entries(s.panelEnds||{}).filter(([row])=>!inside(Number(row))));
       s.panelEmptyRows=(s.panelEmptyRows||[]).filter(row=>!inside(row));
       s.removedPanelRows=[...new Set([...(s.removedPanelRows||[]),...Array.from({length:bounds.end-bounds.start},(_,i)=>bounds.start+i)])];
       this.data.rules=(this.data.rules||[]).filter(rule=>!((!rule.sheet||rule.sheet===s.name)&&inside(rule.row)));

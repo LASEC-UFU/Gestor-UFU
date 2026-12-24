@@ -168,6 +168,31 @@ autorizado e os detalhes forem conciliados; totais calculados permanecem fórmul
 Ao terminar, informe documento/competência, contas e células de Realizado
 alteradas, quantidade de itens, totais e pendências, sem expor dados sensíveis.
 
+## Reorganizar linhas e cards
+Clique no número à esquerda para selecionar a linha inteira com bordas azuis;
+arrastar pelos números ou Shift+clique seleciona várias linhas. Se o card estiver
+recolhido, selecionar seu número inclui também todas as linhas internas.
+Botão direito no número > Recortar linha/card ou Copiar linha/card. No destino,
+Colar linha/card... oferece Substituir destino ou Inserir e deslocar para baixo.
+Ctrl+X/C/V também funciona na grade. Recortar só remove a origem após colar.
+Substituir remove a linha de destino ou seu card inteiro se estiver recolhido;
+o tamanho do trecho é ajustado, sem sobrepor silenciosamente os cards seguintes.
+Recolha o card para transferi-lo inteiro; seleção parcial que corta um card ou
+mesclagem é recusada. Se houver edição pendente, resolva Salvar/Não salvar/Cancelar.
+O clipboard de linhas funciona na mesma aba e é invalidado se os dados mudarem.
+Desfazer restaura os dados e a posição anterior. Os números mudam após os movimentos:
+localize novamente o destino pelo nome, sem reutilizar números antigos cegamente.
+
+Cards podem ficar dentro de outros cards, mantendo expansão própria e a do pai.
+Valores, notas, estilos, regras e referências de fórmulas acompanham a transferência;
+cópias respeitam referências relativas e absolutas. Subtotais simples somam somente
+filhos diretos. No Balanço do Mês com soma simples na mesma coluna, um card filho
+não é contado de novo se seu pai já está na soma. Fórmulas personalizadas fora desse
+perfil são preservadas, exigindo conferência antes de assumir totais equivalentes.
+ROWSET é um agrupamento interno gerado para referências que ficam descontínuas;
+não é uma função de Excel para recomendar ao usuário. Não usar JavaScript nas células.
+Aplicar somente à aba autorizada; não reorganizar outros anos por consequência.
+
 ## Interface de anotações
 O editor abaixo de cada célula selecionada é o único caminho de edição manual,
 sem diálogo de valor separado. Cada campo Valor aceita quantia ou =fórmula.
