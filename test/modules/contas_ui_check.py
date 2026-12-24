@@ -111,10 +111,10 @@ with sync_playwright() as p:
     page.mouse.move(other_box['x'] + other_box['width']/2, other_box['y'] + other_box['height']/2, steps=5)
     page.mouse.up()
     cross_selection = page.evaluate('({anchor,selection})')
-    assert cross_selection == {'anchor':[first_row,1], 'selection':[other_start - 1,39]}, (cross_selection, first_row, other_row)
+    assert cross_selection == {'anchor':[first_row,1], 'selection':[other_row,39]}, (cross_selection, first_row, other_row)
     unchanged = page.evaluate('({anchor,selection})')
     page.locator('[data-row-index="4"]').click()
-    assert page.evaluate('({anchor,selection})') == unchanged
+    assert page.evaluate('({anchor,selection})') == {'anchor':[4,1], 'selection':[4,39]}
     page.locator(f'[data-r="{row}"][data-c="5"]').click()
     page.locator('[data-action="insert"]').click()
     page.locator('[data-note-field=value]').last.fill('-12,99')
