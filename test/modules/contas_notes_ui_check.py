@@ -188,5 +188,31 @@ with sync_playwright() as p:
     output = ROOT / 'build/notes-ui'
     output.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(output / 'conflito-protegido.png'))
+    # Preview evaluates formulas without changing the saved note or showing the expression.
+    page.evaluate(r'''() => {
+      window.previewRow = book.addPanel('Resumo', ['Componentes'], '#ffffff', '#172033')+1;
+      book.edit(previewRow,5,-10);book.edit(previewRow+1,5,-20);
+      window.previewNote = '=SUM(E'+previewRow+':E'+(previewRow+1)+') - 01/01 - Descontos UFU - 01/01\n'
+        +'=SUMIF(E'+previewRow+':E'+(previewRow+1)+',"<0",E'+previewRow+':E'+(previewRow+1)+') - 01/01 - Despesas Crédito - 01/01\n'
+        +'-30.00 - 01/01 - Despesas Débito - 01/01\n-40.00 - 01/01 - Jayne - 02/03';
+      book.edit(previewRow,8,'=-110',previewNote);render();
+    }''')
+    preview_row = page.evaluate('previewRow')
+    cell(preview_row,8).hover()
+    page.wait_for_timeout(400)
+    preview = tip.inner_text().replace('\u00a0', ' ')
+    assert preview.splitlines() == [f'H{preview_row}', '-R$ 30,00 — Descontos UFU',
+        '-R$ 30,00 — Despesas Crédito', '-R$ 30,00 — Despesas Débito', '-R$ 40,00 — Jayne · 2/3']
+    assert 'SUMIF' not in preview and '01/01' not in preview
+    assert tip.bounding_box()['height'] < 160
+    assert page.evaluate('book.cell(previewRow,8).note===previewNote')
+    page.screenshot(path=str(output / 'previa-resumo-formulas.png'))
+    page.mouse.move(10,5)
+    page.evaluate('book.edit(previewRow,5,-15);render()')
+    cell(preview_row,8).hover()
+    page.wait_for_timeout(400)
+    assert '-R$ 35,00' in tip.inner_text().replace('\u00a0', ' ')
+    assert page.evaluate('book.cell(previewRow,8).note===previewNote')
+    assert not errors, errors
     browser.close()
     print('PASS: hover, menu, edição inline, isolamento, fórmulas, soma explícita, undo/redo, teclado, rascunho, conflito e texto seguro.')

@@ -2,6 +2,24 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {Book}=require('../../assets/contas/engine.js');
 const fixture=()=>new Book({active:0,styles:[{}],sheets:[{name:'2027',cells:{E7:{v:10},E8:{v:3},H7:{v:7,note:'Original',custom:{bg:'#abcdef'}}},dimension:'A1:AM9',cols:{},rows:{},merges:[],cf:[],collapsed:[]}],rules:[],pending:[],seen:[]});
+
+test('prévia mostra valores atuais e descrições sem expor fórmulas ou alterar notas',()=>{
+ const b=fixture(),note='=SUM(E7:E8) - 01/02 - Descontos UFU - 01/01\n=SUMIF(E7:E8,">0",E7:E8) - 01/02 - Crédito - 02/03\n-2.50 - 01/02 - Fixo - 01/01';
+ b.cell(7,8).note=note;const before=JSON.stringify(b.data),preview=b.notePreview(note).replace(/\u00a0/g,' ');
+ assert.equal(preview,'R$ 13,00 — Descontos UFU\nR$ 13,00 — Crédito · 2/3\n-R$ 2,50 — Fixo');
+ assert.equal(JSON.stringify(b.data),before);assert.equal(b.cell(7,8).note,note);
+ b.edit(7,5,20);assert.match(b.notePreview(note),/23,00/);assert.equal(b.cell(7,8).note,note);
+});
+
+test('prévia conserva texto livre e sinaliza fórmula inválida sem publicar a expressão',()=>{
+ const b=fixture(),note='Observação livre\n=E7/0 - 01/02 - Conferir - 01/01\n=process.exit(1) - 01/02 - Inválido - 01/01';
+ const before=JSON.stringify(b.data);assert.equal(b.notePreview(note),'Observação livre\nValor indisponível — Conferir\nValor indisponível — Inválido');assert.equal(JSON.stringify(b.data),before);
+});
+
+test('prévia calcula no contexto da aba informada',()=>{
+ const b=fixture(),other={name:'2028',cells:{E7:{v:99}},rows:{},cols:{},dimension:'A1:AM9'};b.data.sheets.push(other);
+ const note='=E7 - 01/02 - Valor - 01/01';assert.match(b.notePreview(note,other),/99,00/);assert.match(b.notePreview(note),/10,00/);
+});
 test('item com fórmula e metadados faz roundtrip sem executar código',()=>{
  const b=fixture(),line='=SUM(E7:E8) - 01/02 - Exemplo - 02/03 - Banco - Tipo - origem';
  const item=b.parseNotes(line)[0];assert.equal(item.formula,'SUM(E7:E8)');assert.equal(item.id,'origem');

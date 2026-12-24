@@ -273,7 +273,10 @@ Não use JavaScript nem prometa suportar toda função de Excel.
 O cabeçalho
 Valor/Descrição/Parcela/Total aparece uma única vez. Passar o mouse no indicador
 vermelho mostra a nota, com endereço centralizado na primeira linha, somente
-quando existem duas ou mais linhas. Um item único não mostra indicador nem
+quando existem duas ou mais linhas. A prévia mostra valor calculado e descrição,
+com parcela/total apenas quando parcelado; fórmulas extensas ficam preservadas
+nos dados e no editor, sem aparecer na prévia. Textos livres são mantidos.
+Um item único não mostra indicador nem
 prévia rápida; seus detalhes continuam disponíveis pelo duplo clique.
 Selecionar outra célula fecha o editor anterior; o novo só abre com duplo clique,
 F2 ou ação explícita de edição. Esc e Fechar têm a mesma ação. Se houver rascunho,
