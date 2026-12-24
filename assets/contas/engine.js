@@ -21,11 +21,32 @@ const Contas = (() => {
       }}finally{this.data.active=active;this.reset();}
     }
     get sheet() { return this.data.sheets[this.data.active||0]; }
-    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.ruleIndex=null;this.syncDualTotals(); }
+    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.ruleIndex=null;this.syncDualTotals(); }
+    structure(s=this.sheet) {
+      const old=this.structureCache.get(s);if(old&&old.cells===s.cells&&old.dimension===s.dimension&&old.parents===s.panelParents)return old;
+      const keys=Object.keys(s.cells||{}),headers=keys.filter(key=>/^B\d+$/.test(key)&&['+','-'].includes(s.cells[key].v)).map(key=>Number(key.slice(1))).sort((a,b)=>a-b),limit=keys.reduce((n,key)=>Math.max(n,coord(key)[0]),range(s.dimension)[1][0]);
+      const ends=new Map();for(let i=0;i<headers.length;i++){const start=headers[i],level=this.panelLevel(start,s);ends.set(start,headers.slice(i+1).find(r=>this.panelLevel(r,s)<=level)||limit+1);}
+      const value={cells:s.cells,dimension:s.dimension,parents:s.panelParents,headers,limit,ends};this.structureCache.set(s,value);return value;
+    }
+    formatRange(r1,c1,r2,c2,style,columns=null) {
+      const top=Math.min(r1,r2),bottom=Math.max(r1,r2),cols=columns||Array.from({length:Math.abs(c2-c1)+1},(_,i)=>Math.min(c1,c2)+i);
+      if(top<1||bottom>10000||(bottom-top+1)*cols.length>100000)throw Error('Selecione até 100.000 células para formatar.');
+      const changed=new Set();for(let r=top;r<=bottom;r++)for(const c of cols)changed.add(ref(r,c));
+      for(const text of this.sheet.merges||[]){const[a,b]=range(text);if(a[0]<=bottom&&b[0]>=top&&cols.some(c=>c>=a[1]&&c<=b[1]))for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++)changed.add(ref(r,c));}
+      for(const key of changed){const[r,c]=coord(key),cell=this.cell(r,c);this.sheet.cells[key]={...cell,custom:{...cell.custom,...style}};this.styleCache.delete(key);}return changed;
+    }
+    setColumnWidths(columns,pixels) {
+      if(!Number.isFinite(pixels)||pixels<20||pixels>2000)throw Error('Largura: 20 a 2000 pixels.');this.sheet.cols??={};
+      for(const column of columns){this.sheet.cols[column]={...this.sheet.cols[column],width:pixels};}
+    }
+    setRowHeights(rows,pixels) {
+      if(!Number.isFinite(pixels)||pixels<25||pixels>1000)throw Error('Altura: 25 a 1000 pixels.');this.sheet.rows??={};
+      for(const row of rows){this.sheet.rows[row]={...this.sheet.rows[row],height:pixels/1.333};}
+    }
     cardModel(row,s=this.sheet) { return this.cell(row,2,s).cardModel; }
     cardScopes(row,s=this.sheet) {
       const key=s.name+'!'+row;if(this.areaScopeCache.has(key))return this.areaScopeCache.get(key);
-      const scopes=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&cell.cardModel?.type==='dual').map(([key])=>Number(key.slice(1))).filter(start=>row>start&&row<this.panelRange(start,s).end).sort((a,b)=>a-b);this.areaScopeCache.set(key,scopes);return scopes;
+      const scopes=this.structure(s).headers.filter(start=>this.cardModel(start,s)?.type==='dual'&&row>start&&row<this.panelRange(start,s).end);this.areaScopeCache.set(key,scopes);return scopes;
     }
     cardArea(row,start,s=this.sheet) { const model=this.cardModel(start,s),area=s.rows?.[row]?.cardAreas?.[model?.id]||'planned';return area==='both'?(model.view||'planned'):area; }
     areaContains(row,start,kind,s=this.sheet) { const area=s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]||'planned';return area===kind||area==='both'; }
@@ -131,10 +152,10 @@ const Contas = (() => {
       for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
     }
-    selectionStats(r1,c1,r2,c2) {
+    selectionStats(r1,c1,r2,c2,columns=null) {
       const visible=new Set(this.visibleRows());let sum=0,correction=0,count=0,errors=0;
       for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r))for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){
-        if(this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c))continue;
+        if(columns&&!columns.includes(c)||this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c))continue;
         try{const value=this.value(r,c);if(typeof value==='number'&&Number.isFinite(value)){const delta=value-correction,next=sum+delta;correction=(next-sum)-delta;sum=next;count++;}}catch(_){errors++;}
       }return {sum,count,errors};
     }
@@ -303,18 +324,17 @@ const Contas = (() => {
     }
     toggle(row) {const a=new Set(this.sheet.collapsed||[]);if(a.has(row)){a.delete(row);const model=this.cardModel(row);if(model?.type==='dual')model.view='planned';}else a.add(row);this.sheet.collapsed=[...a];}
     visibleRows() {
-      const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));const out=[];let inPanel=false;const hidden=[];
+      const s=this.sheet,limit=this.structure(s).limit;const out=[];let inPanel=false;const hidden=[];
       const removed=new Set(s.removedPanelRows||[]);
       for(let r=1;r<=limit;r++){if(removed.has(r))continue;while(hidden.length&&r>=hidden[hidden.length-1])hidden.pop();const marker=this.cell(r,2).v;if(marker==='+'||marker==='-'){inPanel=true;if(!hidden.length&&this.rowAreaVisible(r,s))out.push(r);if((s.collapsed||[]).includes(r))hidden.push(this.panelRange(r,s).end);}else if(!hidden.length&&this.rowAreaVisible(r,s)&&(inPanel||!s.rows?.[r]?.hidden))out.push(r);}return out;
     }
     panelLevel(row,s=this.sheet) {let level=0,seen=new Set([row]);while(s.panelParents?.[row]){row=Number(s.panelParents[row]);if(seen.has(row))throw Error('Estrutura de cards circular.');seen.add(row);level++;}return level;}
     panelRange(start,s=this.sheet) {
-      const level=this.panelLevel(start,s),headers=Object.entries(s.cells||{}).filter(([k,v])=>/^B\d+$/.test(k)&&['+','-'].includes(v.v)).map(([k])=>coord(k)[0]).sort((a,b)=>a-b);
-      const end=headers.find(r=>r>start&&this.panelLevel(r,s)<=level)||Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]))+1;
+      const structure=this.structure(s),end=structure.ends.get(start)||structure.limit+1;
       return {start,end:Math.min(end,Number(s.panelEnds?.[start])||end)};
     }
     panelBounds(row,s=this.sheet) {
-      const starts=Object.entries(s.cells||{}).filter(([key,cell])=>/^B\d+$/.test(key)&&['+','-'].includes(cell.v)).map(([key])=>coord(key)[0]).sort((a,b)=>a-b);
+      const starts=this.structure(s).headers;
       const start=starts.filter(start=>start<row&&row<this.panelRange(start,s).end).pop();return start===undefined?null:this.panelRange(start,s);
     }
     rowBlock(first,last=first) {

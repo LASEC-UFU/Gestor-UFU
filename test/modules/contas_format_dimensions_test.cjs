@@ -1,0 +1,10 @@
+const {test}=require('node:test');const assert=require('node:assert/strict');const C=require('../../assets/contas/engine.js');
+function fixture(){const b=new C.Book({active:0,styles:[{}],settings:{},sheets:[{name:'2027',dimension:'A1:AM8',cells:{},rows:{},cols:{},merges:[],cf:[],collapsed:[]}]});const h=b.addPanel('Despesas',['Crédito','Débito'],'#fff','#000');b.setCardType(h,'dual',{plannedOnly:true});b.openCard(h,'planned');return {b,h};}
+test('formata cabeçalho e colunas sem alterar dados, notas, fórmulas ou identidade do card',()=>{
+ const {b,h}=fixture();b.edit(h+1,5,15,'15.00 - 01/01 - Nota - 01/01');b.edit(h+2,5,'=E'+(h+1)+'*2');const id=b.cardModel(h).id,formula=b.cell(h+2,5).f;b.checkpoint();
+ b.formatRange(1,5,b.structure().limit,8,{bg:'#92d050',fg:'#ffffff'},[5,8]);assert.equal(b.style(h,5).bg,'#92d050');assert.equal(b.style(h+3,8).fg,'#ffffff');assert.equal(b.cell(h+1,5).v,15);assert.equal(b.cell(h+1,5).note,'15.00 - 01/01 - Nota - 01/01');assert.equal(b.cell(h+2,5).f,formula);assert.equal(b.cardModel(h).id,id);assert.equal(b.cell(h+1,6).custom,undefined);assert.equal(b.value(h,5),45);b.undo();assert.notEqual(b.style(h,5).bg,'#92d050');
+});
+test('seleção que toca mesclagem aplica a cor à mesclagem inteira',()=>{const {b,h}=fixture();b.mergeCells(h+1,5,h+1,6);const changed=b.formatRange(h+1,6,h+1,6,{bg:'#ff0000'});assert.ok(changed.has('E'+(h+1)));assert.equal(b.style(h+1,5).bg,'#ff0000');assert.ok(b.sheet.merges.includes('E'+(h+1)+':F'+(h+1)));});
+test('dimensões persistem mantendo metadados da área e restrições',()=>{
+ const {b,h}=fixture(),r=h+3,id=b.cardModel(h).id;b.sheet.cols[5]={hidden:false,width:100};b.setColumnWidths([5,6,8],165);b.setRowHeights([r],90);assert.equal(b.sheet.cols[8].width,165);assert.equal(b.sheet.cols[5].hidden,false);assert.equal(b.sheet.rows[r].cardAreas[id],'actual');assert.ok(Math.abs(b.sheet.rows[r].height*1.333-90)<.01);const restored=new C.Book(JSON.parse(JSON.stringify(b.data)));assert.equal(restored.sheet.cols[6].width,165);assert.equal(restored.sheet.rows[r].cardAreas[id],'actual');assert.throws(()=>b.setColumnWidths([5],0));assert.throws(()=>b.setRowHeights([r],10000));
+});
