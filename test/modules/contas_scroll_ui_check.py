@@ -22,34 +22,35 @@ with sync_playwright() as p:
     original = page.evaluate('JSON.stringify(book.data)')
 
     def reset():
-        page.evaluate("const g=document.getElementById('grid');g.scrollTop=0;g.scrollLeft=0")
+        page.evaluate("stopWheelMotion();const g=document.getElementById('grid');g.scrollTop=0;g.scrollLeft=0")
         page.mouse.move(650, 300)
         page.wait_for_timeout(30)
 
     def position():
+        page.wait_for_function("()=>wheelMotion===null")
         return page.evaluate("[document.getElementById('grid').scrollLeft,document.getElementById('grid').scrollTop]")
 
     reset()
     page.mouse.wheel(0, 240)
     page.wait_for_timeout(100)
     x, y = position()
-    assert x == 0 and y == 240, (x, y)
+    assert x == 0 and y == 144, (x, y)
     page.mouse.wheel(0, -120)
     page.wait_for_timeout(100)
-    assert position() == [0, 120], position()
+    assert position() == [0, 72], position()
 
     reset()
     page.keyboard.down('Alt')
     page.mouse.wheel(0, 240)
     page.wait_for_timeout(100)
-    assert position() == [240, 0], position()
+    assert position() == [144, 0], position()
     page.mouse.wheel(0, -120)
     page.wait_for_timeout(100)
-    assert position() == [120, 0], position()
+    assert position() == [72, 0], position()
     page.keyboard.up('Alt')
     page.mouse.wheel(0, 100)
     page.wait_for_timeout(100)
-    assert position() == [120, 100], position()
+    assert position() == [72, 60], position()
 
     reset()
     # Wheel over numeric field must scroll, without changing its draft.
@@ -73,20 +74,20 @@ with sync_playwright() as p:
     assert position()[0] == page.locator('#grid').evaluate('(el)=>el.clientWidth')
     reset()
     assert wheel(deltaX=140)
-    assert position() == [140, 0], position()
+    assert position() == [84, 0], position()
     reset()
     assert wheel(deltaY=100, shiftKey=True)
-    assert position() == [100, 0], position()
+    assert position() == [60, 0], position()
     # Native WebView can omit Alt in wheel flags: keyboard state supplies it.
     page.keyboard.down('Alt')
     assert wheel(deltaY=100)
-    assert position() == [200, 0], position()
+    assert position() == [120, 0], position()
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     assert wheel(deltaY=100)
-    assert position() == [200, 100], position()
+    assert position() == [120, 60], position()
     page.keyboard.up('Alt')
     assert not wheel(deltaY=100, ctrlKey=True)
-    assert position() == [200, 100], position()
+    assert position() == [120, 60], position()
     assert page.evaluate('JSON.stringify(book.data)') == original
     assert page.locator('[data-note-field=value]').input_value() == '123,45'
     # Reproduce the embedded plugin's native POINT{0,0}, outside the grid.
@@ -98,14 +99,36 @@ with sync_playwright() as p:
           document.elementFromPoint(0,0).dispatchEvent(e);return e.defaultPrevented;
         }""", delta)
     assert native_origin_wheel()
-    assert position() == [0, 100], position()
+    assert position() == [0, 18], position()
     page.keyboard.down('Alt')
     assert native_origin_wheel()
-    assert position() == [100, 100], position()
+    assert position() == [18, 18], position()
     page.keyboard.up('Alt')
     page.mouse.move(20, 200)  # Command area must not move the grid.
     assert not native_origin_wheel()
-    assert position() == [100, 100], position()
+    assert position() == [18, 18], position()
+    reset()
+    samples = page.evaluate("""async ()=>{
+      const g=document.getElementById('grid'),samples=[];
+      g.dispatchEvent(new WheelEvent('wheel',{deltaY:120,bubbles:true,cancelable:true}));
+      samples.push(g.scrollTop);
+      for(let i=0;i<24;i++){await new Promise(requestAnimationFrame);samples.push(g.scrollTop);}
+      return samples;
+    }""")
+    assert samples[0] == 0 and 0 < samples[2] < 72, samples
+    assert len(set(samples)) > 4 and abs(samples[-1]-72)<2, samples
+    # Reduced-motion preference uses the same gentler distance immediately.
+    reset()
+    page.emulate_media(reduced_motion='reduce')
+    assert wheel(deltaY=120)
+    assert position() == [0, 72]
+    page.emulate_media(reduced_motion='no-preference')
+    reset()
+    assert wheel(deltaY=1000)
+    page.locator('#grid').dispatch_event('pointerdown')
+    stopped = position()
+    page.wait_for_timeout(200)
+    assert position() == stopped
     assert not errors, errors
     browser.close()
     print('PASS: roda vertical, Alt horizontal, reverso, Shift, trackpad, linhas/paginas, campos e rascunho preservados.')

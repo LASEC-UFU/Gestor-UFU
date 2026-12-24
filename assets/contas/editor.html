@@ -357,14 +357,41 @@ document.addEventListener('keydown',e=>{if(e.key==='Alt')wheelAltPressed=true;},
 document.addEventListener('keyup',e=>{if(e.key==='Alt')wheelAltPressed=false;},true);
 window.addEventListener('blur',()=>{wheelAltPressed=false;});
 document.addEventListener('visibilitychange',()=>{if(document.hidden)wheelAltPressed=false;});
-function scrollGridWheel(e){
+let wheelMotion=null;
+function stopWheelMotion(){if(wheelMotion)cancelAnimationFrame(wheelMotion.frame);wheelMotion=null;}
+function animateWheel(dx,dy){
+ const grid=$('grid'),maxX=grid.scrollWidth-grid.clientWidth,maxY=grid.scrollHeight-grid.clientHeight;
+ if(matchMedia('(prefers-reduced-motion: reduce)').matches){stopWheelMotion();grid.scrollLeft+=dx;grid.scrollTop+=dy;return;}
+ const current=wheelMotion;
+ // A reversal or an axis change must respond immediately, without old inertia.
+ const baseX=current&&dx&&Math.sign(dx)===Math.sign(current.dx)?current.x:grid.scrollLeft;
+ const baseY=current&&dy&&Math.sign(dy)===Math.sign(current.dy)?current.y:grid.scrollTop;
+ stopWheelMotion();
+ const motion={x:Math.max(0,Math.min(maxX,baseX+dx)),y:Math.max(0,Math.min(maxY,baseY+dy)),dx,dy,frame:0,last:performance.now(),actualX:grid.scrollLeft,actualY:grid.scrollTop};wheelMotion=motion;
+ const tick=now=>{
+  if(wheelMotion!==motion)return;
+  // Scrollbar dragging, cell navigation or a rerender supersedes animation.
+  if(Math.abs(grid.scrollLeft-motion.actualX)>2||Math.abs(grid.scrollTop-motion.actualY)>2){stopWheelMotion();return;}
+  const step=1-Math.exp(-Math.min(40,now-motion.last)/32);motion.last=now;
+  const near=Math.abs(motion.x-grid.scrollLeft)<1.5&&Math.abs(motion.y-grid.scrollTop)<1.5;
+  grid.scrollLeft=near?motion.x:grid.scrollLeft+(motion.x-grid.scrollLeft)*step;
+  grid.scrollTop=near?motion.y:grid.scrollTop+(motion.y-grid.scrollTop)*step;
+  motion.actualX=grid.scrollLeft;motion.actualY=grid.scrollTop;
+  if(near){wheelMotion=null;return;}motion.frame=requestAnimationFrame(tick);
+ };motion.frame=requestAnimationFrame(tick);
+}
+$('grid').addEventListener('pointerdown',stopWheelMotion,true);
+document.addEventListener('keydown',e=>{if(e.key!=='Alt'&&e.key!=='Shift')stopWheelMotion();},true);
+function scrollGridWheel(e,nativeOrigin=false){
  if(e.ctrlKey||e.metaKey||document.querySelector('dialog[open]'))return;
  const grid=$('grid'),horizontal=e.altKey||wheelAltPressed||e.shiftKey;
  const scale=e.deltaMode===1?Math.max(25,25*sheetZoom()/100):e.deltaMode===2?(horizontal?grid.clientWidth:grid.clientHeight):1;
- const dx=e.deltaX*scale,dy=e.deltaY*scale;if(!dx&&!dy)return;
+ // The native plugin multiplies wheel deltas: one notch was ~400 CSS pixels.
+ const gain=e.deltaMode===0?(nativeOrigin?0.18:0.6):1;
+ const dx=e.deltaX*scale*gain,dy=e.deltaY*scale*gain;if(!dx&&!dy)return;
  e.preventDefault();
- if(horizontal)grid.scrollLeft+=dy||dx;
- else{grid.scrollTop+=dy;grid.scrollLeft+=dx;}
+ if(horizontal)animateWheel(dy||dx,0);
+ else animateWheel(dx,dy);
 }
 $('grid').addEventListener('wheel',scrollGridWheel,{passive:false});
 // webview_windows 0.4.0 sends native wheel input at POINT{0,0} instead of
@@ -372,7 +399,7 @@ $('grid').addEventListener('wheel',scrollGridWheel,{passive:false});
 document.addEventListener('wheel',e=>{
  if(e.clientX!==0||e.clientY!==0||!wheelPointer||$('grid').contains(e.target))return;
  const target=document.elementFromPoint(wheelPointer.x,wheelPointer.y);
- if(target&&$('grid').contains(target))scrollGridWheel(e);
+ if(target&&$('grid').contains(target))scrollGridWheel(e,true);
 },{capture:true,passive:false});
 $('grid').addEventListener('mouseover',e=>{
  if(rowDragging&&book&&(e.buttons&1)){const rowHeader=e.target.closest('[data-row-index]');if(rowHeader){const row=Number(rowHeader.dataset.rowIndex),bounds=book.panelBounds(row);if(bounds){if(bounds.start===rowDragging.bounds.start&&bounds.end===rowDragging.bounds.end&&row!==selection[0]){dragMoved=true;selectPanelRows(rowDragging.start,row,rowDragging.bounds);}else if(bounds.start!==rowDragging.bounds.start||bounds.end!==rowDragging.bounds.end)dragMoved=true;}return;}}
