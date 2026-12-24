@@ -1,6 +1,7 @@
 // Manual native wheel check. This host never opens the Gestor database.
 // flutter run -d windows -t test/manual/contas_scroll_webview_host.dart
 import 'dart:io';
+import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_windows/webview_windows.dart';
@@ -21,6 +22,7 @@ void main() async {
     if (message is Map && message['type'] == 'ready') {
       controller.executeScript('''
         window.contasNativePointerBridge = true;
+        window.nativeFlutterEvents = [];
         actions.new();
         book.addPanel('Teste de rolagem',
           Array.from({length:100},(_,i)=>'Linha sintetica '+i),'#fff','#172033');
@@ -38,8 +40,11 @@ void main() async {
           title: const Text('TESTE SINTÉTICO — rolagem WebView Gestor'),
         ),
         body: ContasPointerBridge(
+          onDiagnostic: (event) => controller.executeScript(
+            'window.nativeFlutterEvents?.push(${jsonEncode(event)})',
+          ),
           onDoubleTap: (position, viewport) => controller.executeScript(
-            'window.openContasCellEditorAt?.({x:${position.dx},y:${position.dy},width:${viewport.width},height:${viewport.height}})',
+            'window.openContasCellEditorAt?.({x:${position.dx},y:${position.dy},width:${viewport.width},height:${viewport.height},windowMs:${ContasPointerBridge.systemDoubleClickInterval.inMilliseconds}})',
           ),
           child: Webview(controller),
         ),
