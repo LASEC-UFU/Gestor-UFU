@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Row/card clipboard and nested card interaction, synthetic workbook only."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -9,7 +10,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content(html)
-    page.locator('[data-action=new]').click()
+    click_action(page, 'new')
     page.evaluate("""()=>{
       book.addPanel('Rendimentos UFU',['Rubrica 1','Rubrica 2'],'#fff','#172033');
       book.addPanel('Receita do Mês',['Remuneração','Outros'],'#fff','#172033');

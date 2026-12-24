@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Mouse-wheel integration in Edge, using a synthetic workbook only."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -12,7 +13,7 @@ with sync_playwright() as p:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_content(html)
-    page.locator('[data-action=new]').click()
+    click_action(page, 'new')
     row = page.evaluate("""()=>{
       const row=book.addPanel('Teste', Array.from({length:80},(_,i)=>'Conta '+i),'#fff','#172033')+1;
       book.edit(row,5,100);render();return row;

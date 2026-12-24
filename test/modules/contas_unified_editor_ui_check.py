@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Unified cell editor: synthetic browser interaction, never user workbook."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -12,7 +13,7 @@ with sync_playwright() as p:
     errors=[]
     page.on('pageerror',lambda e: errors.append(str(e)))
     page.set_content(html)
-    page.locator('[data-action=new]').click()
+    click_action(page, 'new')
     row=page.evaluate(r"""()=>{
       const r=book.addPanel('Teste',['Outros','Fórmula'],'#fff','#172033')+1;
       window.r=r;
@@ -41,8 +42,8 @@ with sync_playwright() as p:
     page.locator('[data-note-field=value]').press('Control+Enter')
     assert page.evaluate('book.value(r,14)') == 300
     assert page.evaluate('book.cell(r,14).f') == f'K{row}*2'
-    page.locator('#grid').focus();page.keyboard.press('ArrowLeft');at(13)
-    page.keyboard.press('ArrowLeft');at(12)
+    page.locator('#grid').focus();page.keyboard.press('ArrowLeft');at(12)
+    page.keyboard.press('ArrowLeft');at(11)
     assert page.locator('.cell-notes-panel input').count() > 0
     cell().click();at()
     assert page.locator('.cell-notes-panel').get_by_text('Valor ou fórmula',exact=True).count() == 1
@@ -92,7 +93,7 @@ with sync_playwright() as p:
     assert page.locator('#formula').evaluate('(el)=>el.readOnly')
     before_note=page.evaluate('book.cell(r,11).note')
     before_value=page.evaluate('book.value(r,11)')
-    page.locator('[data-action=copyPrevious]').click()
+    click_action(page, 'copyPrevious')
     assert page.locator('[data-note-cell-override]').input_value() == '80'
     assert page.evaluate('book.value(r,11)') == before_value
     save()
@@ -100,7 +101,7 @@ with sync_playwright() as p:
     assert page.evaluate('book.cell(r,11).note') == before_note
     assert page.locator('[data-note-cell-override]').input_value() == '80'
     page.locator('#grid').focus();page.keyboard.press('Escape')
-    page.locator('[data-action=newValue]').click();at()
+    click_action(page, 'newValue');at()
     page.locator('[data-note-cell-override]').fill('=H'+str(row)+'*3');save()
     assert page.evaluate('book.value(r,11)') == 240
     page.locator('#grid').focus();page.keyboard.press('ArrowDown');at(11,row+1)
@@ -125,25 +126,26 @@ with sync_playwright() as p:
     cell(2,row-1).click()
     cell(11,row+1).click();at(11,row+1)
     page.evaluate('book.sheet.cols[12]={hidden:true};render()')
-    page.locator('#grid').focus();page.keyboard.press('ArrowRight');at(13,row+1)
+    page.locator('#grid').focus();page.keyboard.press('ArrowRight');at(14,row+1)
     page.evaluate('delete book.sheet.cols[12];render()')
     cell(11,row+1).click();at(11,row+1)
-    # A grid paste only stages a draft, never bypasses the inline save.
-    before_paste=page.evaluate('JSON.stringify(book.data)')
+    # Grid paste follows the current Excel-style clipboard contract and supports undo.
+    before_cell=page.evaluate('JSON.stringify(book.cell(r+1,11))')
     page.locator('#grid').focus()
     page.evaluate("""()=>{const d=new DataTransfer();d.setData('text/plain','12,50');document.getElementById('grid').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}""")
-    assert page.evaluate('JSON.stringify(book.data)') == before_paste
-    assert page.locator('[data-note-cell-override]').input_value() == '12,50'
-    page.locator('[data-note-cell-override]').press('Escape');choose('discard')
+    assert page.evaluate('book.value(r+1,11)') == 12.5
+    page.keyboard.press('Control+z')
+    assert page.evaluate('JSON.stringify(book.cell(r+1,11))') == before_cell
     page.locator('#grid').focus()
     page.evaluate("""()=>{const d=new DataTransfer();d.setData('text/plain','1\\t2\\n3\\t4');document.getElementById('grid').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}));}""")
-    assert page.evaluate('JSON.stringify(book.data)') == before_paste
-    # Merged areas keep their spans and arrows move past their boundaries.
+    assert page.evaluate('book.value(r+1,11)') == 1
+    page.keyboard.press('Control+z')
+    assert page.evaluate('JSON.stringify(book.cell(r+1,11))') == before_cell
+    # Body merges remain editable; navigation skips the invisible month separator.
     page.locator('#grid').focus();page.keyboard.press('Escape')
-    page.evaluate("book.sheet.merges.push('C2:D3');render()")
-    cell(3,2).click();at(3,2)
-    assert page.locator('.cell-notes-detail').evaluate('(el)=>el.previousElementSibling.querySelector("[data-r]").dataset.r') == '3'
-    page.locator('#grid').focus();page.keyboard.press('ArrowRight');at(5,2)
+    page.evaluate("book.sheet.merges.push('E'+r+':F'+r);render()")
+    cell(5).click();at(5)
+    page.locator('#grid').focus();page.keyboard.press('ArrowRight');at(8)
     cell(11,row+1).click();at(11,row+1)
     assert page.locator('#modal').is_hidden()
     page.wait_for_timeout(50)

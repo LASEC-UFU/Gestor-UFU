@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Keep the cell from the first click when removing a panel shifts the rows."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -8,7 +9,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(channel='msedge',headless=True)
     page=browser.new_page(viewport={'width':1500,'height':950})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.set_content(html);page.locator('[data-action=new]').click()
+    page.set_content(html);click_action(page, 'new')
     page.evaluate("book.addPanel('Teste',Array.from({length:100},(_,i)=>'Conta '+i),'#fff','#172033');window.contasNativePointerBridge=true;render()")
     for zoom,row,column in [(100,20,8),(130,25,5),(80,18,11),(160,40,8),(100,99,5)]:
         page.evaluate('''p=>{cellNotes=null;renderCellEditor();setSheetZoom(p);openCellNotes(11,5);}''',zoom)

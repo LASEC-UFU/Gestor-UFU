@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Cards exclusivos e indicação de área, com dados sintéticos."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -7,7 +8,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(channel='msedge',headless=True)
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.set_content(html);page.locator('[data-action=new]').click()
+    page.set_content(html);click_action(page, 'new')
     header=page.evaluate("""()=>{window.h=book.addPanel('Despesas do Mês',['Crédito','Débito'],'#000000','#ffffff');book.edit(h+1,5,-30);book.edit(h+2,5,-40);render();return h;}""")
     def cell(r,c):return page.locator(f'#grid [data-r="{r}"][data-c="{c}"]')
     def menu():cell(header,3).click(button='right')
@@ -24,7 +25,7 @@ with sync_playwright() as p:
     assert 'area-planned' in cell(header+1,5).get_attribute('class')
     assert 'area-planned' in cell(header+1,6).get_attribute('class')
     cell(header+1,6).click();assert page.locator('#formula').get_attribute('readonly') is None
-    cell(header+1,5).click();assert 'area-planned' in cell(3,5).get_attribute('class')
+    cell(header+1,5).click();assert 'area-planned' in page.locator('[data-col-index="5"]').get_attribute('class')
     menu();page.get_by_role('menuitem',name='Abrir Realizado',exact=True).click()
     actual=header+3
     assert cell(header+1,3).count()==0
@@ -48,8 +49,8 @@ with sync_playwright() as p:
     assert page.evaluate('book.cardModel(h)===undefined')
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==1
     assert page.evaluate('book.value(h,5)')==-70 and page.evaluate('book.value(h,6)')==-15.5
-    page.locator('[data-action=undo]').click();assert page.evaluate('book.cardModel(h).type')=='dual'
-    page.locator('[data-action=expand]').click()
+    click_action(page, 'undo');assert page.evaluate('book.cardModel(h).type')=='dual'
+    click_action(page, 'expand')
     assert page.evaluate('book.cardModel(h).view')=='planned'
     cell(header,6).click()
     assert cell(actual,3).count()==1 and cell(header+1,3).count()==0

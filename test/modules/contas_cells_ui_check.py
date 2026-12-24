@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Fluxos de seleção, clipboard nativo, dropdown, duas colunas e mesclagem."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -7,7 +8,7 @@ with sync_playwright() as p:
     browser=p.chromium.launch(channel='msedge',headless=True)
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.set_content(html);page.locator('[data-action=new]').click()
+    page.set_content(html);click_action(page, 'new')
     h=page.evaluate("""()=>{window.h=book.addPanel('Despesas',['A','B','C','D'],'#fff','#172033');book.edit(h+1,5,10,'10.00 - 01/01 - Compra - 01/02');book.edit(h+2,5,'=E'+(h+1)+'*2');render();return h;}""")
     def cell(r,c):return page.locator(f'#grid [data-r="{r}"][data-c="{c}"]')
     page.evaluate("""()=>{window.clipText='';window.delayPaste=false;window.messages=[];window.contasNativeClipboardBridge=true;window.chrome={webview:{postMessage(message){messages.push(message);if(message.type==='clipboardWrite')clipText=message.data.text;if(message.type==='clipboardRead'){const payload={id:message.data.id,text:clipText};if(delayPaste)window.delayed=payload;else queueMicrotask(()=>receiveContasClipboard(payload));}}}};}""")
@@ -49,15 +50,15 @@ with sync_playwright() as p:
     assert page.evaluate('book.value(h,6)')==27.5
     assert page.evaluate('book.value(h,5)')==47.5
     assert 'area-actual' in cell(h+5,5).get_attribute('class') and 'area-actual' in cell(h+5,6).get_attribute('class')
-    cell(h+5,5).click();cell(h+5,6).click(modifiers=['Shift']);page.locator('[data-action=merge]').click()
+    cell(h+5,5).click();cell(h+5,6).click(modifiers=['Shift']);click_action(page, 'merge')
     assert page.locator('#mergeDecision').is_visible()
     page.locator('#mergeDecision').get_by_role('button',name='Cancelar',exact=True).click()
     assert page.evaluate('book.value(h,6)')==27.5
     page.evaluate("book.edit(h+5,5,27.5);book.edit(h+5,6,0,'');render()")
-    cell(h+5,5).click();cell(h+5,6).click(modifiers=['Shift']);page.locator('[data-action=merge]').click()
+    cell(h+5,5).click();cell(h+5,6).click(modifiers=['Shift']);click_action(page, 'merge')
     assert cell(h+5,5).get_attribute('colspan')=='2' and cell(h+5,6).count()==0
     assert page.evaluate('book.value(h,6)')==27.5
-    page.locator('[data-action=unmerge]').click();assert cell(h+5,6).count()==1
+    click_action(page, 'unmerge');assert cell(h+5,6).count()==1
     cell(h,5).click();assert page.evaluate('book.cardModel(h).view')=='planned'
     assert 'card-area-current' in cell(h,5).get_attribute('class')
     cell(h,6).click();assert page.evaluate('book.cardModel(h).view')=='actual'

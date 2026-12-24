@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Synthetic Edge UI checks for cell-specific notes, without app/user data."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -12,7 +13,7 @@ with sync_playwright() as p:
     errors = []
     page.on('pageerror', lambda e: errors.append(str(e)))
     page.set_content(html)
-    page.locator('[data-action=new]').click()
+    click_action(page, 'new')
     ROW = page.evaluate("""() => {
       const first = book.addPanel('Teste', ['Outros', 'Fórmula'], '#ffffff', '#172033')+1;window.noteTestRow=first;
       book.edit(first,11,150,'100,00 - 01/03 - Compra parcelada - 04/11\n50,00 - 01/03 - Avulso - 01/01');
@@ -64,9 +65,9 @@ with sync_playwright() as p:
     assert page.evaluate('book.cell(noteTestRow,11).note').startswith('120.00 - 01/03')
     assert page.get_by_role('button', name='Salvar e somar nesta célula').count() == 0
     assert page.evaluate('book.value(noteTestRow,14)') == 77
-    page.locator('[data-action=undo]').click()
+    click_action(page, 'undo')
     assert page.evaluate('book.value(noteTestRow,11)') == 150
-    page.locator('[data-action=redo]').click()
+    click_action(page, 'redo')
     assert page.evaluate('book.value(noteTestRow,11)') == 170
 
     page.screenshot(path=str(output / 'anotacoes-inline.png'))
@@ -174,15 +175,15 @@ with sync_playwright() as p:
     assert 'planilha mudou' in page.locator('#notice').inner_text().lower()
     assert 'Não sobrescrever' not in page.evaluate('book.cell(noteTestRow,11).note')
     before_delete=page.evaluate('JSON.stringify(book.data)')
-    page.locator('[data-action=deletePanel]').click()
+    click_action(page, 'deletePanel')
     assert 'Teste' in page.locator('#panelDeleteDialog').inner_text()
     page.locator('#panelDeleteDialog').get_by_role('button',name='Cancelar',exact=True).click()
     assert page.evaluate('JSON.stringify(book.data)') == before_delete
-    page.locator('[data-action=deletePanel]').click()
+    click_action(page, 'deletePanel')
     page.locator('#panelDeleteDialog').get_by_role('button',name='Excluir card inteiro',exact=True).click()
     assert not page.evaluate('Object.values(book.sheet.cells).some(c=>c.v==="Teste")')
     assert page.locator('.cell-notes-detail').count() == 0
-    page.locator('[data-action=undo]').click()
+    click_action(page, 'undo')
     assert page.evaluate('JSON.stringify(book.data)') == before_delete
     assert not errors, errors
     output = ROOT / 'build/notes-ui'

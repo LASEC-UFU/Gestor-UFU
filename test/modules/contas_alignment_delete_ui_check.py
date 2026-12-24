@@ -1,3 +1,4 @@
+from contas_ui_helpers import click_action
 """Alignment toolbar and physical row removal, synthetic workbook only."""
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -7,10 +8,10 @@ with sync_playwright() as p:
     browser=p.chromium.launch(channel='msedge',headless=True)
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
-    page.set_content(html);page.locator('[data-action=new]').click()
+    page.set_content(html);click_action(page, 'new')
     row=page.evaluate("""()=>{const r=book.addPanel('Teste',['Conta','Outra'],'#fff','#172033')+1;window.r=r;book.edit(r,5,100,'100.00 - 01/03 - Compra - 03/10',{bg:'#aabbcc'});book.edit(r,6,'=E'+r+'*2');book.edit(r,8,33);render();return r;}""")
     def cell(r=row,c=5):return page.locator(f'[data-r="{r}"][data-c="{c}"]')
-    def align(key):page.locator(f'[data-action={key}]').click()
+    def align(key):click_action(page, f'{key}')
     cell().click()
     for action,value in [('alignLeft','left'),('alignCenter','center'),('alignRight','right')]:
         align(action)
@@ -25,9 +26,9 @@ with sync_playwright() as p:
         for cc in [5,6]:assert cell(rr,cc).evaluate('(el)=>getComputedStyle(el).textAlign')=='center'
     assert page.evaluate('book.value(r,6)')==200
     assert page.evaluate('book.cell(r,8).custom?.align') is None
-    page.locator('[data-action=undo]').click()
+    click_action(page, 'undo')
     assert cell().evaluate('(el)=>getComputedStyle(el).textAlign')=='right'
-    page.locator('[data-action=redo]').click()
+    click_action(page, 'redo')
     assert cell().evaluate('(el)=>getComputedStyle(el).textAlign')=='center'
     # Formatting preserves an in-progress inline draft and its save revision.
     cell().dblclick();page.locator('[data-note-field=description]').fill('Rascunho')
@@ -52,8 +53,8 @@ with sync_playwright() as p:
     assert page.evaluate('(h)=>book.panelLineRows(book.panelRange(h)).length',header)==0
     assert page.locator(f'[data-row-index="{header+1}"]').count()==0
     assert page.evaluate('book.sheet.dimension')!=before
-    page.locator('[data-action=undo]').click();assert page.locator(f'[data-row-index="{header+1}"]').count()==1
-    page.locator('[data-action=redo]').click()
+    click_action(page, 'undo');assert page.locator(f'[data-row-index="{header+1}"]').count()==1
+    click_action(page, 'redo')
     page.locator(f'[data-row-index="{header}"]').click(button='right')
     page.get_by_role('menuitem',name='Inserir linha abaixo',exact=True).click()
     assert page.locator(f'[data-row-index="{header+1}"]').count()==1
