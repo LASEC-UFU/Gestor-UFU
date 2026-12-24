@@ -77,6 +77,13 @@ with sync_playwright() as p:
     february = page.locator('[data-finance-month="1"]')
     categories = page.locator('.account-heading')
     assert len({color(el, 'backgroundImage') for el in [january, february, categories]}) == 3
+    bands = page.locator('.account-band').all()
+    assert len(bands) == 3
+    assert len({color(el, 'backgroundColor') for el in bands}) == 1
+    assert len({color(el, 'boxShadow') for el in bands}) == 1
+    assert float(color(categories, 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
+    assert float(color(cell(4,5), 'fontSize')[:-2]) > float(color(cell(5,5), 'fontSize')[:-2])
+    assert float(color(cell(6,3).locator('.finance-card-name'), 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
     assert color(page.locator('[data-col-index="5"]'), 'backgroundColor') != color(
         page.locator('[data-col-index="6"]'), 'backgroundColor'
     )
@@ -211,6 +218,19 @@ with sync_playwright() as p:
             months.append(page.locator(f'[data-r="{row}"][data-c="5"]').bounding_box()['x'])
         assert all(abs(handles[i]-handles[0]-i*14*zoom/100)<0.1 for i in range(4))
         assert max(months)-min(months) < 0.1
+        # Both sides of the deepest subcard's toggle must be above the name cell.
+        toggle = cell(36,2)
+        toggle.scroll_into_view_if_needed()
+        assert toggle.evaluate('''el => {
+            const {x,y,width,height} = el.getBoundingClientRect();
+            return [0.35,0.5,0.7].every(offset =>
+                document.elementFromPoint(x+width*offset,y+height/2) === el);
+        }''')
+        toggle.click()
+        assert toggle.inner_text() == '+'
+        assert cell(37,3).count() == 0
+        toggle.click()
+        assert cell(37,3).is_visible()
     page.evaluate('setSheetZoom(100)')
     page.locator('[data-r="32"][data-c="2"]').click()
     assert page.locator('[data-r="36"][data-c="3"]').count() == 0
