@@ -14,6 +14,8 @@ import 'package:gestor_ufu/platform/remote/yggstack_agent.dart';
 
 import 'package:gestor_ufu/data/services/ai_agent/agent_backends.dart';
 import 'package:gestor_ufu/data/services/ai_agent/agent_data_host.dart';
+import 'package:gestor_ufu/modules/contas/application/contas_panel_document.dart';
+import 'package:gestor_ufu/modules/contas/contas_module.dart';
 import 'package:gestor_ufu/platform/command/module_command.dart';
 import 'package:gestor_ufu/platform/module/module_registry.dart';
 import 'package:gestor_ufu/platform/remote/remote_agent_service.dart';
@@ -384,6 +386,19 @@ class RemoteAccessServer {
         }
         return;
       }
+      if (request.method == 'GET' && path == '/api/v1/contas/painel') {
+        final module = ModuleRegistry.instance.byId('contas');
+        if (module is! ContasModule || !module.enabled) {
+          await _json(request.response, HttpStatus.notFound, {
+            'error': 'Contas Pessoais não está disponível neste computador.',
+          });
+          return;
+        }
+        await _json(request.response, HttpStatus.ok, {
+          'html': await ContasPanelDocument.consultation(module.store),
+        });
+        return;
+      }
       if (request.method == 'GET' && path == '/api/v1/modules') {
         await _json(request.response, HttpStatus.ok, {
           'machineId': pairing.machineId,
@@ -401,6 +416,7 @@ class RemoteAccessServer {
                 'iconFontPackage': module.icon.fontPackage,
                 'accentColor': module.accent.toARGB32(),
                 'enabled': module.enabled,
+                if (module is ContasModule) 'contasPanel': true,
                 'commands': [
                   for (final command in module.commands)
                     if (command.remoteEnabled &&

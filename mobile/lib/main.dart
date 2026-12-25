@@ -18,6 +18,7 @@ import 'features/agent/agent_timeline.dart';
 import 'features/agent/agent_message.dart';
 import 'features/agent/agent_tool_card.dart';
 import 'features/agent/agent_activity.dart';
+import 'features/contas/contas_panel.dart';
 import 'core/command_form_values.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
@@ -3436,6 +3437,21 @@ class _RemoteHomePageState extends State<RemoteHomePage>
   }
 
   Widget _buildModuleDetail(Map<String, dynamic> module) {
+    final api = _api;
+    final isAndroidContas = Platform.isAndroid && module['id'] == 'contas';
+    final hasContasPanel =
+        isAndroidContas &&
+        module['contasPanel'] == true &&
+        module['enabled'] == true &&
+        _connected &&
+        api != null;
+    if (hasContasPanel && !_moduleActionsTab) {
+      return ContasPanel(
+        key: ObjectKey(api),
+        api: api,
+        onActions: () => setState(() => _moduleActionsTab = true),
+      );
+    }
     if (module['id'] == 'moodle') return _buildMoodleHome(module);
     if (module['id'] == 'agenda-email') return _buildAgendaHome(module);
     if (_hasOperationalWorkspace('${module['id']}')) {
@@ -3456,6 +3472,13 @@ class _RemoteHomePageState extends State<RemoteHomePage>
           label: const Text('Todos os módulos'),
           style: TextButton.styleFrom(alignment: Alignment.centerLeft),
         ),
+        if (hasContasPanel)
+          TextButton.icon(
+            onPressed: () => setState(() => _moduleActionsTab = false),
+            icon: const Icon(Icons.dashboard_outlined),
+            label: const Text('Voltar ao painel de contas'),
+            style: TextButton.styleFrom(alignment: Alignment.centerLeft),
+          ),
         const SizedBox(height: 10),
         Row(
           children: [

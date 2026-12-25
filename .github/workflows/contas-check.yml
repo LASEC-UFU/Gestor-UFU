@@ -37,7 +37,7 @@ jobs:
       - name: Análise estática
         run: flutter analyze --no-pub lib/modules/contas lib/app/installed_modules.dart test/modules/contas_import_check.dart test/modules/contas_bootstrap_check.dart test/platform/module_registry_test.dart
       - name: Registro do módulo
-        run: flutter test --no-pub test/platform/module_registry_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart
+        run: flutter test --no-pub test/platform/module_registry_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/modules/contas_panel_document_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart
       - name: Compilar Windows
         run: flutter build windows --release --no-pub
       - uses: actions/upload-artifact@v4

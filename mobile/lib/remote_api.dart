@@ -290,6 +290,28 @@ class RemoteApi implements MachineSession {
     return (data['modules'] as List).cast<Map<String, dynamic>>();
   }
 
+  Future<String> contasPanel() async {
+    final response = await _request(
+      'GET',
+      '/api/v1/contas/painel',
+      headers: _headers,
+    );
+    if (response.statusCode == 404) {
+      throw const HttpException(
+        'O computador ainda não oferece o painel de Contas Pessoais. Atualize o Gestor UFU no Windows.',
+      );
+    }
+    final body = jsonDecode(utf8.decode(response.bodyBytes)) as Map;
+    if (response.statusCode != 200) {
+      throw HttpException('${body['error'] ?? response.statusCode}');
+    }
+    final html = body['html'];
+    if (html is! String || html.isEmpty) {
+      throw const FormatException('O computador retornou um painel inválido.');
+    }
+    return html;
+  }
+
   Future<Map<String, dynamic>> runCommand(
     String id,
     Map<String, dynamic> input, {

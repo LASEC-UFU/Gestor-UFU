@@ -1,0 +1,42 @@
+import 'dart:convert';
+
+import 'package:flutter/services.dart';
+import 'package:gestor_ufu/platform/services/key_value_store.dart';
+
+import 'contas_commands.dart';
+
+/// Uses the desktop renderer for both the editor and the mobile consultation.
+class ContasPanelDocument {
+  const ContasPanelDocument._();
+
+  static Future<String> editor() async {
+    final html = await rootBundle.loadString('assets/contas/editor.html');
+    final engine = await rootBundle.loadString('assets/contas/engine.js');
+    return html.replaceFirst('/*ENGINE*/', engine);
+  }
+
+  static Future<String> consultation(KeyValueStore store) async {
+    await store.reload();
+    final data = await store.readJson(contasStorageKey);
+    final workbook = data is Map && data['sheets'] is List
+        ? {
+            'sheets': data['sheets'],
+            'styles': data['styles'],
+            'active': data['active'],
+            'settings': {'zoomPercent': 100},
+          }
+        : null;
+
+    // Encode spreadsheet text as data, even if a note contains HTML.
+    final snapshot = jsonEncode(workbook).replaceAll('<', r'\u003c');
+    return (await editor())
+        .replaceFirst(
+          '<html lang="pt-BR">',
+          '<html lang="pt-BR" data-contas-view>',
+        )
+        .replaceFirst(
+          '<script>',
+          '<script type="application/json" id="contasSnapshot">$snapshot</script><script>',
+        );
+  }
+}
