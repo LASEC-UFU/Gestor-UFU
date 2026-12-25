@@ -109,6 +109,15 @@ principal mantém seus totais Previsto e Realizado; clicar neles troca a área.
 Nenhum valor/fórmula/anotação é migrado pelo novo visual. Os endereços abaixo
 continuam sendo o formato interno para comandos e banco, não rótulos visíveis.
 
+## Consultar pelo Android
+Com o Gestor UFU atualizado no celular e no computador pareado, abra
+Módulos → Contas pessoais. O painel usa a pasta do computador conectado.
+Deslize entre meses, escolha o ano no rodapé, toque em +/− para abrir ou
+recolher cards e toque nos totais do card duplo para trocar de área.
+Para ler uma anotação, toque na célula. Atualizar contas busca a pasta
+novamente. Ações do módulo reúne os comandos remotos disponíveis.
+Abrir cards, navegar e consultar anotações nessa tela não grava na pasta.
+
 ## Colunas e estrutura interna da pasta
 Em cada aba anual, a coluna A identifica a linha, B mostra o controle do painel
 (expandir/recolher), C guarda o nome da conta ou categoria e D separa os nomes

@@ -1,5 +1,6 @@
 """Financial workspace: synthetic 2027 composition, no personal workbook data."""
 from copy import deepcopy
+import json
 from pathlib import Path
 from playwright.sync_api import sync_playwright
 
@@ -239,5 +240,40 @@ with sync_playwright() as p:
     assert page.evaluate('JSON.stringify(book.data)') == untouched
     page.screenshot(path=str(output / 'cards-recuo-hierarquico.png'))
     assert not errors, errors
+    # Open the shared document with touch input and without a desktop host.
+    mobile = browser.new_page(viewport={'width':390,'height':844}, is_mobile=True, has_touch=True)
+    mobile_errors = []
+    mobile.on('pageerror', lambda error: mobile_errors.append(str(error)))
+    snapshot = json.dumps(fixture()).replace('<', r'\u003c')
+    document = HTML.replace('<html lang="pt-BR">', '<html lang="pt-BR" data-contas-view>', 1)
+    document = document.replace(
+        '<script>', f'<script type="application/json" id="contasSnapshot">{snapshot}</script><script>', 1
+    )
+    mobile.set_content(document)
+    mcell = lambda row, col: mobile.locator(f'[data-r="{row}"][data-c="{col}"]')
+    assert mobile.evaluate('innerWidth') == 390
+    assert mcell(19,6).bounding_box()['x'] + mcell(19,6).bounding_box()['width'] <= 390
+    mobile.screenshot(path=str(output / 'android-consulta.png'))
+    assert mobile.locator('.finance-actions').is_hidden()
+    assert mobile.locator('#status').inner_text() == 'Modo de consulta'
+    assert color(mcell(19,5)) == red
+    assert color(mcell(5,5)) == green
+    mcell(20,2).tap()
+    assert mcell(21,3).is_visible()
+    mobile.locator('#monthNavigator').select_option('1')
+    assert mobile.evaluate('document.getElementById("grid").scrollLeft') > 0
+    mobile.locator('#monthNavigator').select_option('0')
+    mcell(19,6).tap()
+    assert mobile.evaluate('book.cardModel(19).view') == 'actual'
+    assert mcell(78,3).is_visible()
+    mcell(19,5).tap()
+    assert mobile.evaluate('book.cardModel(19).view') == 'planned'
+    mcell(19,5).tap()
+    assert mobile.locator('#consultaNota').is_visible()
+    assert 'Descontos UFU' in mobile.locator('#consultaNotaTexto').inner_text()
+    mobile.get_by_role('button', name='Fechar', exact=True).tap()
+    mobile.locator('#tabs').get_by_role('button', name='Abrir a aba financeira 2026.', exact=True).tap()
+    assert mobile.evaluate('book.sheet.name') == '2026'
+    assert not mobile_errors, mobile_errors
     browser.close()
     print('PASS: painel financeiro, composição, tipos, menus, edição, navegação, clipboard, cards e persistência.')

@@ -1,4 +1,5 @@
 <!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:;">
 <style>
 *{box-sizing:border-box}body{margin:0;font:13px 'Segoe UI',sans-serif;background:#f4f6f9;color:#172033;height:100vh;display:flex;flex-direction:column}button,input,select,textarea{font:inherit}button{cursor:pointer;border:1px solid #cbd4e0;border-radius:6px;background:white;padding:7px 10px;color:#172033}button:hover{background:#e8eef8}button:disabled{opacity:.5;cursor:default}input,textarea,select{border:1px solid #bcc8d8;border-radius:4px;padding:7px}header,.tools{display:flex;gap:6px;align-items:center;padding:8px;flex-wrap:wrap}header{background:#e7edf6}#formula{flex:1;min-width:180px}#address{width:75px}#grid{flex:1;overflow:auto;background:white;position:relative;min-height:80px}table{border-collapse:separate;border-spacing:0;table-layout:fixed;font-size:12px}td{height:var(--cell-height,25px);min-height:var(--cell-height,25px);padding:var(--cell-padding-y,3px) var(--cell-padding-x,5px);border-right:1px solid #dce1e8;border-bottom:1px solid #dce1e8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background:white;position:relative;user-select:none}td.selected{outline:2px solid #1760cc;outline-offset:-2px;z-index:6!important}td.inrange{box-shadow:inset 0 0 0 999px #2563eb1a}td.note:after{content:'';position:absolute;right:1px;top:1px;border-top:7px solid #d94747;border-left:7px solid transparent}td.index{background:#eaf0f6!important;text-align:center;color:#65758b}#tabs{display:flex;gap:4px;padding:8px;overflow-x:auto;background:#e7edf6;flex-shrink:0}#tabs .active{background:#175dcc;color:white}#status{padding:5px 12px;background:#172d4b;color:white;min-height:26px}dialog{border:0;border-radius:12px;max-width:850px;width:min(95vw,720px);max-height:90vh;box-shadow:0 16px 60px #0005}dialog::backdrop{background:#17203388}dialog form{display:flex;flex-direction:column;gap:12px}label{display:flex;flex-direction:column;gap:4px}dialog footer{display:flex;justify-content:flex-end;gap:8px}textarea{min-height:110px;resize:vertical}.cols{display:grid;grid-template-columns:1fr 1fr;gap:12px}.error{color:#b52020}#empty{padding:30px}h2{margin:0 0 8px}#notice{padding:6px 12px;color:#934500;background:#fff1d7;display:none}#pendingList{max-height:280px;overflow:auto}.transaction{padding:10px;border:1px solid #ccc;margin:5px 0;border-radius:5px}.transaction.selected{background:#daeaff}
@@ -189,6 +190,25 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
 #grid tr.finance-row > td[data-amount-sign="zero"],
 #grid tr.finance-row:hover > td[data-amount-sign="zero"],
 #selectionSum[data-amount-sign="zero"] {color:var(--amount-zero)!important}
+[data-contas-view] .finance-actions,
+[data-contas-view] .finance-card-menu {display:none}
+[data-contas-view] .finance-navigation {padding-bottom:10px}
+[data-contas-view] #grid {touch-action:pan-x pan-y}
+[data-contas-view] #consultaNota {max-width:min(460px,calc(100vw - 32px))}
+[data-contas-view] #consultaNotaTexto {white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:649px) {
+ [data-contas-view] #grid tr.finance-row > td[data-c="3"] {
+  white-space:normal;
+  overflow-wrap:anywhere;
+  padding-right:5px;
+ }
+ [data-contas-view] #grid .finance-card-name {font-size:14px}
+ [data-contas-view] #grid td[data-finance-period],
+ [data-contas-view] #grid td[data-finance-month] {padding-inline:5px}
+ [data-contas-view] #grid .period-start {border-left-width:6px!important}
+ [data-contas-view] #grid tr.finance-month-head > td[data-finance-month] {font-size:15px!important}
+ [data-contas-view] #grid tr.finance-month-head + .finance-period-head + .finance-summary > td[data-finance-period] {font-size:14px!important}
+}
 </style></head><body>
 <div class="finance-header"><div class="finance-heading"><div class="finance-mark" aria-hidden="true">◈</div><div><h1>Contas pessoais</h1><p id="financeSubtitle">Seu planejamento, com clareza.</p></div></div><div class="finance-actions"><button id="statementsButton">Importar extrato</button><button id="inspectorButton" aria-expanded="false" aria-controls="formulaBar">Editar e formatar</button><button id="toolsButton" aria-expanded="false" aria-controls="commandPanel">Mais opções ⋯</button><button id="newCardButton" class="primary">＋ Novo card</button></div></div>
 <div class="finance-navigation"><div class="month-navigation"><button id="previousMonth" aria-label="Mês anterior">‹</button><select id="monthNavigator" aria-label="Ir para o mês"></select><button id="nextMonth" aria-label="Próximo mês">›</button></div><span class="navigation-hint">Meses na horizontal · contas e categorias na vertical</span><div class="finance-search" id="financeSearch"></div></div>
@@ -231,16 +251,22 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
   <main id="sheetArea"><div id="notice" role="alert"></div><div id="selectedNote" class="empty" role="status" aria-live="polite" aria-hidden="true"></div><div id="grid" tabindex="0" aria-label="Planilha; use as setas para navegar e Shift mais roda para rolar horizontalmente"><div id="empty">Importe sua planilha ou crie uma pasta de contas. O arquivo original permanece intacto.</div></div><div id="sheetFooter"><nav id="tabs" aria-label="Abas anuais"></nav><output id="selectionSum" aria-live="polite" hidden></output></div><div id="statusBar"><div id="status" role="status">Pronto</div><output id="zoomIndicator" aria-label="Zoom da planilha" title="Ctrl++ amplia · Ctrl+- reduz · Ctrl+0 restaura">100%</output></div></main>
 </div>
 <dialog id="modal"><form id="form"><h2 id="dialogTitle"></h2><div id="fields"></div><p class="error" id="dialogError"></p><footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="submit">Salvar</button></footer></form></dialog>
+<dialog id="consultaNota" aria-labelledby="consultaNotaTitulo">
+  <h2 id="consultaNotaTitulo">Anotação</h2>
+  <p id="consultaNotaTexto"></p>
+  <form method="dialog"><button>Fechar</button></form>
+</dialog>
 <script>/*ENGINE*/</script><script>
 'use strict';
 let book=null,selection=[7,5],anchor=[7,5],pendingIndex=0,dirtyTimer,rowSelection=null,rowClipboard=null,cellClipboard=null,formulaDraft=null,columnSelection=null,viewSaveTimer=null;
 let cellNotes=null,notesRevision=0,cellNoteTimer=null,cellNoteTarget=null;
 const $=id=>document.getElementById(id);
-const host=(type,data)=>window.chrome?.webview?.postMessage({type,data});
+const consultation=document.documentElement.hasAttribute('data-contas-view');
+const host=(type,data)=>{if(!consultation)window.chrome?.webview?.postMessage({type,data});};
 let rowDomCache=new Map(),gridCells=new Map(),gridRowHeaders=new Map(),gridColumnHeaders=new Map(),selectionPaint=new Set(),rowPaint=new Set(),clipboardPaint=new Set();
 const status=text=>$('status').textContent=text;
 function fail(e){$('notice').style.display='block';$('notice').textContent=e.message||String(e);}
-function persist(){clearTimeout(viewSaveTimer);status('Salvando…');host('save',book.data);}
+function persist(){clearTimeout(viewSaveTimer);if(consultation)return;status('Salvando…');host('save',book.data);}
 const commandIcons={
  new:['M6 3h8l4 4v14H6z','M14 3v5h5','M9 12h6M12 9v6'],
  import:['M14 3H5v18h14V10','M9 15l4-4-4-4M3 11h10'],
@@ -641,7 +667,14 @@ function render(reuseRows=false){
  }
  grid.replaceChildren(table);let stickyTop=75*scale;const stickyRows=[];for(const tr of [...table.rows].slice(2)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];$('tabs').replaceChildren();book.data.sheets.forEach((s,i)=>{if(s.name==='BDados'||s.hidden)return;const b=document.createElement('button');b.textContent=s.name;b.className=i===book.data.active?'active':'';setTooltip(b,`Abrir a aba financeira ${s.name}.`);b.onclick=()=>{if(i===book.data.active)return;settleCellNotes(()=>{cellNotes=null;book.data.active=i;book.reset();render();persist();moveCellWithNotes(...selection);});};$('tabs').appendChild(b);});$('pendingCount').textContent=book.data.pending.length;refreshFinancialHeader();select(...selection,true,true);
 }
-function width(c){const compact=innerWidth<650,min=c===3?(compact?145:240):c===2?32:120,max=c===3&&compact?170:2000;return Math.max(min,Math.min(max,book.sheet.cols?.[c]?.width||(c===3?(compact?155:260):c===2?32:130)))*sheetZoom()/100;}
+function width(c){
+ if(consultation&&innerWidth<650){
+  const nameWidth=Math.max(100,Math.min(130,innerWidth-270));
+  const monthWidth=Math.max(86,Math.min(130,Math.floor((innerWidth-24-56-nameWidth)/2)));
+  if(c<=3)return (c===2?28:nameWidth)*sheetZoom()/100;
+  if(c<=39)return monthWidth*sheetZoom()/100;
+ }
+ const compact=innerWidth<650,min=c===3?(compact?145:240):c===2?32:120,max=c===3&&compact?170:2000;return Math.max(min,Math.min(max,book.sheet.cols?.[c]?.width||(c===3?(compact?155:260):c===2?32:130)))*sheetZoom()/100;}
 function rowHeight(r){return Math.max(['+','-'].includes(book.cell(r,2).v)?65:44,Math.min(1000,(book.sheet.rows?.[r]?.height||18)*1.333));}
 let columnDragging=null,resizeState=null;
 function selectColumns(start,end=start,toggle=false){
@@ -959,5 +992,40 @@ function initializeFinancialWorkspace(){
  setCommandPanel(true,false);
 }
 initializeFinancialWorkspace();
-host('ready');
+if(consultation){
+ const grid=$('grid');
+ grid.setAttribute('aria-label','Painel financeiro para consulta. Deslize para navegar e toque para expandir cards ou ver anotações.');
+ function stopEditor(event){event.stopImmediatePropagation();}
+ for(const type of ['mousedown','dblclick','contextmenu','keydown','paste','cut']){
+  document.addEventListener(type,event=>{
+   if(!grid.contains(event.target))return;
+   if(type!=='mousedown'&&event.key!=='Tab')event.preventDefault();
+   stopEditor(event);
+  },true);
+ }
+ grid.addEventListener('click',event=>{
+  stopEditor(event);
+  const cell=event.target.closest('td[data-r]');
+  if(!book||!cell)return;
+  const row=Number(cell.dataset.r), column=Number(cell.dataset.c);
+  if(column===2&&['+','-'].includes(book.cell(row,2).v)){toggleCard(row);return;}
+  if(cell.getAttribute('aria-pressed')==='false'&&switchCardAt(row,column))return;
+  select(row,column);
+  const note=book.cell(row,column).note;
+  if(note){
+   $('consultaNotaTitulo').textContent=String(book.cell(row,3).v||'Anotação');
+   $('consultaNotaTexto').textContent=book.notePreview(note);
+   $('consultaNota').showModal();
+  }
+ },true);
+ $('empty').textContent='Ainda não há uma pasta de contas neste computador.';
+ $('search').placeholder='Buscar';
+ try{
+  const snapshot=JSON.parse($('contasSnapshot').textContent);
+  if(snapshot?.sheets?.length)loadBook(snapshot);
+  status('Modo de consulta');
+ }catch(error){fail(Error('Não foi possível abrir a pasta para consulta.'));}
+}else{
+ host('ready');
+}
 </script></body></html>

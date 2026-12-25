@@ -12,6 +12,7 @@ import '../data/contas_import.dart';
 import '../data/contas_statement_import.dart';
 import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
+import '../application/contas_panel_document.dart';
 import '../widgets/contas_pointer_bridge.dart';
 
 class ContasPage extends StatefulWidget {
@@ -46,11 +47,7 @@ class _ContasPageState extends State<ContasPage> {
       messages = controller.webMessage.listen(
         (event) => unawaited(_message(event)),
       );
-      final html = await rootBundle.loadString('assets/contas/editor.html');
-      final engine = await rootBundle.loadString('assets/contas/engine.js');
-      await controller.loadStringContent(
-        html.replaceFirst('/*ENGINE*/', engine),
-      );
+      await controller.loadStringContent(await ContasPanelDocument.editor());
       if (mounted) setState(() => initialized = true);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
