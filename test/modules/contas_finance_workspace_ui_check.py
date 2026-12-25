@@ -60,6 +60,16 @@ with sync_playwright() as p:
     before = page.evaluate('JSON.stringify(book.data.sheets[0])')
     assert page.locator('#commandPanel').is_hidden()
     assert page.locator('#formulaBar').is_hidden()
+    assert page.locator('.finance-heading').is_hidden()
+    assert page.locator('.month-navigation').is_hidden()
+    assert page.locator('#statusBar').is_hidden()
+    assert page.locator('#sheetFooter').is_visible()
+    toolbar = page.locator('.finance-navigation')
+    search_box = toolbar.locator('#search').bounding_box()
+    for button in toolbar.locator('.finance-actions button').all():
+        box = button.bounding_box()
+        assert abs((box['y'] + box['height']/2) - (search_box['y'] + search_box['height']/2)) < 3
+
     assert page.locator('[data-finance-month]').count() == 12
     assert page.locator('[data-col-index="5"]').inner_text() == 'Previsto'
     assert page.locator('[data-row-index="19"]').inner_text() == '⋮'
@@ -99,12 +109,16 @@ with sync_playwright() as p:
     output.mkdir(parents=True, exist_ok=True)
     page.screenshot(path=str(output / 'painel-financeiro.png'))
 
-    # Both directions of navigation remain usable without a spreadsheet index.
-    page.locator('#monthNavigator').select_option('9')
-    assert page.evaluate('document.getElementById("grid").scrollLeft') > 1000
-    page.locator('#previousMonth').click()
-    assert page.locator('#monthNavigator').input_value() == '8'
-    page.locator('#monthNavigator').select_option('0')
+    # The desktop scrolls between months with the account column pinned.
+    grid = page.locator('#grid')
+    grid.evaluate('(el)=>el.scrollLeft=1700')
+    assert grid.evaluate('(el)=>el.scrollLeft') > 1000
+    assert categories.bounding_box()['x'] < 150
+    grid.evaluate('(el)=>el.scrollLeft=0')
+    toolbar.locator('#search').fill('Conta de teste inexistente')
+    toolbar.locator('#search').press('Enter')
+    assert page.get_by_text('Nenhuma ocorrência.', exact=True).is_visible()
+    toolbar.locator('#search').clear()
     page.locator('[data-r="19"][data-c="6"]').click()
     assert page.evaluate('book.cardModel(19).view') == 'actual'
     assert color(cell(19,6), 'backgroundColor') == 'rgb(181, 231, 225)'

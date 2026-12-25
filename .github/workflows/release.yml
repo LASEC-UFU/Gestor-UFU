@@ -236,7 +236,7 @@ jobs:
 
       - name: Validate mobile chat, layout and native path contract
         working-directory: mobile
-        run: flutter test --no-pub test/features/conversation_snapshot_test.dart test/features/agent_tool_card_test.dart test/features/remote_home_agent_test.dart test/features/agent_markdown_test.dart
+        run: flutter test --no-pub test/features/conversation_snapshot_test.dart test/features/agent_tool_card_test.dart test/features/remote_home_agent_test.dart test/features/agent_markdown_test.dart test/core/android_update_test.dart
 
       - name: Build installable Android APK
         uses: ./.github/actions/build-yggtransport
@@ -245,7 +245,27 @@ jobs:
 
       - name: Compile installable Android APK
         working-directory: mobile
-        run: flutter build apk --release --no-tree-shake-icons --build-name "${{ needs.prepare.outputs.base_version }}"
+        shell: bash
+        env:
+          ANDROID_RELEASE_KEYSTORE_BASE64: ${{ secrets.ANDROID_RELEASE_KEYSTORE_BASE64 }}
+          ANDROID_RELEASE_STORE_PASSWORD: ${{ secrets.ANDROID_RELEASE_STORE_PASSWORD }}
+          ANDROID_RELEASE_KEY_ALIAS: ${{ secrets.ANDROID_RELEASE_KEY_ALIAS }}
+          ANDROID_RELEASE_KEY_PASSWORD: ${{ secrets.ANDROID_RELEASE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [[ -n "${ANDROID_RELEASE_KEYSTORE_BASE64:-}" ]]; then
+            : "${ANDROID_RELEASE_STORE_PASSWORD:?Missing release store password}"
+            : "${ANDROID_RELEASE_KEY_ALIAS:?Missing release key alias}"
+            : "${ANDROID_RELEASE_KEY_PASSWORD:?Missing release key password}"
+            umask 077
+            export GESTOR_ANDROID_RELEASE_KEYSTORE="$RUNNER_TEMP/gestor-android-release.jks"
+            trap 'rm -f -- "$GESTOR_ANDROID_RELEASE_KEYSTORE"' EXIT
+            printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GESTOR_ANDROID_RELEASE_KEYSTORE"
+            unset ANDROID_RELEASE_KEYSTORE_BASE64
+          else
+            echo "::warning::APK assinado com chave de teste. Configure a assinatura estável para permitir atualizações sobre instalações existentes."
+          fi
+          flutter build apk --release --no-tree-shake-icons --build-name "${{ needs.prepare.outputs.base_version }}"
 
       - name: Name APK by release version
         shell: bash

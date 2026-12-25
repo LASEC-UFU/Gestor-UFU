@@ -85,8 +85,9 @@ Os dados pessoais ficam na chave contas.workbook.v1 do banco do Gestor.
 ## Interface financeira por cards
 A tela é um painel financeiro, sem letras de colunas, números de linhas ou barra
 lateral permanente. Meses ficam lado a lado, com rolagem horizontal; contas e
-categorias ficam na vertical. Use o seletor de mês e as setas no topo para ir ao
-período. A busca também aceita Enter. As abas anuais ficam no rodapé.
+categorias ficam na vertical. No Windows, deslize a barra horizontal para mudar
+de mês. A busca aceita Enter e fica na mesma faixa dos comandos. As abas anuais
+ficam no rodapé.
 Novo card cria uma categoria Única ou Previsto/Realizado. Cada categoria visual
 tem sua cor: Saldos, Receitas, Despesas, Reservas ou Categoria. Cabeçalhos dos
 meses alternam índigo e azul-petróleo; a coluna de contas e categorias tem
@@ -112,7 +113,7 @@ continuam sendo o formato interno para comandos e banco, não rótulos visíveis
 ## Consultar pelo Android
 Com o Gestor UFU atualizado no celular e no computador pareado, abra
 Módulos → Contas pessoais. O painel usa a pasta do computador conectado.
-Deslize entre meses, escolha o ano no rodapé, toque em +/− para abrir ou
+Deslize entre meses ou use o seletor no topo. Escolha o ano no rodapé, toque em +/− para abrir ou
 recolher cards e toque nos totais do card duplo para trocar de área.
 Para ler uma anotação, toque na célula. Atualizar contas busca a pasta
 novamente. Ações do módulo reúne os comandos remotos disponíveis.
