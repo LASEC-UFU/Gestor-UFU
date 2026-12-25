@@ -20,6 +20,7 @@ import 'features/agent/agent_tool_card.dart';
 import 'features/agent/agent_activity.dart';
 import 'features/contas/contas_panel.dart';
 import 'core/command_form_values.dart';
+import 'core/updates/android_update_prompt.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
 
@@ -45,11 +46,23 @@ class GestorRemoteApp extends StatefulWidget {
 
 class _GestorRemoteAppState extends State<GestorRemoteApp> {
   ThemeMode _themeMode = ThemeMode.dark;
+  final _navigator = GlobalKey<NavigatorState>();
+  final _messenger = GlobalKey<ScaffoldMessengerState>();
+  AndroidUpdatePrompt? _updates;
 
   @override
   void initState() {
     super.initState();
     unawaited(_restoreTheme());
+    if (Platform.isAndroid) {
+      _updates = AndroidUpdatePrompt(_navigator, _messenger)..start();
+    }
+  }
+
+  @override
+  void dispose() {
+    _updates?.dispose();
+    super.dispose();
   }
 
   Future<void> _restoreTheme() async {
@@ -134,10 +147,13 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
   @override
   Widget build(BuildContext context) => MaterialApp(
     title: 'Gestor UFU Remoto',
+    navigatorKey: _navigator,
+    scaffoldMessengerKey: _messenger,
     theme: _theme(Brightness.light),
     darkTheme: _theme(Brightness.dark),
     themeMode: _themeMode,
     home: MachineHub(
+      onCheckUpdates: _updates?.checkManually,
       homeBuilder: (profile, api, switchMachine) => RemoteHomePage(
         key: ValueKey(profile.machineId),
         themeMode: _themeMode,
@@ -145,6 +161,7 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
         machineProfile: profile,
         machineApi: api,
         onSwitchMachine: switchMachine,
+        onCheckUpdates: _updates?.checkManually,
       ),
     ),
   );
@@ -158,6 +175,7 @@ class RemoteHomePage extends StatefulWidget {
     this.machineProfile,
     this.machineApi,
     this.onSwitchMachine,
+    this.onCheckUpdates,
   });
 
   final ThemeMode themeMode;
@@ -165,6 +183,7 @@ class RemoteHomePage extends StatefulWidget {
   final MachineProfile? machineProfile;
   final RemoteApi? machineApi;
   final VoidCallback? onSwitchMachine;
+  final VoidCallback? onCheckUpdates;
   @override
   State<RemoteHomePage> createState() => _RemoteHomePageState();
 }
@@ -4327,6 +4346,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                 if (!_speakResponses) await _stopSpeaking();
               case 'retry':
                 if (!_connecting) await _connect();
+              case 'updates':
+                widget.onCheckUpdates?.call();
               case 'settings':
                 await _configure();
             }
@@ -4342,6 +4363,11 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               ),
             ),
             const PopupMenuItem(value: 'retry', child: Text('Reconectar')),
+            if (widget.onCheckUpdates != null)
+              const PopupMenuItem(
+                value: 'updates',
+                child: Text('Verificar atualização do app'),
+              ),
             if (widget.machineApi == null)
               const PopupMenuItem(
                 value: 'settings',

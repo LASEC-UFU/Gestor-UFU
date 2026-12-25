@@ -58,3 +58,22 @@ Se o endereço ou a faixa da VPN mudar, atualize o endereço no Android e a faix
 As respostas finais do agente também são lidas em voz alta pelo mecanismo nativo de síntese de fala do Android, em português do Brasil. Essa conversão ocorre no telefone, sem enviar áudio ao Windows nem consumir tokens do modelo. O botão de alto-falante no topo ativa ou desativa a leitura. A disponibilidade e a qualidade dependem de uma voz pt-BR instalada e selecionada no Android.
 
 No Windows, o certificado público é referenciado pelo caminho local e a chave privada é mantida no armazenamento protegido do usuário. Chaves antigas selecionadas por caminho são migradas para esse armazenamento quando o acesso remoto é carregado.
+
+
+## Atualizações do Android
+
+O aplicativo consulta a última release estável do repositório ao abrir e ao
+voltar para primeiro plano. A opção **Verificar atualização do app** também
+está disponível em **Meus computadores** e no menu do computador ativo.
+**Baixar APK** abre o arquivo da release oficial no navegador. O usuário
+confirma a instalação no Android.
+
+Para instalar uma atualização sobre uma versão existente, os APKs precisam usar
+a mesma chave de assinatura. Configure o keystore da organização como o segredo
+`ANDROID_RELEASE_KEYSTORE_BASE64` do GitHub Actions, acompanhado de
+`ANDROID_RELEASE_STORE_PASSWORD`, `ANDROID_RELEASE_KEY_ALIAS` e
+`ANDROID_RELEASE_KEY_PASSWORD`. O workflow lê esses valores somente ao
+compilar e remove o arquivo temporário da chave ao terminar. A ausência de
+configuração mantém a assinatura de teste e gera um aviso no build. Instalações
+assinadas com chaves de teste diferentes não podem migrar por atualização
+direta para a assinatura estável.

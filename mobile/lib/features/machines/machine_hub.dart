@@ -6,7 +6,8 @@ import '../../remote_api.dart';
 import 'scan_pairing_page.dart';
 
 final class MachineHub extends StatefulWidget {
-  const MachineHub({super.key, required this.homeBuilder});
+  const MachineHub({super.key, required this.homeBuilder, this.onCheckUpdates});
+  final VoidCallback? onCheckUpdates;
   final Widget Function(
     MachineProfile profile,
     RemoteApi? api,
@@ -261,6 +262,12 @@ final class _MachineHubState extends State<MachineHub> {
       appBar: AppBar(
         title: const Text('Meus computadores'),
         actions: [
+          if (widget.onCheckUpdates != null)
+            IconButton(
+              onPressed: widget.onCheckUpdates,
+              tooltip: 'Verificar atualização do app',
+              icon: const Icon(Icons.system_update),
+            ),
           IconButton(
             onPressed: () => showLicensePage(context: context),
             tooltip: 'Licenças',
