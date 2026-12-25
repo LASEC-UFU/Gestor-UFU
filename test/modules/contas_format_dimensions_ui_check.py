@@ -14,7 +14,7 @@ with sync_playwright() as p:
  page.locator(f'[data-row-index="{h}"]').click();color('background','#92d050');color('foreground','#ffffff')
  assert page.evaluate('book.cell(h,5).custom.bg')=='#92d050'
  # The active period keeps its visual identity after formatting the row.
- assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(198, 216, 255)'
+ assert cell(h,5).evaluate('(td)=>getComputedStyle(td).backgroundColor')=='rgb(240, 243, 251)'
  assert page.evaluate('book.cardModel(h).type')=='dual'
  first=page.locator('[data-col-index="5"]').bounding_box();last=page.locator('[data-col-index="8"]').bounding_box()
  page.mouse.move(first['x']+first['width']/2,first['y']+first['height']/2);page.mouse.down();page.mouse.move(last['x']+last['width']/2,last['y']+last['height']/2,steps=10);page.mouse.up()
@@ -43,8 +43,8 @@ with sync_playwright() as p:
  # Cached rows keep edits, colors and expansion controls current.
  cell(h,5).click();cell(h+1,5).click();page.locator('#formula').fill('42');page.locator('#formula').press('Enter')
  cell(h,6).click();cell(h,5).click();assert '42' in cell(h+1,5).inner_text()
- cell(h,2).click();assert cell(h,2).inner_text()=='+'
- cell(h,2).click();assert cell(h,2).inner_text()=='−'
+ cell(h,2).click();assert cell(h,2).locator('.card-toggle').get_attribute('aria-expanded')=='false'
+ cell(h,2).click();assert cell(h,2).locator('.card-toggle').get_attribute('aria-expanded')=='true'
  page.locator('[data-color-menu="background"]').click();page.keyboard.press('Escape');assert page.locator('#colorPalette').count()==0
  page.evaluate('loadBook(JSON.parse(JSON.stringify(book.data)))');assert page.evaluate('book.sheet.cols[5].width')>=155
  assert not errors,errors

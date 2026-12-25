@@ -29,6 +29,8 @@ class _ContasPageState extends State<ContasPage> {
   Future<void> clipboardAccess = Future.value();
   bool initialized = false;
   String? error;
+  Timer? cardMoveFrame;
+  String? pendingCardMove;
 
   @override
   void initState() {
@@ -47,7 +49,9 @@ class _ContasPageState extends State<ContasPage> {
       messages = controller.webMessage.listen(
         (event) => unawaited(_message(event)),
       );
-      await controller.loadStringContent(await ContasPanelDocument.editor());
+      await controller.loadStringContent(
+        await ContasPanelDocument.editor(nativeToolbar: true),
+      );
       if (mounted) setState(() => initialized = true);
     } catch (e) {
       if (mounted) setState(() => error = '$e');
@@ -75,6 +79,48 @@ class _ContasPageState extends State<ContasPage> {
       }
     }
   }
+
+  void _sendMouse(String phase, Offset position, Size viewport) {
+    final payload = jsonEncode({
+      'phase': phase,
+      'x': position.dx,
+      'y': position.dy,
+      'width': viewport.width,
+      'height': viewport.height,
+    });
+    void send(String payload) => unawaited(
+      _script('window.contasCardPointer?.($payload)').catchError((Object _) {}),
+    );
+    if (phase == 'move') {
+      pendingCardMove = payload;
+      cardMoveFrame ??= Timer(const Duration(milliseconds: 12), () {
+        cardMoveFrame = null;
+        final pending = pendingCardMove;
+        if (pending != null) send(pending);
+      });
+      return;
+    }
+    cardMoveFrame?.cancel();
+    cardMoveFrame = null;
+    pendingCardMove = null;
+    send(payload);
+  }
+
+  void _toolbarAction(String action, [String? query]) {
+    final args = [action, query].map(jsonEncode).join(', ');
+    unawaited(
+      _script(
+        'window.runContasToolbarAction?.($args)',
+      ).catchError((Object _) {}),
+    );
+  }
+
+  IconButton _command(IconData icon, String tooltip, String action) =>
+      IconButton(
+        icon: Icon(icon),
+        tooltip: tooltip,
+        onPressed: initialized ? () => _toolbarAction(action) : null,
+      );
 
   Future<void> _message(dynamic event) async {
     if (event is! Map) return;
@@ -224,6 +270,7 @@ class _ContasPageState extends State<ContasPage> {
 
   @override
   void dispose() {
+    cardMoveFrame?.cancel();
     unawaited(messages?.cancel());
     unawaited(controller.dispose());
     super.dispose();
@@ -233,12 +280,40 @@ class _ContasPageState extends State<ContasPage> {
   Widget build(BuildContext context) => ModuleScaffold(
     moduleId: 'contas',
     maxWidth: double.infinity,
+    showTerm: false,
+    actions: [
+      _command(
+        Icons.file_download_outlined,
+        'Importar extrato',
+        'statementsButton',
+      ),
+      _command(
+        Icons.format_paint_outlined,
+        'Editar e formatar',
+        'inspectorButton',
+      ),
+      _command(Icons.more_horiz, 'Mais opções', 'toolsButton'),
+      _command(Icons.add_box_outlined, 'Novo card', 'newCardButton'),
+      SizedBox(
+        width: 190,
+        child: TextField(
+          enabled: initialized,
+          decoration: const InputDecoration(
+            hintText: 'Buscar em Contas pessoais',
+            isDense: true,
+            prefixIcon: Icon(Icons.search, size: 19),
+          ),
+          onSubmitted: (text) => _toolbarAction('find', text),
+        ),
+      ),
+    ],
     body: error != null
         ? Center(child: SelectableText(error!))
         : initialized
         ? ContasPointerBridge(
             onDoubleTap: (position, viewport) =>
                 unawaited(_openEditorAt(position, viewport)),
+            onMouse: _sendMouse,
             child: Webview(controller),
           )
         : const Center(child: CircularProgressIndicator()),

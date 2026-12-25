@@ -4,6 +4,31 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 
 void main() {
+  testWidgets('relays primary mouse drag coordinates to the Windows editor', (
+    tester,
+  ) async {
+    final events = <(String, Offset, Size)>[];
+    await tester.pumpWidget(
+      MaterialApp(
+        home: ContasPointerBridge(
+          onDoubleTap: (_, _) => fail('A drag must not open the editor'),
+          onMouse: (phase, position, viewport) =>
+              events.add((phase, position, viewport)),
+          child: const ColoredBox(color: Colors.white),
+        ),
+      ),
+    );
+    final gesture = await tester.startGesture(
+      const Offset(20, 20),
+      kind: PointerDeviceKind.mouse,
+    );
+    await gesture.moveTo(const Offset(60, 90));
+    await gesture.up();
+    expect(events.map((event) => event.$1), ['down', 'move', 'up']);
+    expect(events.last.$2, const Offset(60, 90));
+    expect(events.last.$3.isEmpty, isFalse);
+  });
+
   testWidgets(
     'internal WebView inactive between down/up preserves double click; external focus cancels',
     (tester) async {

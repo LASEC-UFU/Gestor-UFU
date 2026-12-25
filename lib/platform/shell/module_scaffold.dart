@@ -24,6 +24,7 @@ class ModuleScaffold extends StatelessWidget {
     this.subtitle,
     this.icon,
     this.actions = const [],
+    this.showTerm = true,
     this.floatingActionButton,
     this.onBack,
     this.maxWidth = 1800,
@@ -38,6 +39,7 @@ class ModuleScaffold extends StatelessWidget {
 
   /// Botões do módulo na primeira linha (antes dos botões do Gestor).
   final List<Widget> actions;
+  final bool showTerm;
   final Widget? floatingActionButton;
 
   /// Padrão: volta ao painel.
@@ -64,6 +66,7 @@ class ModuleScaffold extends StatelessWidget {
                     icon: icon ?? module?.icon ?? Icons.extension_rounded,
                     accent: accent,
                     actions: actions,
+                    showTerm: showTerm,
                     onBack: onBack ?? () => context.go('/'),
                   ),
                   Expanded(child: body),

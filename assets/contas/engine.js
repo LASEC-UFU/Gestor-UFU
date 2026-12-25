@@ -7,6 +7,11 @@ const Contas = (() => {
   const range = text => { const a=text.split(':').map(coord); return [a[0],a[1]||a[0]]; };
   const money = text => { let s=String(text).replace(/R\$|\s/g,''); if(s.includes(',')) s=s.replace(/\./g,'').replace(',','.'); if(!/^[+-]?\d+(\.\d{1,2})?$/.test(s)) throw Error('Valor monetário inválido.'); return Math.round(Number(s)*100); };
   const normalized = s => String(s).replace(/\s/g,'').toUpperCase();
+  const months = ['Janeiro','Fevereiro','Março','Abril','Maio','Junho','Julho','Agosto','Setembro','Outubro','Novembro','Dezembro'];
+  const referenceName = name => String(name??'').normalize('NFC').trim().toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,'_').replace(/^_+|_+$/g,'');
+  const referenceKey = name => name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+  const monthColumns = ['previsto','realizado'];
+  const namedReference = /^(?<name>[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)\.(?<month>\p{L}+)\.(?<period>previsto|realizado)$/iu;
   const clone = value => JSON.parse(JSON.stringify(value));
   const cardId = () => typeof globalThis.crypto.randomUUID==='function'?globalThis.crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
   class Book {
@@ -21,7 +26,7 @@ const Contas = (() => {
       }}finally{this.data.active=active;this.reset();}
     }
     get sheet() { return this.data.sheets[this.data.active||0]; }
-    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.ruleIndex=null;this.syncDualTotals(); }
+    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.namedReferenceCache=new WeakMap();this.ruleIndex=null;this.syncDualTotals(); }
     structure(s=this.sheet) {
       const old=this.structureCache.get(s);if(old&&old.cells===s.cells&&old.dimension===s.dimension&&old.parents===s.panelParents)return old;
       const keys=Object.keys(s.cells||{}),headers=keys.filter(key=>/^B\d+$/.test(key)&&['+','-'].includes(s.cells[key].v)).map(key=>Number(key.slice(1))).sort((a,b)=>a-b),limit=keys.reduce((n,key)=>Math.max(n,coord(key)[0]),range(s.dimension)[1][0]);
@@ -44,6 +49,100 @@ const Contas = (() => {
       for(const row of rows){this.sheet.rows[row]={...this.sheet.rows[row],height:pixels/1.333};}
     }
     cardModel(row,s=this.sheet) { return this.cell(row,2,s).cardModel; }
+    renewCardAreaId(marker,ids) {
+      const old=marker.cardModel?.id||marker.singleCardAreaId;
+      if(!old)return;
+      const id=cardId();
+      if(marker.cardModel)marker.cardModel.id=id;
+      else marker.singleCardAreaId=id;
+      ids.set(old,id);
+    }
+    cardOwner(row,s=this.sheet) {
+      return ['+','-'].includes(this.cell(row,2,s).v)?row:this.panelBounds(row,s)?.start;
+    }
+    setCardColumns(start,layout,header='follow') {
+      const layouts=['original','both','planned','actual'];
+      if(this.cardOwner(start)!==start||!layouts.includes(layout)||![...layouts,'follow','active'].includes(header))throw Error('Escolha a quantidade de colunas do card.');
+      const s=this.sheet,marker=this.cell(start,2);
+      if(layout==='original')delete marker.presentationColumns;
+      else marker.presentationColumns=layout;
+      if(header==='follow')delete marker.presentationHeaderColumns;
+      else marker.presentationHeaderColumns=header;
+      const headerLayout=header==='follow'?layout:header;
+      const unmerge=mode=>['both','actual','active'].includes(mode);
+      if(unmerge(layout)||unmerge(headerLayout))s.merges=(s.merges||[]).filter(text=>{
+        const [[r,c],[end,right]]=range(text);
+        const monthPair=r===end&&c>=5&&c<=38&&(c-5)%3===0&&right===c+1;
+        return !monthPair||!unmerge(r===start?headerLayout:layout)||this.cardOwner(r,s)!==start;
+      });
+    }
+    cardColumns(row,s=this.sheet) {
+      const owner=this.cardOwner(row,s);
+      if(owner===undefined)return undefined;
+      const marker=this.cell(owner,2,s);
+      const layout=row===owner?(marker.presentationHeaderColumns||marker.presentationColumns):marker.presentationColumns;
+      return layout==='active'?(marker.cardModel?.view||'planned'):layout;
+    }
+    formulaNames(s) {
+      if(this.namedReferenceCache.has(s))return this.namedReferenceCache.get(s);
+      const byName=new Map(),byRow=new Map();
+      const rowName=r=>referenceName(this.cell(r,3,s).v);
+      for(const address of Object.keys(s.cells)){
+        if(!/^C\d+$/.test(address))continue;
+        const row=Number(address.slice(1)),name=rowName(row);
+        if(row<4||!name||(s.removedPanelRows||[]).includes(row))continue;
+        const path=[name];
+        for(let parent=this.panelBounds(row,s)?.start;parent!==undefined;parent=this.panelBounds(parent,s)?.start){
+          const parentName=rowName(parent);
+          if(parentName)path.unshift(parentName);
+        }
+        const qualified=path.join('.');
+        byRow.set(row,{name,qualified});
+        for(const label of new Set([name,qualified].map(referenceKey))){
+          if(!byName.has(label))byName.set(label,[]);
+          byName.get(label).push(row);
+        }
+      }
+      const result={byName,byRow};
+      this.namedReferenceCache.set(s,result);
+      return result;
+    }
+    namedCell(row,column,s=this.sheet) {
+      const month=months[Math.floor((column-5)/3)],period=monthColumns[(column-5)%3];
+      if(!month||!period)return null;
+      const {byName,byRow}=this.formulaNames(s),names=byRow.get(row);
+      if(!names)return null;
+      for(const name of [names.name,names.qualified]){
+        if(byName.get(referenceKey(name))?.length===1)return [name,month.toLowerCase(),period].join('.');
+      }
+      return null;
+    }
+    resolveNamedCell(token,s=this.sheet) {
+      const match=namedReference.exec(token);
+      if(!match)return null;
+      const {name,month,period}=match.groups;
+      const monthIndex=months.findIndex(label=>referenceKey(label)===referenceKey(month));
+      if(monthIndex<0)throw Error('Mês desconhecido na referência '+token+'.');
+      const rows=this.formulaNames(s).byName.get(referenceKey(name))||[];
+      if(!rows.length)throw Error('Conta ou card não encontrado na referência '+token+'.');
+      if(rows.length>1)throw Error('Nome de conta ou card ambíguo em '+token+'. Use o nome do card antes da conta ou diferencie os nomes.');
+      return [rows[0],5+3*monthIndex+monthColumns.indexOf(period.toLowerCase())];
+    }
+    compileNamedFormula(source,s=this.sheet) {
+      if(!source.includes('.'))return source;
+      return source.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)+/gu,token=>{
+        const cell=this.resolveNamedCell(token,s);
+        return cell?'$'+col(cell[1])+'$'+cell[0]:token;
+      });
+    }
+    displayNamedFormula(source,s=this.sheet) {
+      if(!source.includes('$'))return source;
+      return this.rewriteCellReferences(source,s.name,s.name,({sheet,a,b,qualified})=>{
+        if(qualified||sheet!==s.name||b||!/^\$[A-Z]+\$\d+$/.test(a))return null;
+        const name=this.namedCell(...coord(a),s);
+        return name?{sheet,a:name}:null;
+      });
+    }
     cardScopes(row,s=this.sheet) {
       const key=s.name+'!'+row;if(this.areaScopeCache.has(key))return this.areaScopeCache.get(key);
       const scopes=this.structure(s).headers.filter(start=>this.cardModel(start,s)?.type==='dual'&&row>start&&row<this.panelRange(start,s).end);this.areaScopeCache.set(key,scopes);return scopes;
@@ -60,7 +159,16 @@ const Contas = (() => {
       return true;
     }
     cellValueVisible(row,column,s=this.sheet) {
-      return true;
+      const first=column-(column-5)%3;
+      if(column<5||column>39||column-first===2)return true;
+      const layout=this.cardColumns(row,s);
+      if(layout!=='planned'&&layout!=='actual')return true;
+      if(column===first+(layout==='actual'?1:0)||s.cols?.[first]?.hidden||s.cols?.[first+1]?.hidden)return true;
+      // An existing merge takes precedence over a one-column presentation.
+      return (s.merges||[]).some(text=>{
+        const [a,b]=range(text);
+        return a[0]<=row&&b[0]>=row&&a[1]<=first+1&&b[1]>=first;
+      });
     }
     projectsFrom(row,column) { const area=this.cellArea(row,column);return area?area==='planned':(column-5)%3===0; }
     directCardRows(start,s=this.sheet) {
@@ -78,29 +186,65 @@ const Contas = (() => {
         }
       }
     }
+    initialCardAreas(start,rows,s=this.sheet) {
+      const areas=new Map();
+      for(const row of rows){
+        const nested=this.cardOwner(row,s)===row;
+        const end=nested?this.panelRange(row,s).end:row+1;
+        const present=[false,false];
+        for(let r=row;r<end;r++){
+          const header=['+','-'].includes(this.cell(r,2,s).v);
+          for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
+            if(present[offset])continue;
+            const c=5+3*m+offset,cell=this.cell(r,c,s);
+            const formulaOnItem=!header&&cell.f&&!/^[+-]?0+(?:\.0+)?$/.test(cell.f.trim());
+            const value=cell.f?(header?this.value(r,c,s):0):cell.v;
+            present[offset]=Boolean(cell.note||formulaOnItem||value!=null&&String(value).trim()!==''&&Number(value)!==0);
+          }
+        }
+        const area=present[1]?(present[0]?'both':'actual'):'planned';
+        for(let r=row;r<end;r++)areas.set(r,area);
+      }
+      return areas;
+    }
     setCardType(start,type,options={}) {
       if(!['single','dual'].includes(type)||!['+','-'].includes(this.cell(start,2).v))throw Error('Selecione o cabeçalho de um card.');
       const s=this.sheet,before=clone(this.data),old=this.cardModel(start);if((old?.type||'single')===type)return;
       try{
         if(type==='single'){
-          // Keep the computed formulas when joining the lists, so the totals do not change.
-          for(const row of Object.values(s.rows||{}))if(row.cardAreas){delete row.cardAreas[old.id];if(!Object.keys(row.cardAreas).length)delete row.cardAreas;}
-          delete this.cell(start,2).cardModel;this.reset();return;
+          // Keep the formulas and the area assignments for a later conversion back.
+          const marker=this.cell(start,2);
+          marker.singleCardAreaId=old.id;
+          delete marker.cardModel;this.reset();return;
         }
         // Preserve custom calculations instead of replacing them with a generic sum.
         const rows=this.directCardRows(start),totals=[],actualTotals=[],preservePlanned=[],preserveActual=[];for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
           const c=5+3*m+offset,value=Number(this.value(start,c))||0,sum=rows.reduce((n,r)=>n+(Number(this.value(r,c))||0),0);
           const formula=this.cell(start,c).f,custom=formula&&formula.replace(/\bSUM(?=\s*\()/gi,'').replace(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/gi,'r').replace(/[r0(),;+\s]/g,'');(offset?preserveActual:preservePlanned).push(Boolean(custom)||Math.abs(value-sum)>0.005);(offset?actualTotals:totals).push(value);
         }
-        const end=this.panelRange(start).end,id=cardId(),ancestors=this.cardScopes(start).filter(parent=>s.panelEnds?.[parent]===end);
+        const marker=this.cell(start,2),previousId=marker.singleCardAreaId,id=previousId||cardId();
+        const end=this.panelRange(start).end,ancestors=this.cardScopes(start).filter(parent=>s.panelEnds?.[parent]===end);
         if(options.plannedOnly){if(actualTotals.some(value=>Math.abs(value)>0.005)||Object.keys(s.cells).some(key=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&Math.abs(Number(this.value(r,c))||0)>0.005;}))throw Error('Já existem valores no Realizado; confira antes de iniciar uma área vazia.');preserveActual.fill(false);}
-        const hasActual=!options.plannedOnly&&(actualTotals.some(value=>value!==0)||preserveActual.some(Boolean)||Object.entries(s.cells).some(([key,cell])=>{const[r,c]=coord(key);return r>start&&r<end&&c>=6&&c<=39&&(c-6)%3===0&&(Boolean(cell.note)||(Boolean(cell.f)&&!['+','-'].includes(this.cell(r,2).v))||(cell.v!==''&&cell.v!=null&&Number(cell.v)!==0));}));
-        this.shiftSheetRows(end,1,s);for(const parent of ancestors)s.panelEnds[parent]++;s.panelEnds??={};s.panelEnds[start]=end+1;s.rows??={};
-        for(let r=start+1;r<end;r++){s.rows[r]??={};s.rows[r].cardAreas={...s.rows[r].cardAreas,[id]:hasActual?'both':'planned'};}
-        this.setEmptyPanelRow(end,s,Math.max(start+1,end-1));s.rows[end]??={};s.rows[end].cardAreas={};
-        // A nested dual card must also belong to the active area of its ancestors.
-        for(const parent of this.cardScopes(start,s))s.rows[end].cardAreas[this.cardModel(parent,s).id]=this.cardArea(start,parent,s);
-        s.rows[end].cardAreas[id]='actual';this.cell(start,2).cardModel={id,type:'dual',view:'planned',preservePlanned,preserveActual};s.collapsed=[...new Set([...(s.collapsed||[]),start])];
+        const areas=options.plannedOnly?new Map():this.initialCardAreas(start,rows,s);
+        if(previousId&&!options.plannedOnly)for(let r=start+1;r<end;r++){
+          const previous=s.rows?.[r]?.cardAreas?.[id];
+          if(previous)areas.set(r,previous);
+        }
+        const addActualRow=!previousId||!rows.some(r=>areas.get(r)==='actual');
+        if(addActualRow){
+          this.shiftSheetRows(end,1,s);
+          for(const parent of ancestors)s.panelEnds[parent]++;
+          s.panelEnds??={};s.panelEnds[start]=end+1;
+        }
+        s.rows??={};
+        for(let r=start+1;r<end;r++){s.rows[r]??={};s.rows[r].cardAreas={...s.rows[r].cardAreas,[id]:areas.get(r)||'planned'};}
+        if(addActualRow){
+          this.setEmptyPanelRow(end,s,Math.max(start+1,end-1));s.rows[end]??={};s.rows[end].cardAreas={};
+          for(const parent of this.cardScopes(start,s))s.rows[end].cardAreas[this.cardModel(parent,s).id]=this.cardArea(start,parent,s);
+          s.rows[end].cardAreas[id]='actual';
+        }
+        delete marker.singleCardAreaId;
+        marker.cardModel={id,type:'dual',view:'planned',preservePlanned,preserveActual};s.collapsed=[...new Set([...(s.collapsed||[]),start])];
         this.reset();for(let m=0;m<12;m++)if(Math.abs(Number(this.value(start,5+3*m))-totals[m])>0.005||Math.abs(Number(this.value(start,6+3*m))-actualTotals[m])>0.005)throw Error('A conversão alteraria os totais do card.');
       }catch(error){this.data=before;this.reset();throw error;}
     }
@@ -131,7 +275,7 @@ const Contas = (() => {
     checkpoint() { this.undoStack.push(JSON.stringify(this.data)); if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[]; }
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
-    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=value.slice(1);next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=note;if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
+    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
     previousMonthValue(r,c) {
       if(r<=3||c<5||c>39||(c-5)%3===2)throw Error('Selecione uma célula de previsto ou realizado.');
       let source=this.sheet,column=c-3;
@@ -149,7 +293,7 @@ const Contas = (() => {
     }
     clearRange(r1,c1,r2,c2) {
       let count=0;
-      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c))continue;this.edit(r,c,'','');count++;}}
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||!this.cellValueVisible(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
     }
     selectionStats(r1,c1,r2,c2,columns=null) {
@@ -183,7 +327,7 @@ const Contas = (() => {
       return String(formula).split(/("(?:[^"]|"")*")/).map((part,i)=>i%2?part:part.replace(/((?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]{1,3}\$?\d+)(?::(\$?[A-Z]{1,3}\$?\d+))?/g,(token,prefix='',a,b,offset,whole)=>{
         if(whole[offset+token.length]==='(')return token;
         const sheet=prefix?prefix.slice(0,-1).replace(/^'|'$/g,'').replace(/''/g,"'"):owner;
-        const next=transform({sheet,a,b});if(!next)return token;
+        const next=transform({sheet,a,b,qualified:Boolean(prefix)});if(!next)return token;
         const targetPrefix=next.sheet===finalOwner&&!prefix?'':next.sheet===sheet&&prefix?prefix:"'"+next.sheet.replace(/'/g,"''")+"'!";
         return targetPrefix+next.a+(next.b?':'+next.b:'');
       })).join('');
@@ -232,6 +376,7 @@ const Contas = (() => {
         const placements=block.entries.map(entry=>({...entry,toRow:row+entry.row,toCol:column+entry.column})).filter(entry=>!(block.external&&entry.cell.v===''&&!entry.cell.f&&(entry.toCol===4||entry.toCol>=5&&entry.toCol<=39&&(entry.toCol-5)%3===2)));
         for(const entry of placements){const r=entry.toRow,c=entry.toCol;
           if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||['+','-'].includes(this.cell(r,2).v)||dest.cols?.[c]?.hidden||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||(dest.removedPanelRows||[]).includes(r))throw Error('O destino contém cabeçalho, separador ou células de outra área. Escolha um intervalo de dados disponível.');
+          if(!this.cellValueVisible(r,c))throw Error('A colagem alcança uma coluna oculta neste card. Abra as duas colunas em Tipo do card.');
           for(const text of dest.merges||[]){const[a,b]=range(text);if(r>=a[0]&&r<=b[0]&&c>=a[1]&&c<=b[1]&&(a[0]!==r||a[1]!==c)&&!(a[0]>=row&&b[0]<row+block.height&&a[1]>=column&&b[1]<column+block.width))throw Error('O destino atravessa uma célula mesclada.');}
           if(block.external&&!this.cellArea(r,c)&&c>=5&&c<=39&&typeof entry.cell.v==='string'&&entry.cell.v!==''&&!entry.cell.f)throw Error('Uma célula de valor recebeu texto. Confira o intervalo e as quantias.');
         }
@@ -242,12 +387,12 @@ const Contas = (() => {
           if(b){const[x,y]=range(a+':'+b),count=(y[0]-x[0]+1)*(y[1]-x[1]+1);let included=0;if(sheet===block.sheet)for(const key of moved.keys()){const[r,c]=coord(key);if(r>=x[0]&&r<=y[0]&&c>=x[1]&&c<=y[1])included++;}if(included!==count)return {sheet,a,b};}
           return {sheet:first.sheet,a:first.text,...(last?{b:last.text}:{})};
         });
-        const rewriteNotes=(note,rewrite)=>note?.split(/(\r?\n)/).map((line,i)=>{if(i%2)return line;const item=this.parseNotes(line)[0];if(!item?.formula)return line;const formula=rewrite(item.formula);return formula===item.formula?line:this.noteLine({...item,formula});}).join('');
+        const rewriteNotes=(note,rewrite)=>this.rewriteNoteFormulas(note,rewrite);
         const changed=[];
         if(cut){for(const s of this.data.sheets)for(const[key,cell]of Object.entries(s.cells)){if(cell.f){const next=moveFormula(cell.f,s.name,s.name);if(next!==cell.f){cell.f=next;changed.push([s,key]);}}if(cell.note)cell.note=rewriteNotes(cell.note,f=>moveFormula(f,s.name,s.name));}
           const source=this.data.sheets.find(s=>s.name===block.sheet);source.merges=(source.merges||[]).filter(text=>!(block.sourceMerges||[]).includes(text));for(const entry of block.entries){const cell={...this.cell(entry.r,entry.c,source),v:''};delete cell.f;delete cell.note;source.cells[ref(entry.r,entry.c)]=cell;}
         }
-        for(const entry of placements){const cell=clone(entry.cell),rewrite=f=>cut?moveFormula(f,block.sheet,dest.name):block.external?f:this.copyCellFormula(f,block.sheet,entry.toRow-entry.r,entry.toCol-entry.c);
+        for(const entry of placements){const cell=clone(entry.cell),rewrite=f=>cut?moveFormula(f,block.sheet,dest.name):block.external?this.compileNamedFormula(f,dest):this.copyCellFormula(f,block.sheet,entry.toRow-entry.r,entry.toCol-entry.c);
           if(cell.f)cell.f=rewrite(cell.f);if(cell.note)cell.note=rewriteNotes(cell.note,rewrite);
           if(block.external){const old=this.cell(entry.toRow,entry.toCol);cell.s=old.s||0;if(old.custom)cell.custom=clone(old.custom);}
           dest.cells[ref(entry.toRow,entry.toCol)]=cell;changed.push([dest,ref(entry.toRow,entry.toCol)]);
@@ -266,6 +411,7 @@ const Contas = (() => {
       try { const v=this.formula(cell.f,s);this.cache.set(key,v);return v; } finally {this.visiting.delete(key);}
     }
     formula(source,s=this.sheet) {
+      source=this.compileNamedFormula(source,s);
       const tokens=source.match(/"(?:[^"]|"")*"|(?:'[^']+'|[A-Za-z_][\w ]*)!\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?|\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?|\d+(?:\.\d+)?(?:[Ee][+-]?\d+)?|[A-Za-z_][\w.]*|<>|<=|>=|[()+\-*/^,;=<>]/g)||[];
       if(tokens.join('').replace(/\s/g,'')!==source.replace(/\s/g,''))throw Error('Fórmula não suportada: '+source);
       let at=0;
@@ -337,15 +483,58 @@ const Contas = (() => {
       const starts=this.structure(s).headers;
       const start=starts.filter(start=>start<row&&row<this.panelRange(start,s).end).pop();return start===undefined?null:this.panelRange(start,s);
     }
-    rowBlock(first,last=first) {
+    rowBlock(first,last=first,{allowExpandedCard=false}={}) {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
       if(!Number.isInteger(first)||!Number.isInteger(last)||first<6||last<first||last>limit)throw Error('Selecione linhas de dados, a partir da linha 6.');
       if(first===last&&['+','-'].includes(this.cell(first,2).v)){
-        if(!(s.collapsed||[]).includes(first))throw Error('Recolha o card para recortar ou copiar o card inteiro.');last=this.panelRange(first).end-1;
+        if(!allowExpandedCard&&!(s.collapsed||[]).includes(first))throw Error('Recolha o card para recortar ou copiar o card inteiro.');last=this.panelRange(first).end-1;
       }
       for(const[k,cell]of Object.entries(s.cells)){const r=coord(k)[0];if(/^B\d+$/.test(k)&&['+','-'].includes(cell.v)&&r>=first&&r<=last&&this.panelRange(r).end-1>last)throw Error('A seleção corta um card. Recolha-o e selecione seu número de linha.');}
       for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<=last&&b[0]>=first&&(a[0]<first||b[0]>last))throw Error('A seleção corta uma mesclagem. Selecione todas as suas linhas.');}
       return {sheet:s.name,first,last,signature:JSON.stringify(s),kind:['+','-'].includes(this.cell(first,2).v)?'card':'rows'};
+    }
+    rowNeighbors(row,visibleRows) {
+      if(row<=5)return {};
+      const parent=this.panelBounds(row)?.start;
+      const siblings=visibleRows.filter(r=>r>5&&this.panelBounds(r)?.start===parent);
+      const index=siblings.indexOf(row);
+      return index<0?{}:{up:siblings[index-1],down:siblings[index+1]};
+    }
+    moveRow(row,direction,visibleRows) {
+      const neighbor=this.rowNeighbors(row,visibleRows)[direction];
+      if(neighbor===undefined)throw Error('Não há outra linha nessa direção dentro do mesmo nível.');
+      const upper=Math.min(row,neighbor),lower=Math.max(row,neighbor);
+      const isCard=this.cardOwner(lower)===lower;
+      const last=isCard?this.panelRange(lower).end-1:lower;
+      for(const text of this.sheet.merges||[]){
+        const [a,b]=range(text);
+        if(a[0]<=last&&b[0]>=lower&&(a[0]<lower||b[0]>last))throw Error('A operação dividiria uma mesclagem. Desfaça-a antes de mover.');
+      }
+      const block={sheet:this.sheet.name,first:lower,last,signature:JSON.stringify(this.sheet),kind:isCard?'card':'rows'};
+      const result=this.transferRows(block,upper,'insert',true,{reorder:true});
+      return row===lower?result.first:row+result.count;
+    }
+    moveCard(start,destination,position) {
+      if(this.cardOwner(start)!==start||this.cardOwner(destination)!==destination)throw Error('Selecione dois cards válidos.');
+      return this.moveEntry(start,destination,position,this.panelRange(start).end);
+    }
+    moveAccountRow(row,destination,position) {
+      if(this.cardOwner(row)===row)throw Error('Selecione uma linha de conta.');
+      return this.moveEntry(row,destination,position,row+1);
+    }
+    moveEntry(start,destination,position,end) {
+      const destinationIsCard=this.cardOwner(destination)===destination;
+      if(!['before','after','inside'].includes(position)||!Number.isInteger(destination)||start<=5||
+        destination<=5||destination>this.structure().limit||position==='inside'&&!destinationIsCard)
+        throw Error('Selecione uma linha ou um card de destino válido.');
+      if(destination>=start&&destination<end)throw Error('Escolha um destino fora do card ou da linha que será movida.');
+      const sourceParent=this.panelBounds(start)?.start??null;
+      const parent=position==='inside'?destination:this.panelBounds(destination)?.start??null;
+      const target=position==='inside'?destination+1:position==='before'?destination:
+        destinationIsCard?this.panelRange(destination).end:destination+1;
+      if(parent===sourceParent&&(target===start||target===end))return start;
+      const block=this.rowBlock(start,end-1,{allowExpandedCard:true});
+      return this.transferRows(block,target,'insert',true,{targetParent:parent,referenceCard:destination}).first;
     }
     remapRowFormula(formula,owner,target,map,relative=0) {
       return String(formula).split(/("(?:[^"]|"")*")/).map((part,i)=>i%2?part:part.replace(/((?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]{1,3})(\$?)(\d+)(?::(\$?[A-Z]{1,3})(\$?)(\d+))?/g,(token,prefix='',c,abs,n,c2,abs2,n2)=>{
@@ -359,10 +548,10 @@ const Contas = (() => {
         const refs=groups.map(([a,b])=>`${prefix}${c}${abs}${a}:${c2}${abs2}${b}`);return refs.length===1?refs[0]:'ROWSET('+refs.join(',')+')';
       })).join('');
     }
-    transferRows(block,target,mode='insert',cut=false) {
-      const before=clone(this.data);try{return this._transferRows(block,target,mode,cut);}catch(error){this.data=before;this.reset();throw error;}
+    transferRows(block,target,mode='insert',cut=false,options={}) {
+      const before=clone(this.data);try{return this._transferRows(block,target,mode,cut,options);}catch(error){this.data=before;this.reset();throw error;}
     }
-    _transferRows(block,target,mode,cut) {
+    _transferRows(block,target,mode,cut,{reorder=false,targetParent:parentOverride,referenceCard}={}) {
       const s=this.sheet;if(block.sheet!==s.name||block.signature!==JSON.stringify(s))throw Error('A aba mudou desde a cópia. Selecione e recorte/copie novamente.');
       if(!['insert','replace'].includes(mode)||!Number.isInteger(target)||target<6)throw Error('Destino inválido: use uma linha de dados a partir da linha 6.');
       const {first,last}=block,count=last-first+1,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
@@ -370,7 +559,8 @@ const Contas = (() => {
       let end=target+1;if(mode==='replace'&&['+','-'].includes(this.cell(target,2).v)){if(!(s.collapsed||[]).includes(target))throw Error('Recolha o card de destino antes de substituí-lo.');end=this.panelRange(target).end;}
       if(mode==='replace'&&target<=last&&end>first)throw Error('Origem e destino se sobrepõem.');
       for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<target&&b[0]>=target||mode==='replace'&&a[0]<end&&b[0]>=end)throw Error('O destino corta uma mesclagem. Escolha outra linha.');}
-      const targetParent=s.panelParents?.[target]||this.panelBounds(target)?.start||null;
+      const explicitParent=parentOverride!==undefined;
+      const targetParent=explicitParent?parentOverride:s.panelParents?.[target]||this.panelBounds(target)?.start||null;
       if(targetParent>=first&&targetParent<=last)throw Error('Não é possível colar um card dentro dele mesmo.');
       const tokens=Array.from({length:limit},(_,i)=>({old:i+1})).filter(t=>!(cut&&t.old>=first&&t.old<=last)&&!(mode==='replace'&&t.old>=target&&t.old<end));
       let at=tokens.findIndex(t=>t.old>=target);if(at<0)at=tokens.length;
@@ -379,8 +569,32 @@ const Contas = (() => {
       const mapping=new Map();tokens.forEach((t,i)=>{if(!t.copy)mapping.set(t.old,i+1);});
       if(mode==='replace')for(let r=target;r<end;r++)mapping.set(r,at+Math.min(r-target,count-1)+1);
       const map=r=>r>limit?r+tokens.length-limit:mapping.get(r),source=clone(s),sumHeaders=new Set();
-      for(const[k,cell]of Object.entries(source.cells)){const[r,c]=coord(k);if(!['+','-'].includes(this.cell(r,2,source).v)||!cell.f)continue;const bounds=this.panelRange(r,source),refs=cell.f.match(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/g)||[];
-        if(/^SUM\([A-Z$0-9:,; ]+\)$/i.test(cell.f)&&refs.length&&refs.every(text=>{const[a,b]=range(text);return a[1]===c&&b[1]===c&&a[0]>r&&b[0]<bounds.end;}))sumHeaders.add(k);
+      const occupiedRows=new Set();
+      if(explicitParent)for(const [key,cell] of Object.entries(source.cells)){
+        const [r,c]=coord(key);
+        const hasValue=cell.v!==undefined&&cell.v!==null&&cell.v!==''&&cell.v!==0;
+        if(c===2&&['+','-'].includes(cell.v)||c>=3&&(hasValue||cell.note||cell.f&&!/^[+-]?0+(?:\.0+)?$/.test(cell.f.trim())))occupiedRows.add(r);
+      }
+      for(const[k,cell]of Object.entries(source.cells)){
+        const[r,c]=coord(k);
+        if(!['+','-'].includes(this.cell(r,2,source).v)||!cell.f)continue;
+        const bounds=this.panelRange(r,source),refs=(cell.f.match(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/g)||[]).map(range);
+        if(explicitParent&&block.kind==='rows'&&cell.f==='0'&&bounds.end===r+1&&c>=5&&c<=39&&(c-5)%3<2){
+          sumHeaders.add(k);continue;
+        }
+        if(!/^SUM\([A-Z$0-9:,; ]+\)$/i.test(cell.f))continue;
+        if(!refs.length||!refs.every(([a,b])=>a[1]===c&&b[1]===c&&a[0]>r&&b[0]<bounds.end))continue;
+        if(explicitParent){
+          const direct=new Set(this.directCardRows(r,source));
+          let coversOnlyChildren=true;
+          for(const [a,b] of refs)for(let child=a[0];child<=b[0];child++){
+            if(!direct.delete(child))coversOnlyChildren=false;
+          }
+          // Imported sheets and newly created cards can have an empty spacer
+          // between cards that the original subtotal correctly leaves out.
+          if(!coversOnlyChildren||[...direct].some(child=>occupiedRows.has(child)))continue;
+        }
+        sumHeaders.add(k);
       }
       const rewriteCell=(cell,owner,delta=0)=>{const next=clone(cell);if(next.f)next.f=this.remapRowFormula(next.f,owner,s.name,map,delta);if(next.note){next.note=next.note.split(/(\r?\n)/).map((line,i)=>{if(i%2)return line;const item=this.parseNotes(line)[0];if(!item?.formula)return line;const formula=this.remapRowFormula(item.formula,owner,s.name,map,delta);return formula===item.formula?line:this.noteLine({...item,formula});}).join('');}return next;};
       for(const sheet of this.data.sheets)if(sheet!==s)for(const[k,cell]of Object.entries(sheet.cells))sheet.cells[k]=rewriteCell(cell,sheet.name);
@@ -392,7 +606,7 @@ const Contas = (() => {
         for(const name of ['collapsed','panelEmptyRows','removedPanelRows'])if((source[name]||[]).includes(token.old))s[name].push(row);
         if(['+','-'].includes(this.cell(token.old,2,source).v)){
           let parent=source.panelParents?.[token.old];
-          if(token.old===first&&block.kind==='card'&&(token.copy||cut))parent=targetParent;
+          if(!reorder&&token.old===first&&block.kind==='card'&&(token.copy||cut))parent=targetParent;
           if(parent){const nested=token.copy&&parent>=first&&parent<=last?at+parent-first+1:map(Number(parent));if(nested&&nested!==row)s.panelParents[row]=nested;}
           if(token.old===first&&block.kind==='card')s.panelEnds[row]=at+count+1;
           else if(source.panelEnds?.[token.old]){const end=Number(source.panelEnds[token.old]);
@@ -401,12 +615,34 @@ const Contas = (() => {
           }
         }
       });
+      if(explicitParent&&block.kind==='rows'){
+        // A regular row has no marker delimiting a card. Keep each card's
+        // existing boundary and add the transferred row only to its new ancestors.
+        const receivers=new Set();
+        for(let r=targetParent;r!=null;r=this.panelBounds(r,source)?.start)receivers.add(r);
+        for(const header of this.structure(source).headers){
+          const end=this.panelRange(header,source).end;
+          const last=map(end-1===first?end-2:end-1);
+          s.panelEnds[map(header)]=(receivers.has(header)?Math.max(last,map(first)):last)+1;
+        }
+      }
       // Copied cards receive their own identity; copied line metadata follows it.
-      const copiedIds=new Map();if(!cut)for(let r=at+1;r<=at+count;r++){const model=this.cardModel(r);if(model){const old=model.id;model.id=cardId();copiedIds.set(old,model.id);}}
+      const copiedIds=new Map();if(!cut)for(let r=at+1;r<=at+count;r++)this.renewCardAreaId(this.cell(r,2),copiedIds);
       this.areaScopeCache.clear();const mappedTargetParent=targetParent?map(Number(targetParent)):null;
+      const movedAncestors=explicitParent?this.cardScopes(first,source):[];
+      const areaReference=referenceCard==null||referenceCard===targetParent?null:map(referenceCard);
       for(let r=at+1;r<=at+count;r++){
         const areas=s.rows[r]?.cardAreas;if(areas)for(const[old,id]of copiedIds)if(areas[old]){areas[id]=areas[old];delete areas[old];}
-        if(mappedTargetParent){const parents=[...this.cardScopes(mappedTargetParent),...(this.cardModel(mappedTargetParent)?.type==='dual'?[mappedTargetParent]:[])];for(const parent of parents){s.rows[r]??={};s.rows[r].cardAreas??={};s.rows[r].cardAreas[this.cardModel(parent).id]=parent===mappedTargetParent?(this.cardModel(parent).view||'planned'):this.cardArea(mappedTargetParent,parent);}}
+        if(explicitParent&&areas)for(const ancestor of movedAncestors)delete areas[this.cardModel(ancestor,source).id];
+        if(!reorder&&mappedTargetParent){
+          const parents=[...this.cardScopes(mappedTargetParent),...(this.cardModel(mappedTargetParent)?.type==='dual'?[mappedTargetParent]:[])];
+          for(const parent of parents){
+            s.rows[r]??={};s.rows[r].cardAreas??={};
+            const model=this.cardModel(parent);
+            const referenceArea=areaReference===null?undefined:s.rows?.[areaReference]?.cardAreas?.[model.id];
+            s.rows[r].cardAreas[model.id]=referenceArea||(parent===mappedTargetParent?(model.view||'planned'):this.cardArea(mappedTargetParent,parent));
+          }
+        }
       }
       const intervals=(text,mapper)=>{const[a,b]=range(text),rows=[];for(let r=a[0];r<=b[0];r++){const n=mapper(r);if(n!=null)rows.push(n);}rows.sort((a,b)=>a-b);const groups=[];for(const r of rows){const g=groups[groups.length-1];if(g&&r===g[1]+1)g[1]=r;else if(!g||r!==g[1])groups.push([r,r]);}return groups.map(([x,y])=>`${ref(x,a[1])}:${ref(y,b[1])}`);};
       s.merges=[];for(const text of source.merges||[]){const[a,b]=range(text);if(mode==='replace'&&a[0]>=target&&b[0]<end)continue;const mapped=intervals(text,map);if(mapped.length>1)throw Error('A operação dividiria uma mesclagem. Desfaça-a antes de mover.');s.merges.push(...mapped);if(!cut&&a[0]>=first&&b[0]<=last)s.merges.push(...intervals(text,r=>at+r-first+1));}
@@ -415,16 +651,52 @@ const Contas = (() => {
       this.data.rules=this.data.rules.flatMap(rule=>{if(rule.sheet&&rule.sheet!==s.name)return [rule];if(mode==='replace'&&rule.row>=target&&rule.row<end)return [];const result=[],row=map(rule.row);if(row)result.push({...rule,row});if(!cut&&rule.row>=first&&rule.row<=last)result.push({...rule,row:at+rule.row-first+1});return result;});
       for(const key of ['selectedRow','firstCategoryRow','lastCategoryRow'])if(Number.isInteger(this.data.settings?.[key]))this.data.settings[key]=map(this.data.settings[key])||this.data.settings[key];
       s.dimension=`A1:${col(Math.max(39,range(source.dimension)[1][1]))}${tokens.length}`;
+      if(reorder){this.reset();return {first:at+1,last:at+count,count};}
       // Rebuild only simple card subtotals, summing direct children once.
       tokens.forEach((token,i)=>{const row=i+1;if(!['+','-'].includes(this.cell(row,2).v))return;const bounds=this.panelRange(row),children=[];for(let r=row+1;r<bounds.end;r++){if((s.removedPanelRows||[]).includes(r))continue;children.push(r);if(['+','-'].includes(this.cell(r,2).v))r=this.panelRange(r).end-1;}
         for(let c=5;c<=39;c++)if(sumHeaders.has(ref(token.old,c))){const cell=this.cell(row,c);cell.f=children.length?'SUM('+children.map(r=>ref(r,c)).join(',')+')':'0';}
       });
       // The monthly balance must not count a nested subtotal again beside
       // its parent. Limit this change to its simple same-column additive form.
+      const automaticSubtotal=(oldRow,column)=>{
+        const model=this.cardModel(oldRow,source),offset=(column-5)%3,month=Math.floor((column-5)/3);
+        if(model?.type==='dual'&&offset<2)return !(offset===0?model.preservePlanned: model.preserveActual)?.[month];
+        return sumHeaders.has(ref(oldRow,column));
+      };
       if(String(this.cell(5,3).v).normalize('NFD').replace(/[\u0300-\u036f\s]/g,'').toUpperCase()==='BALANCODOMES')for(let c=5;c<=39;c++){
-        const cell=this.cell(5,c),formula=String(cell.f||'').replace(/\s/g,'');if(!/^[A-Z$]+\$?\d+(?:\+[A-Z$]+\$?\d+)*$/i.test(formula))continue;
-        const terms=formula.split('+');if(!terms.every(t=>coord(t)[1]===c))continue;const rows=new Set(terms.map(t=>coord(t)[0]));
-        cell.f=terms.filter(t=>{let row=coord(t)[0],seen=new Set();while(s.panelParents?.[row]){row=Number(s.panelParents[row]);if(seen.has(row))throw Error('Estrutura de cards circular.');seen.add(row);if(rows.has(row))return false;}return true;}).join('+')||'0';
+        const cell=this.cell(5,c),formula=String(cell.f||'').replace(/\s/g,'');
+        const simple=explicitParent?formula.replace(/[()]/g,''):formula;
+        // Creating a card can wrap the previous balance in parentheses.
+        // Only flatten sums of cell references and zeroes, without changing custom calculations.
+        if(/[A-Z0-9$]\(|\)[A-Z0-9$]/i.test(formula)||
+          !/^(?:0|\$?[A-Z]+\$?\d+)(?:\+(?:0|\$?[A-Z]+\$?\d+))*$/i.test(simple))continue;
+        const terms=simple.split('+').filter(term=>term!=='0');
+        if(!terms.length||!terms.every(t=>coord(t)[1]===c))continue;
+        const originalTerms=terms.join('+'),rows=new Set(terms.map(t=>coord(t)[0]));
+        if(explicitParent){
+          const moved=map(first);
+          let oldParent=this.panelBounds(first,source)?.start,wasCounted=rows.has(moved);
+          while(oldParent!==undefined&&automaticSubtotal(oldParent,c)){
+            if(rows.has(map(oldParent))){wasCounted=true;break;}
+            oldParent=this.panelBounds(oldParent,source)?.start;
+          }
+          if(wasCounted&&!rows.has(moved)){terms.push(ref(moved,c));rows.add(moved);}
+        }
+        const adjusted=terms.filter(t=>{
+          let row=coord(t)[0];const seen=new Set();
+          let parent=explicitParent&&block.kind==='rows'&&row===map(first)
+            ?this.panelBounds(row)?.start:s.panelParents?.[row];
+          while(parent){
+            row=Number(parent);
+            if(seen.has(row))throw Error('Estrutura de cards circular.');
+            seen.add(row);
+            if(explicitParent&&!automaticSubtotal(tokens[row-1].old,c))break;
+            if(rows.has(row))return false;
+            parent=s.panelParents?.[row];
+          }
+          return true;
+        }).join('+')||'0';
+        if(adjusted!==originalTerms)cell.f=adjusted;
       }
       this.reset();return {first:at+1,last:at+count,count,kind:block.kind,sourceFirst:map(first),sourceLast:map(last)};
     }
@@ -452,7 +724,11 @@ const Contas = (() => {
     shiftSheetRows(at,delta,s=this.sheet) {
       if(delta===-1){this.removeSheetRow(at,s);return;}
       const targetName=s.name;
-      for(const sheet of this.data.sheets)for(const cell of Object.values(sheet.cells||{}))if(cell.f)cell.f=this.adjustFormulaRows(cell.f,sheet.name,targetName,at,delta);
+      for(const sheet of this.data.sheets)for(const cell of Object.values(sheet.cells||{})){
+        const adjust=formula=>this.adjustFormulaRows(formula,sheet.name,targetName,at,delta);
+        if(cell.f)cell.f=adjust(cell.f);
+        if(cell.note)cell.note=this.rewriteNoteFormulas(cell.note,adjust);
+      }
       const cells={};for(const[key,cell]of Object.entries(s.cells||{})){const[row,column]=coord(key),next=row>=at?row+delta:row;if(next>0)cells[ref(next,column)]=cell;}s.cells=cells;
       const rows={};for(const[key,value]of Object.entries(s.rows||{})){const row=Number(key),next=row>=at?row+delta:row;if(next>0)rows[next]=value;}s.rows=rows;
       const mapRange=text=>{const[a,b]=range(text),first=[a[0],a[1]],last=[b[0],b[1]];if(delta>0){if(first[0]>=at)first[0]+=delta;if(last[0]>=at)last[0]+=delta;}else{if(first[0]>at)first[0]+=delta;if(last[0]>at)last[0]+=delta;}return `${ref(...first)}:${ref(...last)}`;};
@@ -565,6 +841,15 @@ const Contas = (() => {
       }).join('\n');
     }
     noteLine(t) {return `${t.formula?'='+t.formula:(t.amount/100).toFixed(2)} - ${String(t.day).padStart(2,'0')}/${String(t.month).padStart(2,'0')} - ${t.description} - ${String(t.installment).padStart(2,'0')}/${String(t.total).padStart(2,'0')}${t.bank||t.id?' - '+(t.bank||'')+' - '+(t.type||'')+' - '+(t.id||''):''}`;}
+    rewriteNoteFormulas(note,rewrite) {
+      return note?.split(/(\r?\n)/).map((line,i)=>{
+        if(i%2||!line.trimStart().startsWith('='))return line;
+        const item=this.parseNotes(line)[0];
+        if(!item?.formula)return line;
+        const formula=rewrite(item.formula);
+        return formula===item.formula?line:this.noteLine({...item,formula});
+      }).join('');
+    }
     noteItemsFormula(items) {
       items=items.filter(Boolean);if(!items.some(t=>t.formula))return null;
       if(items.length===1)return items[0].formula;
@@ -642,13 +927,80 @@ const Contas = (() => {
         const date=new Date(t.year,t.month-1,t.day);if(date.getFullYear()!==t.year||date.getMonth()!==t.month-1||date.getDate()!==t.day)throw Error('Data CSV inválida.');const key=['csv',t.bank,t.id||[get('data'),t.amount,t.description].join('|')].join('|');if(this.data.seen.includes(key)){duplicates++;continue;}this.data.seen.push(key);this.data.pending.push(t);added++;
       }return{added,duplicates};
     }
-    cloneSheet(name,clear=false) {
-      if(!name.trim()||this.data.sheets.some(s=>s.name===name))throw Error('Nome de aba vazio ou já existente.');
-      const sheet=clone(this.sheet);sheet.name=name;if(clear)for(const cell of Object.values(sheet.cells)){if(typeof cell.v==='number'&&!cell.f)cell.v=0;delete cell.note;}
-      const ids=new Map();for(const cell of Object.values(sheet.cells))if(cell.cardModel){const old=cell.cardModel.id;cell.cardModel.id=cardId();ids.set(old,cell.cardModel.id);}
+    static emptySheet(name) {
+      const cells={};
+      months.forEach((month,index)=>{
+        const column=5+3*index;
+        cells[ref(2,column)]={v:month,s:0};
+        cells[ref(3,column)]={v:'Previsto',s:0};
+        cells[ref(3,column+1)]={v:'Realizado',s:0};
+      });
+      return {name,cells,rows:{},cols:{},dimension:'A1:AM8',freezeRows:3,freezeCols:4,merges:[],cf:[],collapsed:[]};
+    }
+    availableSheetName(name) {
+      const trimmed=name.trim();
+      if(!trimmed||this.data.sheets.some(s=>s.name.toLowerCase()===trimmed.toLowerCase()))
+        throw Error('Informe um nome de aba diferente dos nomes existentes.');
+      return trimmed;
+    }
+    addSheet(name) {
+      const sheet=Book.emptySheet(this.availableSheetName(name));
+      this.data.sheets.push(sheet);this.data.active=this.data.sheets.length-1;this.linkYearBalances();
+    }
+    cloneSheet(name,clear=false,source=this.sheet) {
+      if(!this.data.sheets.includes(source))throw Error('A aba de origem não está mais disponível.');
+      const sheet=clone(source);sheet.name=this.availableSheetName(name);
+      const rewrite=formula=>this.rewriteCellReferences(formula,source.name,sheet.name,reference=>
+        reference.qualified&&reference.sheet.toLowerCase()===source.name.toLowerCase()?{...reference,sheet:sheet.name}:null);
+      for(const cell of Object.values(sheet.cells)){
+        if(cell.f)cell.f=rewrite(cell.f);
+        if(cell.emptyRowFormula?.formula)cell.emptyRowFormula.formula=rewrite(cell.emptyRowFormula.formula);
+        if(clear){
+          if(typeof cell.v==='number'&&!cell.f)cell.v=0;
+          delete cell.note;
+        }else if(cell.note)cell.note=this.rewriteNoteFormulas(cell.note,rewrite);
+      }
+      for(const rule of sheet.cf||[])if(rule.formula)rule.formula=rule.formula.map(rewrite);
+      const ids=new Map();for(const cell of Object.values(sheet.cells))this.renewCardAreaId(cell,ids);
       for(const row of Object.values(sheet.rows||{}))if(row.cardAreas)for(const[old,id]of ids)if(row.cardAreas[old]){row.cardAreas[id]=row.cardAreas[old];delete row.cardAreas[old];}
       delete sheet.pendingCardConversion;
       this.data.sheets.push(sheet);this.data.active=this.data.sheets.length-1;this.linkYearBalances();
+    }
+    deleteSheet(sheet) {
+      const sheets=this.data.sheets,index=sheets.indexOf(sheet),visible=s=>!s.hidden&&s.name!=='BDados';
+      if(index<0||!visible(sheet))throw Error('A aba não está mais disponível.');
+      const remaining=sheets.filter(entry=>entry!==sheet);
+      if(!remaining.some(visible))throw Error('Mantenha pelo menos uma aba na pasta.');
+      const updates=[];
+      for(const other of remaining){
+        const dependency=formula=>{
+          if(typeof formula!=='string'||!formula.includes('!'))return;
+          this.rewriteCellReferences(formula,other.name,other.name,reference=>{
+            if(reference.qualified&&reference.sheet.toLowerCase()===sheet.name.toLowerCase())
+              throw Error('A aba '+other.name+' tem fórmulas ou anotações que usam '+sheet.name+'. Ajuste essas referências antes de apagar.');
+            return null;
+          });
+        };
+        for(const [address,cell] of Object.entries(other.cells)){
+          const automatic=other.openingBalanceSource===sheet.name&&(address==='E4'||address==='F4');
+          const column=automatic?coord(address)[1]:0;
+          if(automatic&&cell.f===ref(5,column)+"+'"+sheet.name+"'!"+ref(4,column+33)){
+            const closing=Number(this.value(4,column+33,sheet)||0);
+            if(!Number.isFinite(closing))throw Error('O saldo de dezembro precisa estar válido antes de apagar a aba.');
+            updates.push([cell,ref(5,column)+'+('+closing+')']);
+          }else dependency(cell.f);
+          dependency(cell.emptyRowFormula?.formula);
+          if(cell.note?.includes('!'))for(const item of this.parseNotes(cell.note))dependency(item?.formula);
+        }
+        for(const rule of other.cf||[])for(const formula of rule.formula||[])dependency(formula);
+      }
+      for(const [cell,formula] of updates)cell.f=formula;
+      for(const other of remaining)if(other.openingBalanceSource===sheet.name)delete other.openingBalanceSource;
+      const active=this.sheet===sheet?(sheets.slice(index+1).find(visible)||remaining.findLast(visible)):this.sheet;
+      this.data.sheets=remaining;
+      this.data.active=remaining.indexOf(active);
+      this.data.rules=this.data.rules.filter(rule=>rule.sheet!==sheet.name);
+      this.reset();
     }
   }
   return {Book,coord,ref,col,range,money};

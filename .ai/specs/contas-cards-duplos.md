@@ -2,9 +2,9 @@
 
 Cabeçalhos B guardam cardModel {id UUID v4, type: dual, view: planned|actual,
 preservePlanned/preserveActual: bool[12]}. Metadados rows[linha].cardAreas[id]
-guardam a área (planned/actual). Quando já há dados realizados na conversão,
-linhas anteriores recebem both, preservando os dados nas duas visões exclusivas;
-nomes dessas contas permanecem compartilhados, com valores próprios por coluna.
+guardam a área (planned/actual). Na primeira conversão, contas com dados em
+ambas as colunas recebem both. Contas de uma só coluna entram na área
+correspondente, e contas novas vazias ficam no Previsto.
 Cards sem modelo são únicos. Metadados acompanham shift, delete e transfer;
 cópias de cards recebem IDs próprios e suas linhas são reassociadas.
 
@@ -17,7 +17,13 @@ com área both mantêm o cálculo original por coluna para evitar dupla contagem
 Subtotais duplos somam filhos diretos por área, sem contar descendentes duas vezes.
 Fórmulas personalizadas do Previsto são preservadas; a conversão confere seus
 totais antes/depois e faz rollback em divergência. Converter para único reúne
-linhas e remove a vinculação de área desse card, preservando cards aninhados.
+linhas. O identificador anterior fica em singleCardAreaId para recuperar
+as áreas ao converter de volta, inclusive após salvar e recarregar.
+
+Tipo do card separa Organização das linhas, Totais da linha principal e
+Colunas dos itens por mês. A linha principal pode ter uma coluna sem alterar
+as mesclagens dos itens. A opção de acompanhar a área aberta exibe o subtotal
+dessa área e oferece controles para alternar entre Previsto e Realizado.
 
 O + e Expandir todos abrem diretamente no Previsto, inclusive depois de fechar
 no Realizado. Sem dropdown ou diálogo de escolha. Uma área por card; azul

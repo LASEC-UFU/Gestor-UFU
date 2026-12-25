@@ -20,6 +20,8 @@ def fixture():
         113:'Saldo Restante',114:'Contas do Posto',115:'Contas da Jayne'}
     headers = [6,7,19,20,32,36,42,48,52,58,63,69,78,113]
     cells = {f'C{row}':{'v':name,'s':0} for row,name in names.items()}
+    for row in (4,5):
+        cells[f'C{row}']['custom'] = {'fg':'#ffffff'}
     for row in headers:
         cells[f'B{row}'] = {'v':'+','s':0}
     identity = '26e565da-2bd0-4a74-ad76-e7a974feac7b'
@@ -83,11 +85,18 @@ with sync_playwright() as p:
         return page.locator(f'[data-r="{row}"][data-c="{col}"]')
 
     red, green, neutral = 'rgb(175, 35, 58)', 'rgb(8, 103, 71)', 'rgb(83, 99, 122)'
-    assert color(header, 'backgroundColor') == 'rgb(255, 230, 217)'
+    assert color(cell(4,3)) == color(cell(5,3)) == color(cell(113,3)) == 'rgb(62, 56, 128)'
+    assert color(header, 'backgroundColor') == 'rgb(255, 255, 255)'
+    assert color(header, 'borderBottomWidth') == '1px'
+    assert color(header, 'borderTopWidth') == '0px'
+    assert header.bounding_box()['height'] < 55
+    assert color(cell(19,6), 'backgroundImage') == 'none'
     january = page.locator('[data-finance-month="0"]')
     february = page.locator('[data-finance-month="1"]')
     categories = page.locator('.account-heading')
-    assert len({color(el, 'backgroundImage') for el in [january, february, categories]}) == 3
+    assert all(color(el, 'backgroundImage') == 'none' for el in [january, february, categories])
+    assert all(color(el, 'backgroundColor') == 'rgb(0, 0, 0)' and color(el) == 'rgb(255, 255, 255)'
+               for el in page.locator('.finance-month-head > td').all())
     bands = page.locator('.account-band').all()
     assert len(bands) == 3
     assert len({color(el, 'backgroundColor') for el in bands}) == 1
@@ -102,7 +111,7 @@ with sync_playwright() as p:
     assert color(cell(20,5)) == red  # literal value
     assert color(cell(5,5)) == green
     assert color(cell(5,6)) == neutral
-    assert color(cell(19,5), 'backgroundColor') == 'rgb(198, 216, 255)'
+    assert color(cell(19,5), 'backgroundColor') == 'rgb(240, 243, 251)'
     cell(19,5).hover()
     assert color(cell(19,5)) == red
     output = ROOT / 'build/contas-finance-ui'
@@ -121,7 +130,7 @@ with sync_playwright() as p:
     toolbar.locator('#search').clear()
     page.locator('[data-r="19"][data-c="6"]').click()
     assert page.evaluate('book.cardModel(19).view') == 'actual'
-    assert color(cell(19,6), 'backgroundColor') == 'rgb(181, 231, 225)'
+    assert color(cell(19,6), 'backgroundColor') == 'rgb(237, 246, 244)'
     assert color(cell(19,6)) == red
     assert cell(78,5).get_attribute('data-finance-period') == 'actual'
     assert 'Descritivo do Cartão' in page.locator('#grid').inner_text()
@@ -239,10 +248,10 @@ with sync_playwright() as p:
         assert toggle.evaluate('''el => {
             const {x,y,width,height} = el.getBoundingClientRect();
             return [0.35,0.5,0.7].every(offset =>
-                document.elementFromPoint(x+width*offset,y+height/2) === el);
+                el.contains(document.elementFromPoint(x+width*offset,y+height/2)));
         }''')
         toggle.click()
-        assert toggle.inner_text() == '+'
+        assert toggle.get_by_role('button',name='Expandir card').get_attribute('aria-expanded') == 'false'
         assert cell(37,3).count() == 0
         toggle.click()
         assert cell(37,3).is_visible()
@@ -289,5 +298,31 @@ with sync_playwright() as p:
     mobile.locator('#tabs').get_by_role('button', name='Abrir a aba financeira 2026.', exact=True).tap()
     assert mobile.evaluate('book.sheet.name') == '2026'
     assert not mobile_errors, mobile_errors
+    # Right-clicking an inactive tab duplicates that tab, not the one on screen.
+    tabs=page.locator('#tabs')
+    def tab(name):
+        return tabs.get_by_role('button',name=f'Abrir a aba financeira {name}.',exact=True)
+    tab('2027').click(button='right')
+    page.get_by_role('menuitem',name='Nova aba…',exact=True).click()
+    page.get_by_label('Nome da nova aba').fill('2028')
+    page.get_by_role('button',name='Criar aba',exact=True).click()
+    assert page.evaluate('book.sheet.name')=='2028'
+    assert page.evaluate('book.cell(19,3).v')==''
+    tab('2027').click(button='right')
+    page.get_by_role('menuitem',name='Duplicar aba…',exact=True).click()
+    page.get_by_role('button',name='Duplicar aba',exact=True).click()
+    assert page.evaluate('book.sheet.name')=='2027 (cópia)'
+    assert page.evaluate('book.cell(19,3).v')=='Despesas do Mês'
+    tab('2027 (cópia)').click(button='right')
+    page.get_by_role('menuitem',name='Apagar aba…',exact=True).click()
+    page.get_by_role('button',name='Cancelar',exact=True).click()
+    assert tab('2027 (cópia)').is_visible()
+    tab('2027 (cópia)').click(button='right')
+    page.get_by_role('menuitem',name='Apagar aba…',exact=True).click()
+    page.get_by_role('button',name='Apagar aba',exact=True).click()
+    assert tab('2027 (cópia)').count()==0
+    page.keyboard.press('Control+z')
+    assert tab('2027 (cópia)').is_visible()
+    assert not errors,errors
     browser.close()
     print('PASS: painel financeiro, composição, tipos, menus, edição, navegação, clipboard, cards e persistência.')

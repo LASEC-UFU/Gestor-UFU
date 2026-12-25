@@ -150,6 +150,47 @@ with sync_playwright() as p:
     assert page.locator('#modal').is_hidden()
     page.wait_for_timeout(50)
     assert page.locator('.cell-notes-panel').evaluate('(el)=>{const p=el.getBoundingClientRect(),g=document.getElementById("grid").getBoundingClientRect();return p.left>=g.left && p.right<=g.right;}')
+    # Format a legacy white title from the same panel and save the style as one edit.
+    page.locator('#grid').focus();page.keyboard.press('Escape')
+    page.evaluate("""()=>{book.edit(4,3,'Balanço Geral','Observação',{fg:'#ffffff'});render()}""")
+    balance=cell(3,4)
+    balance.dblclick()
+    panel=page.locator('.cell-notes-panel')
+    alignment=panel.get_by_role('group',name='Alinhamento')
+    font_size=panel.get_by_label('Tamanho da fonte (pt)',exact=True)
+    field=panel.locator('[data-note-cell-content]')
+    original_size=balance.evaluate('(node)=>getComputedStyle(node).fontSize')
+    assert field.evaluate('(node)=>getComputedStyle(node).color')=='rgb(62, 56, 128)'
+    panel.get_by_role('button',name='Cor do texto',exact=True).click()
+    page.locator('#colorPalette [data-color="#0070c0"]').click()
+    alignment.get_by_role('radio',name='Centralizado').locator('..').click()
+    assert field.evaluate('(node)=>getComputedStyle(node).textAlign')=='center'
+    assert field.evaluate('(node)=>getComputedStyle(node).color')=='rgb(0, 112, 192)'
+    assert panel.locator('[data-note-field=raw]').evaluate('(node)=>getComputedStyle(node).color')=='rgb(0, 112, 192)'
+    assert balance.evaluate('(node)=>getComputedStyle(node).color')=='rgb(62, 56, 128)'
+    font_size.fill('4')
+    panel.get_by_role('button',name='Salvar',exact=True).click()
+    assert 'entre 6 e 72 pt' in page.locator('#notice').inner_text()
+    assert balance.evaluate('(node)=>getComputedStyle(node).fontSize')==original_size
+    font_size.fill('18')
+    assert field.evaluate('(node)=>getComputedStyle(node).fontSize')=='24px'
+    assert panel.locator('[data-note-field=raw]').evaluate('(node)=>getComputedStyle(node).fontSize')=='24px'
+    assert balance.evaluate('(node)=>getComputedStyle(node).fontSize')==original_size
+    panel.get_by_role('button',name='Salvar',exact=True).click()
+    assert balance.evaluate('(node)=>getComputedStyle(node).color')=='rgb(0, 112, 192)'
+    assert balance.evaluate('(node)=>getComputedStyle(node).textAlign')=='center'
+    assert balance.evaluate('(node)=>getComputedStyle(node).fontSize')=='24px'
+    assert page.evaluate('book.cell(4,3).custom.size')==18
+    assert page.evaluate('book.cell(4,3).note')=='Observação'
+    alignment.get_by_role('radio',name='À direita').press('Space')
+    font_size.fill('26')
+    panel.get_by_role('button',name='Fechar',exact=True).click()
+    page.locator('[data-note-decision=discard]').click()
+    assert balance.evaluate('(node)=>getComputedStyle(node).textAlign')=='center'
+    assert balance.evaluate('(node)=>getComputedStyle(node).fontSize')=='24px'
+    page.keyboard.press('Control+z')
+    assert balance.evaluate('(node)=>getComputedStyle(node).color')=='rgb(62, 56, 128)'
+    assert balance.evaluate('(node)=>getComputedStyle(node).fontSize')==original_size
     assert not errors,errors
     output=ROOT/'build/unified-editor-ui';output.mkdir(parents=True,exist_ok=True)
     page.mouse.move(10,5)

@@ -9,10 +9,16 @@ import 'contas_commands.dart';
 class ContasPanelDocument {
   const ContasPanelDocument._();
 
-  static Future<String> editor() async {
+  static Future<String> editor({bool nativeToolbar = false}) async {
     final html = await rootBundle.loadString('assets/contas/editor.html');
     final engine = await rootBundle.loadString('assets/contas/engine.js');
-    return html.replaceFirst('/*ENGINE*/', engine);
+    final document = html.replaceFirst('/*ENGINE*/', engine);
+    return nativeToolbar
+        ? document.replaceFirst(
+            '<html lang="pt-BR">',
+            '<html lang="pt-BR" data-contas-native-toolbar>',
+          )
+        : document;
   }
 
   static Future<String> consultation(KeyValueStore store) async {

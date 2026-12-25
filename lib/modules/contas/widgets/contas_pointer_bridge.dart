@@ -3,6 +3,7 @@ import 'dart:ffi' hide Size;
 import 'package:ffi/ffi.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HardwareKeyboard;
 import 'package:win32/win32.dart'
     show
         GetDoubleClickTime,
@@ -17,6 +18,7 @@ class ContasPointerBridge extends StatefulWidget {
     super.key,
     required this.child,
     required this.onDoubleTap,
+    this.onMouse,
     this.doubleClickInterval,
     this.onDiagnostic,
     this.isForegroundApp,
@@ -24,6 +26,7 @@ class ContasPointerBridge extends StatefulWidget {
 
   final Widget child;
   final void Function(Offset position, Size viewport) onDoubleTap;
+  final void Function(String phase, Offset position, Size viewport)? onMouse;
   final Duration? doubleClickInterval;
   final ValueChanged<Map<String, Object?>>? onDiagnostic;
   final bool Function()? isForegroundApp;
@@ -64,6 +67,9 @@ class _ContasPointerBridgeState extends State<ContasPointerBridge>
       });
 
   void _reset() {
+    if (_down?.kind == PointerDeviceKind.mouse) {
+      widget.onMouse?.call('cancel', Offset.zero, Size.zero);
+    }
     _down = null;
     _previous = null;
     _moved = false;
@@ -106,8 +112,27 @@ class _ContasPointerBridgeState extends State<ContasPointerBridge>
         }
         _down = event;
         _moved = false;
+        final keys = HardwareKeyboard.instance;
+        if (event.kind == PointerDeviceKind.mouse &&
+            !keys.isShiftPressed &&
+            !keys.isControlPressed &&
+            !keys.isMetaPressed) {
+          widget.onMouse?.call(
+            'down',
+            event.localPosition,
+            constraints.biggest,
+          );
+        }
       },
       onPointerMove: (event) {
+        if (_down?.pointer == event.pointer &&
+            event.kind == PointerDeviceKind.mouse) {
+          widget.onMouse?.call(
+            'move',
+            event.localPosition,
+            constraints.biggest,
+          );
+        }
         if (_down?.pointer == event.pointer &&
             (event.localPosition - _down!.localPosition).distance > _slop) {
           _moved = true;
@@ -127,6 +152,9 @@ class _ContasPointerBridgeState extends State<ContasPointerBridge>
         _trace('up', event);
         final down = _down;
         if (down == null || down.pointer != event.pointer) return;
+        if (down.kind == PointerDeviceKind.mouse) {
+          widget.onMouse?.call('up', event.localPosition, constraints.biggest);
+        }
         _down = null;
         if (_moved ||
             (event.localPosition - down.localPosition).distance > _slop ||

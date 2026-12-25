@@ -36,6 +36,37 @@ test('converter card que já tem realizado preserva ambas as colunas em visões 
  b.openCard(6,'actual');assert.ok(b.visibleRows().includes(8));assert.ok(b.cellEditable(8,5));assert.ok(b.cellEditable(8,6));b.applyAnnotatedValue(8,6,'-9.00 - 01/01 - Pago - 01/01','-9');assert.equal(b.value(6,6),-9);assert.equal(b.value(6,5),-100);
  b.setCardType(6,'single');assert.equal(b.value(6,6),-9);assert.ok(b.cell(8,6).note);
 });
+test('conversão distingue contas previstas, realizadas e compartilhadas em card com mesclagens',()=>{
+ const b=fixture();
+ b.sheet.merges.push('E10:F10');
+ b.edit(11,6,-12);
+ const totals=[b.value(6,5),b.value(6,6)];
+ b.setCardColumns(6,'original','active');
+ b.setCardType(6,'dual');
+ b.openCard(6,'actual');
+ assert.equal(b.cardColumns(6),'actual');
+ assert.equal(b.cardColumns(10),undefined);
+ assert.ok(!b.visibleRows().includes(10));
+ assert.ok(b.visibleRows().includes(11));
+ assert.ok(b.sheet.merges.includes('E10:F10'));
+ assert.deepEqual([b.value(6,5),b.value(6,6)],totals);
+ b.openCard(6,'planned');
+ assert.ok(b.visibleRows().includes(10));
+ assert.ok(b.visibleRows().includes(11));
+});
+test('voltar a Previsto/Realizado recupera a área original sem inserir outra linha vazia',()=>{
+ const b=fixture();b.setCardType(6,'dual');b.openCard(6,'actual');
+ b.applyAnnotatedValue(12,5,'','-11');
+ const end=b.panelRange(6).end;
+ b.setCardType(6,'single');
+ assert.ok(b.visibleRows().includes(12));
+ const restored=new C.Book(JSON.parse(JSON.stringify(b.data)));
+ restored.setCardType(6,'dual');restored.openCard(6,'actual');
+ assert.equal(restored.panelRange(6).end,end);
+ assert.equal(restored.cardArea(12,6),'actual');
+ assert.equal(restored.value(6,5),-100);
+ assert.equal(restored.value(6,6),-11);
+});
 test('copiar ano conserva tipos e áreas com identidades próprias',()=>{
  const b=fixture();b.setCardType(6,'dual');const id=b.cardModel(6).id;b.openCard(6,'actual');b.applyAnnotatedValue(12,6,'','-11');b.cloneSheet('2028');assert.notEqual(b.cardModel(6).id,id);assert.equal(b.value(6,5),-100);assert.equal(b.value(6,6),-11);assert.equal(b.cardArea(12,6),'actual');b.data.active=0;assert.equal(b.cardModel(6).id,id);assert.equal(b.value(6,6),-11);
 });
