@@ -96,6 +96,12 @@ e zero em cor neutra, inclusive em fórmulas, totais e na soma da seleção.
 O menu ⋯ no nome do card permite renomear, escolher Categoria visual, converter
 o tipo, inserir conta e excluir o card com confirmação. A categoria visual é
 independente dos cálculos e da organização Único/Previsto/Realizado.
+Em Tipo do card…, Colunas por mês permite exibir apenas Previsto, apenas
+Realizado ou as duas colunas, independentemente da organização das linhas.
+A outra coluna continua disponível nas fórmulas e volta a aparecer ao escolher
+Duas colunas — mostrar Previsto e Realizado. Essa opção desfaz as mesclagens
+horizontais de pares do mesmo mês nas linhas do card. Mesclagens que abrangem
+mais de um mês ou mais de uma linha continuam a ser respeitadas.
 Importar extrato fica no topo; Mais opções reúne arquivo, edição, organização,
 classificação e visualização. Editar e formatar abre a barra de valor/fórmula,
 cores, alinhamento e mesclagem; ela não fica permanentemente na tela.
@@ -216,8 +222,9 @@ para duplo mantém as linhas existentes no Previsto e cria uma linha vazia para 
 Realizado. Se já havia dados realizados, as contas existentes aparecem nas duas
 visões exclusivas, com nomes compartilhados e valores independentes por coluna.
 Converter para Único reúne as linhas das duas áreas sem apagá-las.
-No duplo, clicar no + expande diretamente no Previsto, sem menu ou diálogo.
-Mesmo após fechar no Realizado, reabrir volta ao Previsto. O − recolhe. O nome da área
+No duplo, clicar na seta para a direita expande diretamente no Previsto.
+Mesmo após fechar no Realizado, reabrir volta ao Previsto. A seta para baixo
+recolhe. O nome da área
 fica no cabeçalho. Botão direito > Abrir Previsto / Abrir Realizado troca a área.
 Expandir todos abre os cards no Previsto e nunca mostra as duas áreas do mesmo card.
 Previsto tem destaque azul; Realizado, turquesa. As duas colunas mensais da área
@@ -242,6 +249,9 @@ O simples nome de uma conta dentro do Previsto não a torna destino do Realizado
 Não inventar comandos de conversão nem mover dados entre áreas por coincidência
 de nome. Os números de linha mudam; localize os registros pelo nome e pela área.
 
+O menu da linha ou do card oferece Mover para cima e Mover para baixo quando
+existe um vizinho visível no mesmo nível. Um card leva suas contas, inclusive
+quando expandido. A operação preserva as áreas e pode ser desfeita.
 Clique na alça ⋮ à esquerda para selecionar a linha inteira com bordas azuis;
 arrastar pelas alças ou Shift+clique seleciona várias linhas. Se o card estiver
 recolhido, selecionar seu número inclui também todas as linhas internas.
@@ -308,6 +318,12 @@ alterar um valor de item limpa esse cálculo e passa a usar os itens. Descriçã
 parcela ou observação sozinhas preservam o cálculo existente. Fórmulas usam o
 motor restrito da planilha (SUM, SUMIF, ABS, ROUND, MIN, MAX, referências e
 aritmética); expressão inválida/circular impede salvar sem mudar os dados.
+Na aba atual, use =serviços.janeiro.previsto ou =serviços.janeiro.realizado.
+Troque espaços por sublinhados, como em internet_residencial.janeiro.realizado.
+Para nomes repetidos, inclua o card, como em despesas.mensalidade.janeiro.previsto.
+O campo de referência ao lado da fórmula mostra o nome que pode ser copiado.
+As referências por nome ficam vinculadas à célula quando a fórmula é salva,
+e fórmulas com endereços do Excel continuam funcionando.
 Não use JavaScript nem prometa suportar toda função de Excel.
 O cabeçalho
 Valor/Descrição/Parcela/Total aparece uma única vez. Passar o mouse no indicador

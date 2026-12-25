@@ -17,6 +17,125 @@ function fixture(){
  return new Book({sheets:[sheet,other],active:0,styles:[{}],rules:[{pattern:'rubrica',row:7,sheet:'2027'}]});
 }
 function rowOf(b,name){return Number(Object.entries(b.sheet.cells).find(([k,c])=>/^C\d+$/.test(k)&&c.v===name)[0].slice(1));}
+test('mover um card inteiro para dentro e retirar preserva saldo, notas e mesclagens',()=>{
+ const b=fixture(),original=JSON.stringify(b.data);
+ b.checkpoint();
+ const nested=b.moveCard(16,32,'inside'),parent=rowOf(b,'Despesas do Mês');
+ assert.equal(b.sheet.panelParents[nested],parent);
+ assert.equal(b.value(parent,5),-80);
+ assert.equal(b.value(5,5),20);
+ assert.throws(()=>b.moveCard(parent,nested,'inside'),/fora do card/);
+ const moved=b.moveCard(nested,parent,'after');
+ assert.equal(b.panelBounds(moved),null);
+ assert.equal(b.value(moved,5),-50);
+ assert.equal(b.value(rowOf(b,'Despesas do Mês'),5),-30);
+ assert.equal(b.value(5,5),20);
+ assert.match(b.cell(7,5).note,/Rubrica/);
+ assert.ok(b.sheet.merges.includes('C7:D7'));
+ b.undo();assert.equal(JSON.stringify(b.data),original);
+});
+test('reposiciona um card antes de outro sem recolher a origem expandida',()=>{
+ const b=fixture();
+ const moved=b.moveCard(28,6,'before');
+ assert.equal(moved,6);
+ assert.equal(b.panelBounds(moved),null);
+ assert.ok(b.visibleRows().includes(moved+1));
+ assert.equal(b.cell(moved+1,3).v,'Remuneração');
+ assert.equal(b.value(5,5),20);
+});
+test('arrasta uma linha para um subcard, para o pai e para o nível principal',()=>{
+ const b=fixture();
+ b.edit(5,5,'=E6+E28+E16+E32');
+ const balance=b.value(5,5);
+ b.moveCard(16,32,'inside');
+ let row=b.moveAccountRow(rowOf(b,'Conta 7'),rowOf(b,'Descontos UFU'),'inside');
+ assert.equal(b.panelBounds(row).start,rowOf(b,'Descontos UFU'));
+ assert.equal(b.value(rowOf(b,'Descontos UFU'),5),10);
+ assert.equal(b.value(rowOf(b,'Rendimentos UFU'),5),30);
+ assert.equal(b.value(5,5),balance);
+ row=b.moveAccountRow(row,rowOf(b,'Descontos UFU'),'after');
+ assert.equal(b.panelBounds(row).start,rowOf(b,'Despesas do Mês'));
+ assert.equal(b.value(5,5),balance);
+ row=b.moveAccountRow(row,rowOf(b,'Despesas do Mês'),'after');
+ assert.equal(b.panelBounds(row),null);
+ assert.equal(b.value(5,5),balance);
+ assert.equal(b.value(row,5),60);
+ assert.match(b.cell(row,5).note,/Rubrica/);
+ assert.ok(b.sheet.merges.includes('C'+row+':D'+row));
+ assert.equal(b.sheet.rows[row].height,22);
+ const reloaded=new Book(JSON.parse(JSON.stringify(b.data)));
+ assert.equal(reloaded.panelBounds(row),null);
+ assert.equal(reloaded.value(5,5),balance);
+});
+test('arrasta antes de outra conta e herda a área ativa ao soltar dentro de um card duplo',()=>{
+ const b=fixture();
+ let row=b.moveAccountRow(rowOf(b,'Conta 7'),rowOf(b,'Outros'),'before');
+ assert.equal(b.cell(row+1,3).v,'Outros');
+ let destination=rowOf(b,'Despesas do Mês');
+ b.setCardType(destination,'dual');
+ b.openCard(destination,'actual');
+ row=b.moveAccountRow(row,destination,'inside');
+ destination=rowOf(b,'Despesas do Mês');
+ assert.equal(b.panelBounds(row).start,destination);
+ assert.equal(b.cardArea(row,destination),'actual');
+ assert.equal(b.value(destination,6),60);
+});
+test('linha movida entre cards novos não é contada duas vezes quando há espaçadores vazios',()=>{
+ const b=fixture();
+ const origin=b.addPanel('Origem teste',['Conta teste','Outra conta teste'],'#fff','#172033');
+ const destination=b.addPanel('Destino teste',['Conta vizinha'],'#fff','#172033');
+ b.edit(origin+1,5,27);
+ const balance=b.value(5,5);
+ const moved=b.moveAccountRow(origin+1,destination,'inside');
+ assert.equal(b.value(rowOf(b,'Origem teste'),5),0);
+ assert.equal(b.value(rowOf(b,'Destino teste'),5),27);
+ assert.equal(b.value(moved,5),27);
+ assert.equal(b.value(5,5),balance);
+ const outside=b.moveAccountRow(moved,rowOf(b,'Destino teste'),'after');
+ assert.equal(b.panelBounds(outside),null);
+ assert.equal(b.value(rowOf(b,'Destino teste'),5),0);
+ assert.equal(b.value(5,5),balance);
+});
+test('mover para um destino com soma parcial preserva a fórmula customizada e o saldo',()=>{
+ const b=fixture();
+ b.edit(32,5,'=SUM(E33:E34)');
+ const nested=b.moveCard(16,32,'inside'),parent=rowOf(b,'Despesas do Mês');
+ assert.equal(b.sheet.panelParents[nested],parent);
+ assert.equal(b.value(parent,5),-30);
+ assert.equal(b.value(nested,5),-50);
+ assert.equal(b.value(5,5),20);
+});
+test('mover para cima ou para baixo preserva cards expandidos, suas contas e referências',()=>{
+ const b=fixture();b.toggle(6);b.checkpoint();
+ assert.equal(b.moveRow(7,'down',b.visibleRows()),8);
+ assert.equal(b.cell(7,3).v,'Conta 8');
+ assert.match(b.cell(8,5).note,/Rubrica/);
+ assert.deepEqual(b.sheet.merges,['C8:D8']);
+ assert.equal(b.value(6,5),90);
+ assert.equal(b.moveRow(28,'down',b.visibleRows()),36);
+ const income=rowOf(b,'Receita do Mês'),expense=rowOf(b,'Despesas do Mês');
+ assert.equal(expense,28);
+ assert.equal(b.panelBounds(income+1).start,income);
+ assert.equal(b.value(income,5),100);
+ assert.equal(b.value(expense,5),-30);
+ assert.equal(b.value(5,5),20);
+ assert.equal(b.value(6,5,b.data.sheets[1]),90);
+ b.undo();assert.equal(rowOf(b,'Receita do Mês'),28);
+});
+
+test('reordenar contas na área ativa preserva linhas de ambas as áreas e o card pai',()=>{
+ const b=fixture();b.setCardType(6,'dual');b.openCard(6,'planned');
+ const model=b.cardModel(6);
+ const actual=b.panelRange(6).end-1;
+ b.sheet.rows[7].cardAreas[model.id]='both';
+ b.edit(actual,6,35);
+ b.moveRow(7,'down',b.visibleRows());
+ assert.equal(b.sheet.rows[8].cardAreas[model.id],'both');
+ assert.equal(b.sheet.rows[actual].cardAreas[model.id],'actual');
+ assert.equal(b.value(6,5),90);
+ assert.equal(b.value(6,6),35);
+ assert.ok(!b.visibleRows().includes(actual));
+});
 test('card 6 substitui remuneração 29; card 16 entra antes de Crédito, com expansão aninhada e totais',()=>{
  const b=fixture();const initial=JSON.stringify(b.data);b.checkpoint();
  const one=b.transferRows(b.rowBlock(6),29,'replace',true);

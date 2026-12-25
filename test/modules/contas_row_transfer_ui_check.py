@@ -64,6 +64,142 @@ with sync_playwright() as p:
     number(target+1).click();page.locator('[data-note-decision=discard]').click()
     assert page.locator('.cell-notes-panel').count()==0
     assert page.evaluate('rowSelection.first')==target+1
+    number(target).click(button='right')
+    page.get_by_role('menuitem',name='Mover para baixo',exact=True).click()
+    assert page.evaluate('(r)=>book.cell(r,3).v',target)=='Crédito'
+    assert page.evaluate('(r)=>book.cell(r+1,3).v',target)=='Rubrica 1'
+    assert page.evaluate('selection[0]')==target+1
+    number(target+1).click(button='right')
+    page.get_by_role('menuitem',name='Mover para cima',exact=True).click()
+    assert page.evaluate('(r)=>book.cell(r,3).v',target)=='Rubrica 1'
+    page.keyboard.press('Control+z')
+    assert page.evaluate('(r)=>book.cell(r+1,3).v',target)=='Rubrica 1'
+    # Move an expanded card from the left handle without cutting or replacing a line.
+    child=find('Rendimentos UFU')
+    number(child).click()
+    page.get_by_role('menuitem',name='Mover card…',exact=True).click()
+    modal=page.locator('#modal')
+    modal.get_by_role('radio',name='Dentro do card de destino',exact=True).locator('..').click()
+    modal.get_by_role('radio',name='Despesas do Mês',exact=True).locator('..').click()
+    modal.get_by_role('button',name='Mover',exact=True).click()
+    child=find('Rendimentos UFU')
+    expenses=find('Despesas do Mês')
+    assert page.evaluate('([c,p])=>book.sheet.panelParents[c]===p',[child,expenses])
+    assert page.evaluate('(r)=>book.value(r,5)',child)==90
+    assert number(child+1).is_visible()
+    number(child).press('Enter')
+    page.get_by_role('menuitem',name='Retirar do card pai',exact=True).click()
+    child=find('Rendimentos UFU')
+    assert page.evaluate('(r)=>book.panelBounds(r)===null',child)
+    assert page.evaluate('(r)=>book.value(r,5)',child)==90
+    page.keyboard.press('Control+z')
+    child=find('Rendimentos UFU')
+    assert page.evaluate('([c,p])=>book.sheet.panelParents[c]===p',[child,expenses])
+    # Move with a real pointer gesture, using the top, middle and bottom of a card.
+    page.evaluate('window.contasNativePointerBridge=true')
+    def drag_card(origin,destination,fraction,release=True):
+        handle=number(find(origin))
+        label=page.locator(f'[data-r="{find(destination)}"][data-c="3"]')
+        label.scroll_into_view_if_needed()
+        start=handle.bounding_box()
+        finish=label.bounding_box()
+        page.mouse.move(start['x']+start['width']/2,start['y']+start['height']/2)
+        page.mouse.down()
+        page.mouse.move(finish['x']+finish['width']/2,finish['y']+finish['height']*fraction,steps=10)
+        if release:
+            page.mouse.up()
+    drag_card('Rendimentos UFU','Despesas do Mês',0.87,False)
+    assert page.locator('#cardDropLabel').inner_text()=='Depois de Despesas do Mês'
+    page.mouse.up()
+    child=find('Rendimentos UFU')
+    assert page.evaluate('(r)=>book.panelBounds(r)===null',child)
+    assert page.evaluate('(r)=>book.value(r,5)',child)==90
+    drag_card('Rendimentos UFU','Receita do Mês',0.14)
+    assert find('Rendimentos UFU') < find('Receita do Mês')
+    drag_card('Rendimentos UFU','Receita do Mês',0.5)
+    child=find('Rendimentos UFU')
+    parent=find('Receita do Mês')
+    assert page.evaluate('([c,p])=>book.sheet.panelParents[c]===p',[child,parent])
+    drag_card('Rendimentos UFU','Despesas do Mês',0.5,False)
+    assert page.locator('#cardDropLabel').inner_text()=='Dentro de Despesas do Mês'
+    page.keyboard.press('Escape')
+    page.mouse.up()
+    assert page.locator('#cardDropLabel').count()==0
+    assert page.evaluate('([c,p])=>book.sheet.panelParents[c]===p',[child,parent])
+    page.keyboard.press('Control+z')
+    assert page.evaluate('(r)=>book.panelBounds(r)===null',find('Rendimentos UFU'))
+    # The grid follows the pointer near the edge while it is held down.
+    page.locator('#grid').evaluate("(grid)=>grid.style.maxHeight='240px'")
+    handle=number(find('Rendimentos UFU')).bounding_box()
+    grid=page.locator('#grid').bounding_box()
+    initial_scroll=page.locator('#grid').evaluate('(grid)=>grid.scrollTop')
+    page.mouse.move(handle['x']+handle['width']/2,handle['y']+handle['height']/2)
+    page.mouse.down()
+    page.mouse.move(grid['x']+140,grid['y']+grid['height']-7,steps=5)
+    page.wait_for_function("(top)=>document.getElementById('grid').scrollTop>top",arg=initial_scroll)
+    page.keyboard.press('Escape')
+    page.mouse.up()
+    assert page.locator('#cardDropLabel').count()==0
+    # The Windows relay keeps the drag active even if WebView sends a move
+    # without the pressed-button flag or loses DOM focus.
+    page.evaluate("""()=> {
+      document.documentElement.setAttribute('data-contas-native-toolbar','');
+      document.getElementById('grid').style.maxHeight='';
+      document.body.classList.remove('inspector-open');
+      window.runContasToolbarAction('inspectorButton');
+    }""")
+    assert page.locator('.finance-navigation').is_hidden()
+    assert page.locator('#formulaBar').is_visible()
+    page.evaluate("window.runContasToolbarAction('inspectorButton')")
+    child=find('Rendimentos UFU');expenses=find('Despesas do Mês')
+    start=number(child).bounding_box()
+    end=page.locator(f'[data-r="{expenses}"][data-c="3"]').bounding_box()
+    def native_pointer(phase,box):
+        point=[phase,box['x']+box['width']/2,box['y']+box['height']/2]
+        page.evaluate("([phase,x,y])=>window.contasCardPointer({phase,x,y,width:innerWidth,height:innerHeight})",point)
+    native_pointer('down',start)
+    native_pointer('move',end)
+    page.evaluate("window.dispatchEvent(new MouseEvent('mousemove',{buttons:0}));window.dispatchEvent(new Event('blur'))")
+    assert page.locator('#cardDropLabel').inner_text()=='Dentro de Despesas do Mês'
+    native_pointer('up',end)
+    child=find('Rendimentos UFU');expenses=find('Despesas do Mês')
+    assert page.evaluate('([c,p])=>book.sheet.panelParents[c]===p',[child,expenses])
+    def native_drag_row(name,target,fraction,preview):
+        origin=number(find(name)).bounding_box()
+        target_cell=page.locator(f'[data-r="{find(target)}"][data-c="3"]')
+        target_cell.scroll_into_view_if_needed()
+        destination=target_cell.bounding_box()
+        destination['y']+=destination['height']*(fraction-0.5)
+        native_pointer('down',origin)
+        native_pointer('move',destination)
+        assert page.locator('#cardDropLabel').inner_text()==preview
+        native_pointer('up',destination)
+        return find(name)
+    debit=native_drag_row('Débito','Rendimentos UFU',0.5,'Dentro de Rendimentos UFU')
+    assert page.evaluate('([r,p])=>book.panelBounds(r).start===p',[debit,find('Rendimentos UFU')])
+    debit=native_drag_row('Débito','Rendimentos UFU',0.87,'Depois de Rendimentos UFU')
+    assert page.evaluate('([r,p])=>book.panelBounds(r).start===p',[debit,find('Despesas do Mês')])
+    debit=native_drag_row('Débito','Despesas do Mês',0.87,'Depois de Despesas do Mês')
+    assert page.evaluate('(r)=>book.panelBounds(r)===null',debit)
+    debit=native_drag_row('Débito','Crédito',0.25,'Antes de Crédito')
+    assert debit+1==find('Crédito')
+    assert page.evaluate('([r,p])=>book.panelBounds(r).start===p',[debit,find('Despesas do Mês')])
+    # A regular WebView press still works if Flutter cancels its relay.
+    handle=number(debit)
+    end_cell=page.locator('#grid tr.finance-row').last
+    end_cell.scroll_into_view_if_needed()
+    start=handle.bounding_box()
+    grid=page.locator('#grid').bounding_box()
+    end=end_cell.bounding_box()
+    outside_y=end['y']+end['height']+12
+    assert outside_y<grid['y']+grid['height']
+    page.mouse.move(start['x']+start['width']/2,start['y']+start['height']/2)
+    page.mouse.down()
+    page.evaluate("window.contasCardPointer({phase:'cancel'})")
+    page.mouse.move(grid['x']+220,outside_y,steps=10)
+    assert page.locator('#cardDropLabel').inner_text()=='Fora dos cards'
+    page.mouse.up()
+    assert page.evaluate('(r)=>book.panelBounds(r)===null',find('Débito'))
     assert not errors,errors
     output=ROOT/'build/row-transfer-ui';output.mkdir(parents=True,exist_ok=True)
     page.screenshot(path=str(output/'linhas-cards.png'))
