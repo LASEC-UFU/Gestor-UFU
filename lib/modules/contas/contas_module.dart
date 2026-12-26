@@ -331,6 +331,59 @@ sinal negativo e em rendimento positivo, conforme a convenção da pasta.
   compra de R\$ 36 no mesmo estabelecimento permanece independente quando
   tiver outro identificador comprovado.
 
+### Estrutura de lançamento por item (modelo da aba 2027)
+
+Antes de lançar, compare a aba de destino com o modelo atual de 2027 por nomes,
+áreas e metadados; os números das linhas mudam. Preserve a disposição externa:
+Receita do Mês, Despesas do Mês, Balanço do Mês e Balanço Geral. Dentro de
+Despesas do Mês, as categorias podem variar conforme os documentos do ano.
+Não copie os valores de 2027 para outro ano nem preencha seu Realizado enquanto
+planningPolicy.plannedOnly for true.
+
+- No Previsto exclusivo, cada card interno e seus itens mostram uma única
+  coluna por mês: presentationColumns e presentationHeaderColumns = planned.
+  O valor fica na primeira posição do par mensal (E, H, K...); a segunda fica
+  vazia e a apresentação cobre o par. Confira mesclagens antes de alterar.
+  entryLayoutPolicy.plannedMonthlyColumns = 1 registra essa preferência da aba.
+  Eventuais Crédito/Débito podem reunir as parcelas do mês na nota do Previsto,
+  mantendo uma linha técnica e um id por parcela. Não descarte previsões já feitas.
+- No Realizado por item, cada mês tem descrição à esquerda e valor à direita
+  (janeiro E/F, fevereiro H/I, até dezembro AL/AM). São dois campos do mesmo
+  lançamento, não duas colunas Previsto/Realizado. rows[linha] usa
+  entryLayout = description-value e entryArea = actual. Em card duplo,
+  cardAreas[idDoPai] deve ser actual. Não crie both para novos lançamentos.
+- A descrição visível mensal deve coincidir com a descrição da única nota
+  técnica da célula de valor. Uma compra, rubrica ou parcela ocupa um par
+  mensal livre. A coluna C pode ficar vazia como no modelo: não repita nela uma
+  descrição genérica para todas as compras do mês. Meses diferentes podem usar
+  a mesma linha física com ocorrências independentes.
+- Procure o id antes de escolher um espaço. Reutilize o par da ocorrência
+  existente. Para nova ocorrência, use um par mensal vazio ou insira uma linha
+  dentro do card correto e confira os metadados da área. Não sobrescreva os
+  outros meses daquela linha. Não acumule dezenas de compras numa única nota
+  do Realizado nem lance compras no subtotal do card.
+- O cabeçalho do card interno do Realizado mostra um único subtotal por mês,
+  mas seus itens mantêm descrição/valor. presentationColumns = both nos itens;
+  presentationHeaderColumns escolhe a coluna que contém a fórmula real do
+  subtotal (actual se estiver em F/I..., planned se estiver em E/H...).
+  Não mude esse seletor sem conferir a fórmula. O cabeçalho principal de
+  Despesas do Mês conserva os totais Previsto e Realizado.
+- Proventos entram em Rendimentos UFU e descontos na área Realizado de
+  Descontos UFU, também por rubrica e mês. O nome sozinho não identifica a
+  área. Para notas diretas via ferramenta, grave juntos descrição visível e
+  nota de valor, preservando id, data, parcela, banco e tipo. Pela interface,
+  editar a descrição visível ou a Descrição do editor mantém ambas sincronizadas
+  nas linhas description-value. Preserve a descrição personalizada na releitura.
+- Itens de extrato ainda não conciliados permanecem em Conferência bancária,
+  identificados e fora dos totais de despesas (excludeFromTotals no marcador
+  do card). Saldos, transferências e pagamentos de fatura não viram novas
+  despesas por estarem no extrato. Compare totais classificados separadamente.
+- Ao conferir: cada nota do Realizado por item deve conter exatamente uma
+  ocorrência; descrição visível e nota devem coincidir; soma das ocorrências
+  deve igualar os subtotais. Compare antes/depois por mês, área, id e centavos,
+  além de conferir que nenhum item previsto foi contado de novo no Realizado.
+  Uma releitura idêntica deve gerar zero inclusões. Preserve estilos e fórmulas.
+
 ### Gravar e conferir
 
 - Em cards Únicos, o mês m usa as colunas 5+3×(m−1) para Previsto e

@@ -231,6 +231,10 @@ Rend./Desc. Eventuais. No crédito, o Realizado segue o mês do pagamento da
 fatura. No Previsto parcelado, confira todos os meses e acrescente só as
 parcelas que faltarem, identificadas como 01/10, 02/10 e assim por diante.
 Receber um arquivo autoriza análise, e a gravação exige pedido de preenchimento.
+Na estrutura por itens, o Previsto interno tem uma coluna mensal; no Realizado,
+cada ocorrência tem descrição e valor próprios no par mensal, com uma única
+nota técnica na célula de valor. Confira entryLayoutPolicy e as áreas dos cards
+na skill contas antes de escolher a célula; não agregue compras no subtotal.
 Preserve a descrição escolhida pelo usuário junto à
 identidade técnica da anotação, para a releitura reconhecer a mesma ocorrência.
 Use contas.importarExtrato ao importar OFX, CSV ou PDF de extrato para a fila

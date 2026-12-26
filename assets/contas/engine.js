@@ -82,7 +82,12 @@ const Contas = (() => {
       if(owner===undefined)return undefined;
       const marker=this.cell(owner,2,s);
       const layout=row===owner?(marker.presentationHeaderColumns||marker.presentationColumns):marker.presentationColumns;
-      return layout==='active'?(marker.cardModel?.view||'planned'):layout;
+      if(layout)return layout==='active'?(marker.cardModel?.view||'planned'):layout;
+      if(s.entryLayoutPolicy?.plannedMonthlyColumns===1){
+        const scopes=this.cardScopes(row,s),parent=scopes[scopes.length-1];
+        if(parent!==undefined&&this.cardArea(row,parent,s)==='planned')return 'planned';
+      }
+      return layout;
     }
     formulaNames(s) {
       if(this.namedReferenceCache.has(s))return this.namedReferenceCache.get(s);
@@ -154,7 +159,8 @@ const Contas = (() => {
     cellArea(row,column,s=this.sheet) {
       if(this.balanceRole(row,s))return null;
       const scopes=this.cardScopes(row,s),start=scopes[scopes.length-1];
-      if(start===undefined||s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]==='both')return null;
+      if(start===undefined)return s.rows?.[row]?.entryLayout==='description-value'?s.rows[row].entryArea||null:null;
+      if(s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]==='both')return null;
       return this.cardArea(row,start,s);
     }
     cellEditable(row,column,s=this.sheet) {
@@ -184,7 +190,7 @@ const Contas = (() => {
         const start=Number(key.slice(1)),rows=this.directCardRows(start,s);
         for(let m=0;m<12;m++)for(let offset=0;offset<2;offset++){
           if((offset===0?marker.cardModel.preservePlanned:marker.cardModel.preserveActual)?.[m])continue;
-          const c=5+3*m+offset,kind=offset?'actual':'planned',children=rows.filter(r=>this.areaContains(r,start,kind,s)),cell={...this.cell(start,c,s)};
+          const c=5+3*m+offset,kind=offset?'actual':'planned',children=rows.filter(r=>!this.cell(r,2,s).excludeFromTotals&&this.areaContains(r,start,kind,s)),cell={...this.cell(start,c,s)};
           const terms=children.map(r=>s.rows?.[r]?.cardAreas?.[marker.cardModel.id]==='both'||this.cardModel(r,s)?.type==='dual'?ref(r,c):ref(r,5+3*m)+':'+ref(r,6+3*m));
           cell.f=terms.length?'SUM('+terms.join(',')+')':'0';delete cell.emptyRowFormula;s.cells[ref(start,c)]=cell;
         }
@@ -279,7 +285,21 @@ const Contas = (() => {
     checkpoint() { this.undoStack.push(JSON.stringify(this.data)); if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[]; }
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
-    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
+    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;this.syncEntryDescription(r,c);if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
+    syncEntryDescription(row,column) {
+      if(this.sheet.rows?.[row]?.entryLayout!=='description-value'||column<5||column>39||(column-5)%3===2)return;
+      const first=column-(column-5)%3,left=this.cell(row,first),right=this.cell(row,first+1);
+      const lines=String(right.note||'').split(/\r?\n/).filter(line=>line.trim());
+      if(lines.length!==1||left.f)return;
+      const item=this.parseNotes(lines[0])[0];
+      if(!item)return;
+      if(column===first){
+        if(typeof left.v!=='string'||!left.v.trim())return;
+        this.sheet.cells[ref(row,first+1)]={...right,note:this.noteLine({...item,description:left.v.trim()})};
+      }else{
+        this.sheet.cells[ref(row,first)]={...left,v:item.description};
+      }
+    }
     balanceRole(row,s=this.sheet) {
       const saved=s.rows?.[row]?.balanceRole;
       if(saved==='general'||saved==='monthly')return saved;
@@ -824,6 +844,11 @@ const Contas = (() => {
     setEmptyPanelRow(row,s=this.sheet,copyRow=row) {
       const copy=(column,value)=>{const old=this.cell(copyRow,column,s);s.cells[ref(row,column)]={v:value,s:old.s||0,...(old.custom?{custom:{...old.custom}}:{})};};
       copy(2,'');copy(3,'');copy(4,'');for(let month=0;month<12;month++){copy(5+month*3,0);copy(6+month*3,0);copy(7+month*3,'');}
+      const layout=s.rows?.[copyRow]?.entryLayout||this.cell(copyRow,2,s).entryLayout;
+      if(layout==='description-value'){
+        s.rows??={};s.rows[row]??={};s.rows[row].entryLayout=layout;s.rows[row].entryArea=s.rows[copyRow]?.entryArea||'actual';
+        for(let month=0;month<12;month++){s.cells[ref(row,5+month*3)].v='';s.cells[ref(row,6+month*3)].v='';}
+      }
       s.panelEmptyRows=[...new Set([...(s.panelEmptyRows||[]),row])];
     }
     ensurePanelRows() {
