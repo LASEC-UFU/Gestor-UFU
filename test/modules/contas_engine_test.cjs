@@ -113,3 +113,48 @@ test('ano somente Previsto não traz saldo do ano anterior ao Realizado',()=>{
  const restored=new Book(JSON.parse(JSON.stringify(b.data)));
  assert.equal(restored.value(4,6),'');
 });
+
+test('reordenar abas mantém a ativa e referências por nome, com desfazer',()=>{
+ const b=create(),first=b.sheet;
+ b.addSheet('Oculta');b.sheet.hidden=true;
+ b.addSheet('2028');const last=b.sheet;
+ b.edit(7,5,"='2027'!E7");
+ b.checkpoint();
+ assert.equal(b.reorderSheet(last,first,'before'),true);
+ assert.deepEqual(b.data.sheets.map(s=>s.name),['2028','2027','Oculta']);
+ assert.equal(b.sheet,last);
+ assert.equal(b.value(7,5),10);
+ b.undo();
+ assert.deepEqual(b.data.sheets.map(s=>s.name),['2027','Oculta','2028']);
+ assert.equal(b.sheet.name,'2028');
+ assert.equal(b.value(7,5),10);
+ assert.equal(b.reorderSheet(b.sheet,b.data.sheets[1],'after'),false);
+ assert.throws(()=>b.reorderSheet(b.sheet,{},'before'));
+});
+
+test('planejamento sem saldo de abertura mantém o início zerado ao reabrir',()=>{
+ const b=create();
+ b.sheet.cells.AL4={v:100};
+ b.sheet.cells.AM4={v:200};
+ b.cloneSheet('2028',true);
+ b.sheet.planningPolicy={plannedOnly:true,carryOpeningBalance:false};
+ b.edit(4,5,"=E5+'2027'!AL4");
+ b.edit(4,6,"=F5+'2027'!AM4");
+ const restored=new Book(JSON.parse(JSON.stringify(b.data)));
+ assert.equal(restored.value(4,5),0);
+ assert.equal(restored.value(4,6),'');
+});
+
+test('linha compartilhada mantém Previsto e Realizado pelas colunas ao trocar de área',()=>{
+ const b=create();
+ b.setCardType(6,'dual');
+ const model=b.cardModel(6);
+ assert.equal(b.sheet.rows[7].cardAreas[model.id],'both');
+ for(const area of ['planned','actual']){
+  b.openCard(6,area);
+  assert.equal(b.cellArea(7,5),null);
+  assert.equal(b.cellArea(7,6),null);
+  assert.equal(b.projectsFrom(7,5),true);
+  assert.equal(b.projectsFrom(7,6),false);
+ }
+});

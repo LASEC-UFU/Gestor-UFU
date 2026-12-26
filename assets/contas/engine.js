@@ -153,7 +153,9 @@ const Contas = (() => {
     rowAreaVisible(row,s=this.sheet) { return this.cardScopes(row,s).every(start=>this.cardArea(row,start,s)===(this.cardModel(start,s).view||'planned')); }
     cellArea(row,column,s=this.sheet) {
       if(this.balanceRole(row,s))return null;
-      const scopes=this.cardScopes(row,s),start=scopes[scopes.length-1];return start===undefined?null:this.cardArea(row,start,s);
+      const scopes=this.cardScopes(row,s),start=scopes[scopes.length-1];
+      if(start===undefined||s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]==='both')return null;
+      return this.cardArea(row,start,s);
     }
     cellEditable(row,column,s=this.sheet) {
       if(column<5||column>39||(column-5)%3===2)return true;
@@ -316,10 +318,21 @@ const Contas = (() => {
     }
     copyPreviousMonth(r,c) {this.edit(r,c,this.previousMonthValue(r,c));}
     linkYearBalances() {
-      for(const sheet of this.data.sheets){if(!/^\d{4}$/.test(sheet.name))continue;const previous=this.data.sheets.find(s=>s.name===String(Number(sheet.name)-1));if(!previous)continue;
+      for(const sheet of this.data.sheets){
+        if(!/^\d{4}$/.test(sheet.name))continue;
         const {general=4,monthly=5}=this.balanceRows(sheet);
-        const {general:previousGeneral=4}=this.balanceRows(previous);
         if(monthly===general)continue;
+        if(sheet.planningPolicy?.carryOpeningBalance===false){
+          for(const c of [5,6]){
+            const key=ref(general,c);
+            sheet.cells[key]={...(sheet.cells[key]||{s:0}),v:'',f:ref(monthly,c)};
+          }
+          delete sheet.openingBalanceSource;
+          continue;
+        }
+        const previous=this.data.sheets.find(s=>s.name===String(Number(sheet.name)-1));
+        if(!previous)continue;
+        const {general:previousGeneral=4}=this.balanceRows(previous);
         for(const c of sheet.planningPolicy?.plannedOnly?[5]:[5,6]){
           const key=ref(general,c);
           sheet.cells[key]={...(sheet.cells[key]||{s:0,v:''}),f:`${ref(monthly,c)}+'${previous.name}'!${ref(previousGeneral,c+33)}`};
@@ -994,6 +1007,19 @@ const Contas = (() => {
       if(!trimmed||this.data.sheets.some(s=>s.name.toLowerCase()===trimmed.toLowerCase()))
         throw Error('Informe um nome de aba diferente dos nomes existentes.');
       return trimmed;
+    }
+    reorderSheet(source,target,position='before') {
+      const sheets=this.data.sheets;
+      if(!sheets.includes(source)||!sheets.includes(target)||!['before','after'].includes(position))throw Error('Escolha uma aba de destino válida.');
+      if(source===target)return false;
+      const active=this.sheet,from=sheets.indexOf(source);
+      let to=sheets.indexOf(target)+(position==='after'?1:0);
+      if(from<to)to--;
+      if(from===to)return false;
+      sheets.splice(from,1);
+      sheets.splice(to,0,source);
+      this.data.active=sheets.indexOf(active);
+      return true;
     }
     addSheet(name) {
       const sheet=Book.emptySheet(this.availableSheetName(name));

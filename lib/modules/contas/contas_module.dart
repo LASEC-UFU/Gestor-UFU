@@ -88,7 +88,9 @@ A tela é um painel financeiro, sem letras de colunas, números de linhas ou bar
 lateral permanente. Meses ficam lado a lado, com rolagem horizontal; contas e
 categorias ficam na vertical. No Windows, deslize a barra horizontal para mudar
 de mês. A busca aceita Enter e fica na mesma faixa dos comandos. As abas anuais
-ficam no rodapé.
+ficam no rodapé. Arraste uma aba para a esquerda ou para a direita para mudar
+a ordem; a aba ativa é mantida e Desfazer restaura a posição. Esc cancela o
+arraste. Rascunhos pendentes usam Salvar/Não salvar/Cancelar antes de mover.
 Novo card cria uma categoria Única ou Previsto/Realizado. Cada categoria visual
 tem sua cor: Saldos, Receitas, Despesas, Reservas ou Categoria. Cabeçalhos dos
 meses alternam índigo e azul-petróleo; a coluna de contas e categorias tem

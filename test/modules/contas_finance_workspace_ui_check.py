@@ -364,6 +364,63 @@ with sync_playwright() as p:
     assert tab('2027 (cópia)').count()==0
     page.keyboard.press('Control+z')
     assert tab('2027 (cópia)').is_visible()
+    # Reorder tabs with real mouse input, preserve the active year, and cancel with Esc.
+    page.evaluate('(data)=>loadBook(data)', fixture())
+    page.evaluate("()=>{book.addSheet('Outra');book.data.active=1;render();}")
+    def year_tab(name):
+        return page.locator('#tabs').get_by_role('button', name=f'Abrir a aba financeira {name}.', exact=True)
+    def sheet_order():
+        return page.evaluate('book.data.sheets.map(sheet=>sheet.name)')
+    unchanged = page.evaluate('JSON.stringify(Object.fromEntries(book.data.sheets.map(sheet=>[sheet.name,sheet.cells])))')
+    source = year_tab('2027').bounding_box()
+    destination = year_tab('2026').bounding_box()
+    page.mouse.move(source['x']+source['width']/2,source['y']+source['height']/2)
+    page.mouse.down()
+    page.mouse.move(destination['x']+2,destination['y']+destination['height']/2,steps=8)
+    assert page.locator('#sheetDropLabel').inner_text() == 'Antes de 2026'
+    page.mouse.up()
+    assert sheet_order() == ['2027','2026','Outra']
+    assert page.evaluate('book.sheet.name') == '2027'
+    page.keyboard.press('Control+z')
+    assert sheet_order() == ['2026','2027','Outra']
+    page.keyboard.press('Control+y')
+    assert sheet_order() == ['2027','2026','Outra']
+    # Native WebView relay can reorder without receiving DOM pointer events.
+    page.evaluate("document.documentElement.setAttribute('data-contas-native-toolbar','')")
+    source = year_tab('2027').bounding_box()
+    destination = year_tab('Outra').bounding_box()
+    points = [(source['x']+source['width']/2,source['y']+source['height']/2),
+              (destination['x']+destination['width']-2,destination['y']+destination['height']/2)]
+    for phase,point in [('down',points[0]),('move',points[1]),('up',points[1])]:
+        page.evaluate("([phase,x,y])=>contasCardPointer({phase,x,y,width:innerWidth,height:innerHeight})",[phase,*point])
+    assert sheet_order() == ['2026','Outra','2027']
+    assert page.evaluate('book.sheet.name') == '2027'
+    source = year_tab('2027').bounding_box()
+    destination = year_tab('2026').bounding_box()
+    page.mouse.move(source['x']+source['width']/2,source['y']+source['height']/2)
+    page.mouse.down()
+    page.mouse.move(destination['x']+2,destination['y']+destination['height']/2,steps=6)
+    page.keyboard.press('Escape')
+    assert page.locator('#sheetDropLabel').count() == 0
+    page.mouse.up()
+    assert sheet_order() == ['2026','Outra','2027']
+    page.evaluate("document.documentElement.removeAttribute('data-contas-native-toolbar')")
+    # Resolve a dirty editor before changing the order.
+    cell(5,3).dblclick()
+    page.locator('.cell-notes-panel').get_by_label('Tamanho da fonte (pt)').fill('16')
+    source = year_tab('2027').bounding_box()
+    destination = year_tab('2026').bounding_box()
+    page.mouse.move(source['x']+source['width']/2,source['y']+source['height']/2)
+    page.mouse.down()
+    page.mouse.move(destination['x']+2,destination['y']+destination['height']/2,steps=6)
+    page.mouse.up()
+    page.locator('[data-note-decision="cancel"]').click()
+    assert sheet_order() == ['2026','Outra','2027']
+    page.locator('.cell-notes-panel').get_by_role('button', name='Fechar', exact=True).click()
+    page.locator('[data-note-decision="discard"]').click()
+    actual = page.evaluate('JSON.stringify(Object.fromEntries(book.data.sheets.map(sheet=>[sheet.name,sheet.cells])))')
+    assert json.loads(actual) == json.loads(unchanged)
+
     # Apply a manual color to a negative calculated total through the inline editor.
     page.evaluate('(data)=>loadBook(data)', fixture())
     page.evaluate("""()=>{

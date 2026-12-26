@@ -88,7 +88,11 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
 .card-view-controls{display:inline-flex;gap:2px;margin-left:6px;vertical-align:middle}
 .card-view-toggle{border:0;background:transparent;padding:2px 4px;color:#52637c;font-size:10px}
 .card-view-toggle[aria-pressed="true"]{background:#edf1f8;color:#2b4a78}
-#tabs button[aria-haspopup="menu"]{white-space:nowrap}
+#tabs button[aria-haspopup="menu"]{white-space:nowrap;cursor:grab;touch-action:pan-x}
+#tabs .sheet-drop-before{box-shadow:inset 3px 0 #5266bc}
+#tabs .sheet-drop-after{box-shadow:inset -3px 0 #5266bc}
+.sheet-dragging #tabs,.sheet-dragging #tabs button{cursor:grabbing!important}
+#sheetDropLabel{position:fixed;z-index:1200;pointer-events:none;max-width:220px;padding:6px 10px;border-radius:6px;background:#172d4b;color:#fff;font-size:12px}
 .dialog-choices{min-width:0;margin:0 0 12px;padding:0;border:0}
 .dialog-choices legend{padding:0;margin-bottom:5px;font-weight:600}
 .dialog-choices-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,255px),1fr));gap:5px}
@@ -1184,6 +1188,10 @@ function finishCardDrag(x,y,native=false){
 window.contasCardPointer=point=>{
  if(!document.documentElement.hasAttribute('data-contas-native-toolbar'))return;
  if(point.phase==='cancel'){
+  if(sheetDrag){
+   sheetDrag.nativePressed=false;
+   if(!sheetDrag.domPressed){sheetDrag.cancelled=true;clearSheetDragPreview(sheetDrag);sheetDrag=null;}
+  }
   // A WebView press can outlive a cancelled Flutter gesture when focus shifts.
   if(cardDrag)cardDrag.nativePressed=false;
   if(cardDrag&&!cardDrag.domPressed){clearCardDropPreview(cardDrag);cardDrag=null;}
@@ -1191,7 +1199,19 @@ window.contasCardPointer=point=>{
  }
  if(!book||!(point.width>0)||!(point.height>0))return;
  const x=point.x*innerWidth/point.width,y=point.y*innerHeight/point.height;
+ if(sheetDrag&&point.phase!=='down'){
+  if(point.phase==='move')updateSheetDrag(x,y);
+  else if(point.phase==='up'){updateSheetDrag(x,y);finishSheetDrag(x,y);}
+  return;
+ }
  if(point.phase==='down'){
+  const tab=document.elementFromPoint(x,y)?.closest('#tabs [data-sheet-index]');
+  if(tab&&!document.querySelector('dialog[open]')){
+   const sheet=book.data.sheets[Number(tab.dataset.sheetIndex)];
+   if(sheetDrag?.sheet===sheet)sheetDrag.nativePressed=true;
+   else startSheetDrag(sheet,x,y);
+   return;
+  }
   if(formatBrush||document.querySelector('dialog[open]'))return;
   const handle=document.elementFromPoint(x,y)?.closest('#grid [data-move-handle]');
   if(handle&&handle.getBoundingClientRect().bottom-y>6){
@@ -1518,15 +1538,122 @@ function showSheetMenu(sheet,tab,x,y){
  menu.style.top=Math.max(8,Math.min((y||bounds.top)-size.height-4,innerHeight-size.height-8))+'px';
  menu.querySelector('button').focus();
 }
+let sheetDrag=null,sheetClickSuppressedUntil=0;
+function sheetDropAt(state){
+ const tabs=$('tabs'),box=tabs.getBoundingClientRect();
+ if(state.x<box.left||state.x>box.right||state.y<box.top||state.y>box.bottom)return null;
+ const buttons=[...tabs.querySelectorAll('[data-sheet-index]')];
+ const button=document.elementFromPoint(state.x,state.y)?.closest('#tabs [data-sheet-index]')||
+  buttons.find(tab=>state.x<tab.getBoundingClientRect().right)||buttons.at(-1);
+ if(!button)return null;
+ const target=book.data.sheets[Number(button.dataset.sheetIndex)];
+ if(target===state.sheet)return null;
+ const rect=button.getBoundingClientRect();
+ return {target,button,position:state.x<rect.left+rect.width/2?'before':'after'};
+}
+function clearSheetDragPreview(state){
+ cancelAnimationFrame(state.frame);
+ state.marker?.classList.remove('sheet-drop-before','sheet-drop-after');
+ state.label?.remove();
+ document.body.classList.remove('sheet-dragging');
+}
+function startSheetDrag(sheet,x,y,domPressed=false){
+ if(consultation||sheetDrag||!book)return;
+ sheetDrag={sheet,book,revision:notesRevision,startX:x,startY:y,x,y,domPressed,nativePressed:!domPressed};
+}
+function paintSheetDrop(state){
+ const drop=sheetDropAt(state);
+ state.marker?.classList.remove('sheet-drop-before','sheet-drop-after');
+ state.drop=drop;state.marker=drop?.button;
+ drop?.button.classList.add('sheet-drop-'+drop.position);
+ state.label.textContent=drop?(drop.position==='before'?'Antes de ':'Depois de ')+drop.target.name:'Arraste até a posição da aba';
+ state.label.style.left=Math.max(8,Math.min(state.x+12,innerWidth-230))+'px';
+ state.label.style.top=Math.max(8,state.y-42)+'px';
+}
+function scrollWhileDraggingSheet(state){
+ if(sheetDrag!==state||!state.active||state.cancelled)return;
+ const tabs=$('tabs'),box=tabs.getBoundingClientRect();
+ if(state.y>=box.top&&state.y<=box.bottom){
+  const delta=state.x<box.left+28?-6:state.x>box.right-28?6:0;
+  if(delta){tabs.scrollLeft+=delta;paintSheetDrop(state);}
+ }
+ state.frame=requestAnimationFrame(()=>scrollWhileDraggingSheet(state));
+}
+function updateSheetDrag(x,y){
+ const state=sheetDrag;
+ if(!state||state.cancelled)return;
+ if(book!==state.book||notesRevision!==state.revision){clearSheetDragPreview(state);sheetDrag=null;return;}
+ state.x=x;state.y=y;
+ if(!state.active){
+  if(Math.hypot(x-state.startX,y-state.startY)<6)return;
+  state.active=true;
+  closePanelRowMenu();hideHoverTooltip();
+  document.body.classList.add('sheet-dragging');
+  state.label=document.createElement('div');state.label.id='sheetDropLabel';state.label.setAttribute('role','status');
+  document.body.appendChild(state.label);
+  scrollWhileDraggingSheet(state);
+ }
+ paintSheetDrop(state);
+}
+function finishSheetDrag(x,y){
+ const state=sheetDrag;
+ if(!state)return;
+ const valid=book===state.book&&notesRevision===state.revision;
+ const drop=state.active&&!state.cancelled&&valid?sheetDropAt({...state,x,y}):null;
+ clearSheetDragPreview(state);sheetDrag=null;
+ if(!state.active&&!state.cancelled)return;
+ sheetClickSuppressedUntil=performance.now()+250;
+ if(!drop)return;
+ settleCellNotes(()=>{
+  if(book!==state.book||!book.data.sheets.includes(state.sheet)||!book.data.sheets.includes(drop.target))return;
+  const from=book.data.sheets.indexOf(state.sheet),target=book.data.sheets.indexOf(drop.target);
+  const to=target+(drop.position==='after'?1:0)-(from<target+(drop.position==='after'?1:0)?1:0);
+  if(from===to)return;
+  const ok=mutate(()=>{book.reorderSheet(state.sheet,drop.target,drop.position);rowClipboard=null;});
+  if(ok){
+   const index=book.data.sheets.indexOf(state.sheet);
+   $('tabs').querySelector('[data-sheet-index="'+index+'"]')?.focus({preventScroll:true});
+   status('Ordem das abas atualizada. Use Desfazer para restaurar.');
+  }
+ });
+}
+$('tabs').addEventListener('mousedown',event=>{
+ if(consultation||event.button!==0||event.shiftKey||event.ctrlKey||event.metaKey)return;
+ const tab=event.target.closest('[data-sheet-index]');
+ if(!tab||!book)return;
+ const sheet=book.data.sheets[Number(tab.dataset.sheetIndex)];
+ event.preventDefault();
+ if(sheetDrag?.sheet===sheet)sheetDrag.domPressed=true;
+ else startSheetDrag(sheet,event.clientX,event.clientY,true);
+});
+window.addEventListener('mousemove',event=>{
+ if(sheetDrag&&(event.buttons&1))updateSheetDrag(event.clientX,event.clientY);
+});
+window.addEventListener('mouseup',event=>{
+ if(event.button!==0||!sheetDrag?.domPressed)return;
+ updateSheetDrag(event.clientX,event.clientY);
+ finishSheetDrag(event.clientX,event.clientY);
+});
+document.addEventListener('keydown',event=>{
+ if(event.key!=='Escape'||!sheetDrag?.active)return;
+ event.preventDefault();event.stopImmediatePropagation();
+ sheetDrag.cancelled=true;clearSheetDragPreview(sheetDrag);
+},true);
+window.addEventListener('blur',()=>{
+ if(sheetDrag&&!sheetDrag.nativePressed){sheetDrag.cancelled=true;clearSheetDragPreview(sheetDrag);}
+});
 function renderSheetTabs(){
  const tabs=$('tabs');tabs.replaceChildren();
  book.data.sheets.forEach((sheet,index)=>{
   if(sheet.name==='BDados'||sheet.hidden)return;
   const button=document.createElement('button');button.type='button';button.textContent=sheet.name;
   button.className=index===book.data.active?'active':'';
+  button.dataset.sheetIndex=String(index);
+  button.ondragstart=event=>event.preventDefault();
   button.setAttribute('aria-label','Abrir a aba financeira '+sheet.name+'.');
-  setTooltip(button,consultation?'Abrir a aba '+sheet.name:'Abrir a aba '+sheet.name+'. Botão direito para ver opções.');
+  setTooltip(button,consultation?'Abrir a aba '+sheet.name:'Abrir a aba '+sheet.name+'. Arraste para mudar a ordem. Botão direito para ver opções.');
   button.onclick=()=>{
+   if(performance.now()<sheetClickSuppressedUntil||sheetDrag?.active)return;
    if(index===book.data.active)return;
    settleCellNotes(()=>{cellNotes=null;book.data.active=index;book.reset();render();persist();moveCellWithNotes(...selection);});
   };
