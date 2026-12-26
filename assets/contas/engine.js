@@ -320,7 +320,7 @@ const Contas = (() => {
         const {general=4,monthly=5}=this.balanceRows(sheet);
         const {general:previousGeneral=4}=this.balanceRows(previous);
         if(monthly===general)continue;
-        for(const c of [5,6]){
+        for(const c of sheet.planningPolicy?.plannedOnly?[5]:[5,6]){
           const key=ref(general,c);
           sheet.cells[key]={...(sheet.cells[key]||{s:0,v:''}),f:`${ref(monthly,c)}+'${previous.name}'!${ref(previousGeneral,c+33)}`};
         }

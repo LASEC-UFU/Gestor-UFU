@@ -99,3 +99,17 @@ test('colapso de painéis, cores e desfazer/refazer',()=>{const b=create();b.che
 test('cores condicionais mudam com o tipo e com valores negativos',()=>{const b=create();b.sheet.cf=[{ranges:'E7:E8',type:'expression',formula:['$B7="D"'],style:{bg:'#ff0000'},priority:1},{ranges:'E7:E8',type:'cellIs',operator:'lessThan',formula:['0'],style:{fg:'#ff0000'},priority:2}];b.reset();assert.equal(b.style(8,5).bg,'#ff0000');assert.equal(b.style(7,5).bg,undefined);b.edit(7,2,'D');b.edit(7,5,-1);assert.equal(b.style(7,5).fg,'#ff0000');assert.equal(b.style(7,5).bg,'#ff0000');});
 test('OFX SGML/XML, deduplicação e classificação lembrada',()=>{const b=create();const text='<OFX><ORG>Banco\n<ACCTID>001\n<STMTTRN><TRNTYPE>DEBIT\n<DTPOSTED>20270110\n<TRNAMT>-12.99\n<FITID>abc\n<MEMO>Mercado\n</STMTTRN></OFX>';assert.equal(b.importOfx(text).added,1);assert.equal(b.importOfx(text).duplicates,1);b.classify(0,7,true);assert.equal(b.value(7,5),-12.99);assert.equal(b.data.rules.length,1);assert.equal(b.importOfx(text.replace('abc','def')).added,1);assert.equal(b.data.pending.length,0);});
 test('CSV com aspas, moeda brasileira e data',()=>{const b=create();const csv='data;valor;descricao;id\n10/01/2027;-12,99;"Compra; mercado";a\n';assert.equal(b.importCsv(csv).added,1);assert.equal(b.data.pending[0].description,'Compra; mercado');assert.equal(b.data.pending[0].amount,-1299);assert.equal(b.importCsv(csv).duplicates,1);assert.throws(()=>b.importCsv('data;valor;descricao\n31/02/2027;10;X'));});
+
+test('ano somente Previsto não traz saldo do ano anterior ao Realizado',()=>{
+ const b=create();
+ b.sheet.cells.AL4={v:100};
+ b.sheet.cells.AM4={v:200};
+ b.cloneSheet('2028',true);
+ b.sheet.planningPolicy={plannedOnly:true};
+ b.edit(4,6,'');
+ b.linkYearBalances();
+ assert.equal(b.value(4,5),100);
+ assert.equal(b.value(4,6),'');
+ const restored=new Book(JSON.parse(JSON.stringify(b.data)));
+ assert.equal(restored.value(4,6),'');
+});

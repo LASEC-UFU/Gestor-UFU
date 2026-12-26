@@ -155,6 +155,16 @@ PDF usa origem, data, valor e descrição como chave aproximada.
 
 ## Como o agente deve lançar holerites, cartão e extratos
 
+### Regra de planejamento da aba
+
+Antes de lançar, confira sheets[índice].planningPolicy. Quando plannedOnly for
+true, grave ou atualize somente o Previsto da aba. Isso vale também para parcelas
+futuras já contratadas. Mantenha o Realizado sem lançamentos e aguarde nova
+instrução explícita para preenchê-lo. Reaproveite o id de cada parcela para
+atualizar valor ou descrição sem duplicação. Esta regra específica da aba tem
+precedência sobre os destinos padrão de Realizado descritos abaixo. Uma
+autorização de limpeza de um ano não se estende aos demais anos da pasta.
+
 ### Receber, identificar e preparar
 
 1. Carregue a skill contas e consulte list_commands. Receber um arquivo autoriza
