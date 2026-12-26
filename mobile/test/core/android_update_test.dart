@@ -21,6 +21,11 @@ Map<String, Object?> release({
   'prerelease': prerelease,
   'assets': [
     {'name': _asset, 'state': 'uploaded', 'browser_download_url': url},
+    {
+      'name': '$_asset.sha256',
+      'state': 'uploaded',
+      'browser_download_url': '$url.sha256',
+    },
   ],
 };
 
@@ -60,7 +65,7 @@ void main() {
     prompt.start();
     await tester.pumpAndSettle();
     expect(find.text('Atualização disponível'), findsOneWidget);
-    expect(find.text('Baixar APK'), findsOneWidget);
+    expect(find.text('Baixar e atualizar'), findsOneWidget);
     await tester.tap(find.text('Mais tarde'));
     await tester.pumpAndSettle();
     prompt.didChangeAppLifecycleState(AppLifecycleState.resumed);

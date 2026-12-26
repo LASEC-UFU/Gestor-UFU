@@ -132,6 +132,8 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Abrir menu'));
+      await tester.pumpAndSettle();
       await tester.tap(find.text('Agente'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

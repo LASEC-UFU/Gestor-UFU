@@ -4,6 +4,7 @@ import '../../core/machines/machine_profile.dart';
 import '../../core/session/machine_session_manager.dart';
 import '../../remote_api.dart';
 import 'scan_pairing_page.dart';
+import '../security/local_lock_gate.dart';
 
 final class MachineHub extends StatefulWidget {
   const MachineHub({super.key, required this.homeBuilder, this.onCheckUpdates});
@@ -179,11 +180,12 @@ final class _MachineHubState extends State<MachineHub> {
     } catch (_) {
       _error = 'Falha ao encerrar a conexão anterior. Tente novamente.';
     }
-    if (mounted)
+    if (mounted) {
       setState(() {
         _selected = null;
         _legacy = false;
       });
+    }
   }
 
   Future<void> _remove(MachineProfile profile) async {
@@ -262,6 +264,7 @@ final class _MachineHubState extends State<MachineHub> {
       appBar: AppBar(
         title: const Text('Meus computadores'),
         actions: [
+          const LocalSecurityButton(),
           if (widget.onCheckUpdates != null)
             IconButton(
               onPressed: widget.onCheckUpdates,

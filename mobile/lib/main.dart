@@ -21,6 +21,9 @@ import 'features/agent/agent_activity.dart';
 import 'features/contas/contas_panel.dart';
 import 'core/command_form_values.dart';
 import 'core/updates/android_update_prompt.dart';
+import 'core/security/local_app_lock.dart';
+import 'features/security/local_lock_gate.dart';
+import 'features/navigation/module_shell.dart';
 import 'core/network/remote_socket.dart';
 import 'package:gestor_remote_core/remote_file_contract.dart';
 
@@ -49,6 +52,7 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
   final _navigator = GlobalKey<NavigatorState>();
   final _messenger = GlobalKey<ScaffoldMessengerState>();
   AndroidUpdatePrompt? _updates;
+  final _lock = LocalAppLock();
 
   @override
   void initState() {
@@ -62,6 +66,7 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
   @override
   void dispose() {
     _updates?.dispose();
+    _lock.dispose();
     super.dispose();
   }
 
@@ -152,6 +157,9 @@ class _GestorRemoteAppState extends State<GestorRemoteApp> {
     theme: _theme(Brightness.light),
     darkTheme: _theme(Brightness.dark),
     themeMode: _themeMode,
+    builder: (context, child) => Platform.isAndroid
+        ? LocalLockGate(lock: _lock, child: child ?? const SizedBox.shrink())
+        : child ?? const SizedBox.shrink(),
     home: MachineHub(
       onCheckUpdates: _updates?.checkManually,
       homeBuilder: (profile, api, switchMachine) => RemoteHomePage(
@@ -4245,36 +4253,91 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ),
   );
   @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget build(BuildContext context) => ModuleShell(
+    pageKey: '$_selectedTab:$_selectedModuleId',
+    computerName: widget.machineProfile?.displayName ?? 'Conexão anterior',
+    drawerActions: [
+      if (widget.onSwitchMachine != null)
+        ListTile(
+          leading: const Icon(Icons.swap_horiz),
+          title: const Text('Trocar computador'),
+          onTap: () {
+            Navigator.pop(context);
+            _switchMachine();
+          },
+        ),
+      if (_selectedTab == 3)
+        ListTile(
+          leading: const Icon(Icons.history),
+          title: Text(_conversationTitle),
+          subtitle: const Text('Conversas'),
+          onTap: _connected && !_sending
+              ? () {
+                  Navigator.pop(context);
+                  _showConversations();
+                }
+              : null,
+        ),
+      if (LocalLockScope.maybeOf(context) case final LocalAppLock lock) ...[
+        ListTile(
+          leading: const Icon(Icons.security_outlined),
+          title: const Text('Segurança do aplicativo'),
+          onTap: () {
+            Navigator.pop(context);
+            Navigator.push(
+              context,
+              MaterialPageRoute<void>(
+                builder: (_) => LocalSecurityPage(lock: lock),
+              ),
+            );
+          },
+        ),
+        ListTile(
+          leading: const Icon(Icons.lock_outline),
+          title: const Text('Bloquear aplicativo'),
+          onTap: () {
+            Navigator.pop(context);
+            lock.lock();
+          },
+        ),
+      ],
+      if (widget.onCheckUpdates != null)
+        ListTile(
+          leading: const Icon(Icons.system_update),
+          title: const Text('Verificar atualização do app'),
+          onTap: () {
+            Navigator.pop(context);
+            widget.onCheckUpdates!();
+          },
+        ),
+    ],
     backgroundColor: _selectedTab == 3
         ? AgentChatColors(context).background
         : null,
-    appBar: AppBar(
+    header: AppBar(
+      primary: false,
       backgroundColor: _selectedTab == 3
           ? AgentChatColors(context).background
           : null,
       foregroundColor: _selectedTab == 3 ? AgentChatColors(context).text : null,
-      leading: _selectedModuleId == null
-          ? Padding(
-              padding: const EdgeInsets.all(11),
-              child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [Color(0xff6c63ff), Color(0xff3d5afe)],
-                  ),
-                  borderRadius: BorderRadius.all(Radius.circular(12)),
-                ),
-                child: const Icon(
-                  Icons.auto_awesome_rounded,
-                  color: Colors.white,
-                  size: 20,
-                ),
-              ),
-            )
-          : IconButton(
-              onPressed: () => setState(() => _selectedModuleId = null),
-              icon: const Icon(Icons.arrow_back_rounded),
+      leadingWidth: _selectedModuleId == null ? 56 : 96,
+      leading: Builder(
+        builder: (context) => Row(
+          children: [
+            IconButton(
+              tooltip: 'Abrir menu',
+              onPressed: () => Scaffold.of(context).openDrawer(),
+              icon: const Icon(Icons.menu_rounded),
             ),
+            if (_selectedModuleId != null)
+              IconButton(
+                tooltip: 'Todos os módulos',
+                onPressed: () => setState(() => _selectedModuleId = null),
+                icon: const Icon(Icons.arrow_back_rounded),
+              ),
+          ],
+        ),
+      ),
       title: _selectedTab == 3
           ? PopupMenuButton<String>(
               enabled: _connected && !_sending,
@@ -4332,7 +4395,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
             icon: const Icon(Icons.history),
           ),
         PopupMenuButton<String>(
-          tooltip: 'Mais op??es',
+          tooltip: 'Mais opções',
           onSelected: (value) async {
             switch (value) {
               case 'theme':
@@ -4358,8 +4421,8 @@ class _RemoteHomePageState extends State<RemoteHomePage>
               value: 'audio',
               child: Text(
                 _speakResponses
-                    ? 'Desativar respostas em ?udio'
-                    : 'Ativar respostas em ?udio',
+                    ? 'Desativar respostas em áudio'
+                    : 'Ativar respostas em áudio',
               ),
             ),
             const PopupMenuItem(value: 'retry', child: Text('Reconectar')),
@@ -4379,44 +4442,6 @@ class _RemoteHomePageState extends State<RemoteHomePage>
     ),
     body: Column(
       children: [
-        if (widget.onSwitchMachine != null &&
-            MediaQuery.viewInsetsOf(context).bottom == 0)
-          Material(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
-              child: Row(
-                children: [
-                  const Icon(Icons.computer, size: 18),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      'Computador ativo: ${widget.machineProfile?.displayName ?? 'Conexao anterior'}',
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: 'Trocar computador',
-                    onPressed: _switchMachine,
-                    icon: const Icon(Icons.swap_horiz),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        if (_selectedTab == 3 && MediaQuery.viewInsetsOf(context).bottom == 0)
-          ListTile(
-            dense: true,
-            title: Text(
-              _conversationTitle,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: TextButton(
-              onPressed: _connected && !_sending ? _showConversations : null,
-              child: const Text('Conversas'),
-            ),
-          ),
         if (_connecting) const LinearProgressIndicator(minHeight: 2),
         if (!_connected || _error != null)
           Material(
@@ -4434,7 +4459,7 @@ class _RemoteHomePageState extends State<RemoteHomePage>
                   Expanded(
                     child: Text(
                       _error ??
-                          'Conecte ao computador Windows pelo FortiClient.',
+                          'Conecte a um dos seus computadores para continuar.',
                       style: const TextStyle(fontSize: 12),
                     ),
                   ),
@@ -4465,61 +4490,54 @@ class _RemoteHomePageState extends State<RemoteHomePage>
         if (_selectedTab == 3) _agentComposer(),
       ],
     ),
-    bottomNavigationBar: MediaQuery.viewInsetsOf(context).bottom > 0
-        ? null
-        : NavigationBar(
-            backgroundColor: _selectedTab == 3
-                ? AgentChatColors(context).background
-                : null,
-            selectedIndex: _selectedTab,
-            onDestinationSelected: (index) {
-              setState(() {
-                _selectedTab = index;
-                _selectedModuleId = null;
-              });
-              if (index == 4) {
-                unawaited(_openRemotePowerShell());
-              } else {
-                unawaited(_detachRemotePowerShell());
-              }
-            },
-            destinations: [
-              const NavigationDestination(
-                icon: Icon(Icons.home_outlined),
-                selectedIcon: Icon(Icons.home_rounded),
-                label: 'Início',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.apps_outlined),
-                selectedIcon: Icon(Icons.apps_rounded),
-                label: 'Módulos',
-              ),
-              NavigationDestination(
-                icon: Badge(
-                  isLabelVisible: _activeTasks.isNotEmpty,
-                  label: Text('${_activeTasks.length}'),
-                  child: const Icon(Icons.sync_outlined),
-                ),
-                selectedIcon: Badge(
-                  isLabelVisible: _activeTasks.isNotEmpty,
-                  label: Text('${_activeTasks.length}'),
-                  child: const Icon(Icons.sync_rounded),
-                ),
-                label: 'Tarefas',
-              ),
-              const NavigationDestination(
-                icon: Icon(Icons.auto_awesome_outlined),
-                selectedIcon: Icon(Icons.auto_awesome_rounded),
-                label: 'Agente',
-              ),
-              if (widget.machineApi == null)
-                const NavigationDestination(
-                  icon: Icon(Icons.terminal_outlined),
-                  selectedIcon: Icon(Icons.terminal_rounded),
-                  label: 'PowerShell',
-                ),
-            ],
-          ),
+    selectedIndex: _selectedTab,
+    onDestinationSelected: (index) {
+      setState(() {
+        _selectedTab = index;
+        _selectedModuleId = null;
+      });
+      if (index == 4) {
+        unawaited(_openRemotePowerShell());
+      } else {
+        unawaited(_detachRemotePowerShell());
+      }
+    },
+    destinations: [
+      const NavigationDestination(
+        icon: Icon(Icons.home_outlined),
+        selectedIcon: Icon(Icons.home_rounded),
+        label: 'Início',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.apps_outlined),
+        selectedIcon: Icon(Icons.apps_rounded),
+        label: 'Módulos',
+      ),
+      NavigationDestination(
+        icon: Badge(
+          isLabelVisible: _activeTasks.isNotEmpty,
+          label: Text('${_activeTasks.length}'),
+          child: const Icon(Icons.sync_outlined),
+        ),
+        selectedIcon: Badge(
+          isLabelVisible: _activeTasks.isNotEmpty,
+          label: Text('${_activeTasks.length}'),
+          child: const Icon(Icons.sync_rounded),
+        ),
+        label: 'Tarefas',
+      ),
+      const NavigationDestination(
+        icon: Icon(Icons.auto_awesome_outlined),
+        selectedIcon: Icon(Icons.auto_awesome_rounded),
+        label: 'Agente',
+      ),
+      if (widget.machineApi == null)
+        const NavigationDestination(
+          icon: Icon(Icons.terminal_outlined),
+          selectedIcon: Icon(Icons.terminal_rounded),
+          label: 'PowerShell',
+        ),
+    ],
   );
 }
 

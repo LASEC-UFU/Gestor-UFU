@@ -6,11 +6,13 @@ import android.content.ActivityNotFoundException
 import android.net.Uri
 import android.speech.tts.TextToSpeech
 import io.flutter.embedding.engine.FlutterEngine
-import io.flutter.embedding.android.FlutterActivity
+import io.flutter.embedding.android.FlutterFragmentActivity
 import io.flutter.plugin.common.MethodChannel
 import java.util.Locale
 
-class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
+class MainActivity : FlutterFragmentActivity(), TextToSpeech.OnInitListener {
+    private var updateInstaller: UpdateInstaller? = null
+    private var passwordDeriver: LocalPasswordDeriver? = null
     private val channelName = "br.ufu.gestor.mobile/tts"
     private var textToSpeech: TextToSpeech? = null
     private var ttsReady = false
@@ -18,6 +20,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        updateInstaller = UpdateInstaller(this, flutterEngine)
+        passwordDeriver = LocalPasswordDeriver(flutterEngine)
         YggTransportHostApi.setUp(flutterEngine.dartExecutor.binaryMessenger, YggBridge(flutterEngine.dartExecutor.binaryMessenger))
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "br.ufu.gestor.mobile/external-links")
             .setMethodCallHandler { call, result ->
@@ -120,6 +124,8 @@ class MainActivity : FlutterActivity(), TextToSpeech.OnInitListener {
     }
 
     override fun onDestroy() {
+        updateInstaller?.dispose()
+        passwordDeriver?.dispose()
         textToSpeech?.stop()
         textToSpeech?.shutdown()
         textToSpeech = null

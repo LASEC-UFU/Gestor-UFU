@@ -3,6 +3,8 @@ run-name: Gestor UFU Android APK (${{ github.ref_name }})
 
 on:
   push:
+    branches:
+      - "main"
     paths:
       - "mobile/**"
       - ".github/workflows/android-apk.yml"
@@ -43,8 +45,14 @@ jobs:
         working-directory: mobile
         run: flutter pub get
 
+      - name: Validate login, navigation and update flow
+        working-directory: mobile
+        run: flutter test --no-pub
+
       - name: Build installable debug APK
         working-directory: mobile
+        env:
+          GESTOR_REMOTE_PILOT: "1"
         run: flutter build apk --debug
 
       - name: Upload APK artifact

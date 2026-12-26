@@ -28,6 +28,7 @@ jobs:
       wix_version:  ${{ steps.ver.outputs.wix_version }}
       msi_name:     ${{ steps.ver.outputs.msi_name }}
       apk_name:     ${{ steps.ver.outputs.apk_name }}
+      android_version_code: ${{ steps.ver.outputs.android_version_code }}
     steps:
       - name: Normalizar versão
         id: ver
@@ -50,6 +51,17 @@ jobs:
           echo "wix_version=$WIX"                              >> "$GITHUB_OUTPUT"
           echo "msi_name=GestorUFU-${BASE}-windows.msi"     >> "$GITHUB_OUTPUT"
           echo "apk_name=GestorUFU-${BASE}-android.apk"       >> "$GITHUB_OUTPUT"
+          if [[ ! "$BASE" =~ ^([0-9]+)\.([0-9]+)\.([0-9]+)$ ]]; then
+            echo "::error::A versão Android deve ter o formato X.Y.Z."
+            exit 1
+          fi
+          major="${BASH_REMATCH[1]}"; minor="${BASH_REMATCH[2]}"; patch="${BASH_REMATCH[3]}"
+          code=$((10#$major * 1000000 + 10#$minor * 1000 + 10#$patch))
+          if ((10#$minor >= 1000 || 10#$patch >= 1000 || code <= 0 || code > 2100000000)); then
+            echo "::error::Versão fora do intervalo permitido pelo Android."
+            exit 1
+          fi
+          echo "android_version_code=$code" >> "$GITHUB_OUTPUT"
 
   # ─── 2. Compilar e empacotar Windows MSI ──────────────────────────────
   build-windows-msi:
@@ -236,7 +248,7 @@ jobs:
 
       - name: Validate mobile chat, layout and native path contract
         working-directory: mobile
-        run: flutter test --no-pub test/features/conversation_snapshot_test.dart test/features/agent_tool_card_test.dart test/features/remote_home_agent_test.dart test/features/agent_markdown_test.dart test/core/android_update_test.dart
+        run: flutter test --no-pub
 
       - name: Build installable Android APK
         uses: ./.github/actions/build-yggtransport
@@ -263,19 +275,24 @@ jobs:
             printf '%s' "$ANDROID_RELEASE_KEYSTORE_BASE64" | base64 --decode > "$GESTOR_ANDROID_RELEASE_KEYSTORE"
             unset ANDROID_RELEASE_KEYSTORE_BASE64
           else
-            echo "::warning::APK assinado com chave de teste. Configure a assinatura estável para permitir atualizações sobre instalações existentes."
+            echo "::error::Configure ANDROID_RELEASE_KEYSTORE_BASE64, ANDROID_RELEASE_STORE_PASSWORD, ANDROID_RELEASE_KEY_ALIAS e ANDROID_RELEASE_KEY_PASSWORD. Uma release precisa da assinatura estável para atualizar as instalações existentes."
+            exit 1
           fi
-          flutter build apk --release --no-tree-shake-icons --build-name "${{ needs.prepare.outputs.base_version }}"
+          flutter build apk --release --no-tree-shake-icons --build-name "${{ needs.prepare.outputs.base_version }}" --build-number "${{ needs.prepare.outputs.android_version_code }}"
 
       - name: Name APK by release version
         shell: bash
-        run: cp mobile/build/app/outputs/flutter-apk/app-release.apk "${{ needs.prepare.outputs.apk_name }}"
+        run: |
+          cp mobile/build/app/outputs/flutter-apk/app-release.apk "${{ needs.prepare.outputs.apk_name }}"
+          sha256sum "${{ needs.prepare.outputs.apk_name }}" > "${{ needs.prepare.outputs.apk_name }}.sha256"
 
       - name: Upload Android APK
         uses: actions/upload-artifact@v4
         with:
           name: android-apk
-          path: ${{ needs.prepare.outputs.apk_name }}
+          path: |
+            ${{ needs.prepare.outputs.apk_name }}
+            ${{ needs.prepare.outputs.apk_name }}.sha256
           if-no-files-found: error
 
   create-release:
@@ -320,5 +337,6 @@ jobs:
           files: |
             ${{ needs.prepare.outputs.msi_name }}
             ${{ needs.prepare.outputs.apk_name }}
+            ${{ needs.prepare.outputs.apk_name }}.sha256
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

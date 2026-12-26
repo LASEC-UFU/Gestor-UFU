@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.139 — 2026-12-26 — Acesso e navegação no Android
+
+- Login local por senha, com impressão digital opcional e bloqueio ao sair do app.
+- Menu lateral substitui a navegação inferior; cabeçalho recolhe durante a rolagem.
+- Download do APK com progresso, integridade e abertura do instalador do Android.
+- Continuação após conceder permissão de instalação e mensagens para incompatibilidade de assinatura.
+- Numeração móvel alinhada e assinatura estável obrigatória para novas releases oficiais.
+
 ## 1.1.138 — 2026-12-26 — Fluidez de Contas pessoais
 
 - Rolagem com janela de linhas, preservando alturas, congelamentos, seleção e rascunhos.
