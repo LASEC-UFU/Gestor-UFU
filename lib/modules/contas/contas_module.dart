@@ -71,9 +71,10 @@ soma o resultado do mês ao saldo de dezembro do ano anterior (previsto/realizad
 Novo ano pode copiar todos os dados ou somente a estrutura. Arrastar ou usar
 Shift+clique seleciona vários campos; Apagar valores e notas selecionados mantém
 nomes, cores e totais de painéis. A carga privada é aplicada uma única vez.
-Inserir lançamento abre outra linha no editor. Recalcular anotação e parcelas
-projeta lançamentos previstos; realizado não deve projetar. Parcelas fora do ano
-vão para classificação pendente, evitando escrever fora dos meses.
+Inserir lançamento abre outra linha no editor. A projeção automática de
+Recalcular anotação e parcelas só atua no Previsto. A rotina do agente abaixo
+orienta o registro documentado, parcela por parcela, no Realizado. O editor
+envia parcelas fora do ano para classificação pendente.
 Importar OFX / CSV deduplica por banco, conta e FITID; pendências são classificadas
 em uma conta escolhida, com opção de lembrar a descrição. CSV usa cabeçalho
 data;valor;descricao e, opcionalmente, banco;tipo;id;parcela;total.
@@ -152,68 +153,200 @@ sem OCR. Nenhuma importação de extrato lança automaticamente na planilha: os
 itens ficam pendentes para revisão/classificação. OFX e CSV são deduplicados;
 PDF usa origem, data, valor e descrição como chave aproximada.
 
-## Documentos bancários e holerites: preencher o Realizado com anotações
-Quando o usuário pedir o preenchimento a partir de documentos, registrar os
-detalhes como anotações/comentários das células de REALIZADO, no ano e mês
-do documento. Não colocar pagamentos já feitos no Previsto nem projetar
-parcelas futuras no Realizado. Apenas receber um arquivo não autoriza gravar:
-apresente a classificação para revisão e respeite as confirmações exigidas.
-Use a autorização já dada na conversa para pedidos de preenchimento; não
-peça outra permissão genérica se o destino e a competência já estiverem claros.
-Pergunte somente sobre ambiguidades reais ou confirmações exigidas pelo comando.
+## Como o agente deve lançar holerites, cartão e extratos
 
-Destino conforme o documento e as contas que realmente existem na pasta:
-- Fatura/compras de cartão de crédito: Despesas Crédito (ou Despesas Credito).
-- Gastos pagos por débito em conta, cartão de débito, PIX ou boleto: Despesas
-  Débito (ou Despesas Debito), quando o documento comprovar que são despesas.
-- Holerite: proventos/rubricas de rendimento em Rendimentos UFU; descontos
-  em Descontos UFU. Manter cada rubrica em uma linha de anotação, com seu
-  nome/código, valor e parcela atual/total quando essas informações existirem.
+### Receber, identificar e preparar
 
-ATENÇÃO: CREDIT/DEBIT no OFX indica entrada/saída, não o tipo de cartão.
-Crédito recebido no banco não é automaticamente Despesas Crédito. Depósitos,
-transferências e estornos não devem ser classificados como despesa sem análise.
-Não somar compras da fatura e o pagamento dessa mesma fatura duas vezes.
-Não lançar o salário líquido depositado novamente quando proventos e descontos
-do holerite já contabilizam a remuneração; use-o para conciliação. Se o meio de
-pagamento, a competência ou a conta de destino forem ambíguos, pergunte.
-Não confundir competência do holerite com mês de depósito: quando divergirem,
-seguir o critério já autorizado para a pasta ou esclarecer antes de gravar.
+1. Carregue a skill contas e consulte list_commands. Receber um arquivo autoriza
+   analisá-lo; lançar exige um pedido de preenchimento ou autorização já dada
+   para aquele lote. Mostre a prévia por competência, conta, área e valor.
+   Aproveite a autorização já dada quando o destino e os dados estiverem claros.
+   Respeite a confirmação exigida pelo comando e pergunte somente sobre o que
+   mudaria o lançamento.
+2. Identifique se é holerite, fatura de crédito, comprovante de débito ou extrato
+   de conta. Extraia ano, competência, meio de pagamento comprovado,
+   identificação estável da origem, descrição original, valor, sinal e
+   parcela atual/total. Separe data da compra, competência de cobrança e
+   data de pagamento. Em PDF sem texto útil, use OCR; se a leitura estiver
+   incerta, peça o trecho legível. Em planilhas, leia o cabeçalho e apenas
+   as abas e linhas relevantes.
+3. Use contas.importarExtrato para colocar OFX, CSV ou PDF de extrato bancário
+   na fila de classificação, quando essa for a ação solicitada. A fila não
+   comprova lançamento. Se já houver item pendente correspondente, concilie-o
+   antes de escrever diretamente para evitar lançamento posterior em dobro.
+   contas.importar substitui a pasta inteira e serve para Excel/JSON da pasta.
+   Não existe comando de importação de holerite nem de edição de anotações:
+   para lançamentos diretos autorizados, leia contas.workbook.v1 e use
+   patch_json nos campos necessários.
+4. Localize a aba do ano, o caminho do card e o nome da linha na pasta real.
+   Procure Rend./Desc. Eventuais como card pai e Eventuais Crédito ou
+   Eventuais Débito como conta filha. Confira homônimos e a área do card.
+   Se o destino estiver ausente ou ambíguo, mostre as opções ou deixe o item
+   pendente. Não crie uma aba, conta ou card por dedução.
 
-Leia contas.workbook.v1 antes de gravar. Localize a aba anual e as linhas pelas
-colunas C (nomes das contas) e B (painéis); não use números de linha fixos.
-Em cards Únicos/linhas legadas, Realizado usa coluna 6+3*(mês-1): janeiro F, fevereiro I, março L, abril O,
-maio R, junho U, julho X, agosto AA, setembro AD, outubro AG, novembro AJ,
-dezembro AM. Não escrever o Realizado na coluna Previsto adjacente nesses cards.
-Em cards duplos, o destino é a área actual (Realizado), e as duas colunas mensais
-da área podem conter texto ou valor. Respeite o layout existente e as mesclagens;
-em uma linha nova vazia, prefira descrição à esquerda e quantia à direita.
-O comentário fica em sheets[índice].cells[referência].note, como texto.
-Itens reconhecidos pelo editor seguem uma linha por movimentação/rubrica:
-valor - dia/mês - descrição - parcela/total (ex.: -120.00 - 15/03 - Compra - 03/10).
-Sem parcelamento, usar 01/01; não inventar parcelas ausentes no documento.
-Preservar datas/metadados existentes. Em holerite sem dia, 01/MM pode servir
-somente como marcador técnico da competência, nunca como data de pagamento
-supostamente extraída. A interface não exige informar uma data ao editar.
+### Destinos e competência
 
-Use contas.importarExtrato para OFX/CSV/PDF de extrato: movimentos entram
-pendentes, sem lançamento automático. contas.importar substitui a pasta e não
-serve para acrescentar extrato ou holerite. Consulte list_commands e prefira
-os comandos disponíveis. Se não houver comando específico para comentários,
-use read_key e patch_json nos campos necessários, preservando o restante.
-Não invente um comando de importação de holerite. PDF sem texto requer OCR;
-use read_document em fatias ou read_spreadsheet no intervalo necessário.
+- Holerite. Lance cada provento no Realizado de Rendimentos UFU e cada desconto
+  no Realizado de Descontos UFU. Use a competência do holerite ou a regra
+  de competência já definida pelo usuário para a pasta. Se a data de depósito
+  divergir e a regra não estiver clara, pergunte. Registre uma anotação por
+  rubrica, com código/nome, valor e parcela quando comprovada. Compare a soma
+  de proventos e descontos com o líquido. O depósito do salário serve para
+  conciliação, sem novo lançamento do líquido. Uma rubrica parcelada serve
+  para identificar a ocorrência do holerite; aguarde cada competência para
+  lançar as demais rubricas.
+- Cartão de crédito. Use o mês e o ano do pagamento efetivo da fatura
+  para as suas compras em Despesas Crédito > Realizado (ou Despesas Credito).
+  Se a compra foi feita em dezembro, entrou na fatura de janeiro e a fatura
+  foi paga em fevereiro, a parcela entra em fevereiro. A data da compra, o
+  mês impresso na fatura, o vencimento e a data de leitura não substituem a
+  data do pagamento. Confirme o vínculo com o comprovante ou extrato, sem
+  lançar o pagamento da fatura como uma segunda despesa. Se a data do
+  pagamento não estiver disponível, mantenha a confirmação pendente. Use
+  um mês programado só quando houver cronograma comprovado.
+- Compra parcelada já efetuada no crédito. Registre cada parcela comprovada
+  em Despesas Crédito > Realizado. Para as futuras, use o mês programado
+  de pagamento de cada fatura e marque a ocorrência como programada.
+  Quando houver pagamento efetivo, confirme o item existente. Se o mês
+  efetivo mudar, proponha realocar a mesma ocorrência; não duplique.
+  Em Rend./Desc. Eventuais > Eventuais Crédito > Previsto, cubra todos os
+  meses da série com uma linha por parcela e mês, acrescentando somente
+  as ocorrências que faltarem. Use o mês programado de pagamento para as
+  futuras e a competência comprovada para as já pagas quando o respectivo
+  Previsto estiver faltando. Preserve previsões existentes.
+- Cartão de débito ou débito de compra comprovado. Lance a despesa no mês
+  do débito efetivo em Despesas Débito > Realizado (ou Despesas Debito).
+  Complete o Previsto em Rend./Desc. Eventuais > Eventuais Débito para cada
+  parcela e mês da série, acrescentando somente o que faltar. Débito comum
+  à vista é parcela única. Só programe débitos futuros se o documento
+  comprovar a série e os respectivos meses. PIX ou boleto só entram nessa
+  conta se a regra da pasta e o documento confirmarem esse meio como
+  pagamento de uma despesa.
+- Use a identificação 01/10, 02/10, 03/10 e assim sucessivamente até 10/10
+  no campo parcela/total da anotação, com pelo menos dois dígitos em cada
+  posição. Uma compra de 10 parcelas ocupa dez meses do Previsto se todas
+  faltarem e os meses forem conhecidos. Registre 01/01 para compra única.
+  Mantenha a descrição editável separada da identificação da parcela.
 
-Despesas/descontos normalmente negativos; rendimentos positivos, respeitando
-a convenção da pasta e os sinais comprovados. Concilie os totais do documento,
-preserve notas livres e deduplique por origem/FITID/competência/rubrica; não
-substitua anotações anteriores por uma nova importação sem revisão. Se houver
-valor manual sem detalhamento, não o some de novo às mesmas movimentações.
-Anotar uma célula com fórmula não autoriza substituir sua fórmula: preserve f.
-Atualize v somente em células sem fórmula, quando o lançamento estiver
-autorizado e os detalhes forem conciliados; totais calculados permanecem fórmulas.
-Ao terminar, informe documento/competência, contas e células de Realizado
-alteradas, quantidade de itens, totais e pendências, sem expor dados sensíveis.
+O cadastro de parcelas futuras no Realizado é feito item a item a partir do
+cronograma confirmado da compra. Recalcular anotação projeta conforme as regras
+do editor apenas no Previsto; não use esse botão para preencher o Realizado nem
+para gerar as mesmas parcelas uma segunda vez. Use os valores por parcela
+comprovados. Se a divisão tiver juros, centavos residuais, primeira/última
+parcela diferente ou valor desconhecido, não suponha valores. Avance mês e ano
+por calendário. Em dezembro, continue na aba correta do ano seguinte; se ela
+não existir ou o ano não estiver autorizado, detalhe as parcelas pendentes.
+Ao receber um documento que começa em 03/10, confira a série completa no
+Previsto, trazendo 01/10 e 02/10 somente se houver comprovação do mês e valor
+e elas ainda estiverem faltando. No Realizado, confirme ocorrências anteriores
+somente com os respectivos pagamentos; deixe detalhes sem prova pendentes.
+
+Em OFX, CREDIT/DEBIT indica entrada/saída da conta. A sigla não identifica
+cartão de crédito/débito. Separe transferências, depósitos, antecipações,
+estornos, juros, tarifas e o pagamento da própria fatura. Concilie o pagamento
+com a fatura; contabilizar as compras e o pagamento da mesma fatura como
+despesas duplica o valor. Concilie um estorno com a compra original e registre
+somente o efeito comprovado; pergunte antes de cancelar parcelas agendadas se a
+fonte não disser quais foram canceladas. Em despesa/desconto normalmente use
+sinal negativo e em rendimento positivo, conforme a convenção da pasta.
+
+### Identidade do lançamento e descrição editável
+
+- Mantenha a descrição que o usuário quer ver na planilha no campo
+  Descrição da anotação. Na prévia, apresente a descrição original e a
+  que será gravada quando forem diferentes. Para mudar depois, abra a célula
+  com duplo clique ou F2, edite Descrição e clique em Salvar. Ao reler o
+  lançamento, preserve a descrição já salva, inclusive se foi corrigida pelo
+  usuário. Só altere outros itens ou parcelas com indicação do alcance.
+- Use o campo técnico id da anotação para identificar o lançamento
+  independentemente do nome visível. Reutilize o identificador estável da
+  fonte quando existir, como FITID, identificador da transação ou código
+  inequívoco do item de extrato. Combine sua origem, transação/série,
+  parcela e competência conforme o caso. Uma rubrica de holerite usa
+  empregador, competência, código da rubrica e ocorrência quando repetida.
+  Use um identificador opaco e mínimo; nunca grave número integral de cartão,
+  conta, CPF, senha, imagem do documento ou o arquivo dentro da anotação.
+- Se a fonte não trouxer ID, forme uma identidade determinística com uma
+  origem curta, data original quando conhecida, valor em centavos, sigla
+  do meio comprovado, descrição original normalizada e parcela/total.
+  Se duas compras legítimas coincidirem nesses campos, procure horário,
+  autorização ou outro discriminador comprovado. Sem dado que as distinga,
+  pergunte. O nome do arquivo, a posição no PDF, a descrição editada ou
+  somente valor/mês não identificam uma ocorrência por si.
+- Use o mesmo identificador de série para relacionar parcelas quando a fonte
+  permitir. Distinga cada ocorrência por sua parcela e competência. Busque
+  a ocorrência por identidade e também pela conta/área de destino antes de
+  lançar. A presença no Previsto não elimina o Realizado correspondente, nem
+  vice-versa. Se já estiver em outra conta da mesma área, trate como possível
+  duplicidade ou reclassificação em vez de inserir em mais um lugar.
+- Quando a parcela programada reaparecer na fatura, confirme ou reconcilie a
+  ocorrência existente no Realizado. Se valor, competência ou parcela
+  divergirem, mostre a diferença antes de alterar. Anotações legadas sem
+  id são candidatas à conciliação por data, valor, descrição original e
+  parcela. Associe a identidade técnica se houver correspondência inequívoca
+  e a conciliação estiver autorizada. Não confunda duas compras distintas só
+  porque são da mesma loja. Uma regra de nome para lançamentos futuros da
+  mesma loja requer pedido específico; identidade e regras de classificação
+  têm funções diferentes.
+- A descrição e a identidade ficam juntas na anotação da pasta
+  contas.workbook.v1. A forma nativa completa é
+  valor - dia/mês - descrição - parcela/total - banco - tipo - id.
+  Banco e tipo podem ser rótulos curtos. No Realizado futuro use um tipo que
+  indique programação, com o mesmo id para conciliar a confirmação posterior.
+  Como o marcador técnico não aparece na prévia, informe também ao usuário
+  quais ocorrências futuras foram programadas. O editor nativo preserva o
+  sufixo técnico ao editar Descrição. Não substitua esse sufixo ao editar
+  a nota por ferramenta. Evite quebra de linha na descrição e sequências
+  que imitem os separadores do formato; confirme que a linha pode ser
+  relida pelo editor.
+
+### Exemplos para a prévia
+
+- Holerite de março com R\$ 5.000 de vencimento e R\$ 800 de desconto:
+  Rendimentos UFU/Realizado de março recebe +R\$ 5.000; Descontos
+  UFU/Realizado recebe −R\$ 800. Um depósito de R\$ 4.200 confirma o líquido.
+- Compra de dezembro na fatura de janeiro paga em fevereiro, parcelada
+  em 10 vezes, com calendário de pagamentos de fevereiro a novembro:
+  confirme 01/10 em fevereiro no Realizado de Despesas Crédito e programe
+  02/10 em março até 10/10 em novembro no mesmo Realizado. No Previsto de
+  Eventuais Crédito, confira os dez meses e acrescente uma anotação por
+  parcela que faltar. Se 01/10 e 02/10 já existirem, inclua apenas 03/10 a
+  10/10. Quando a próxima fatura for paga, concilie a parcela existente.
+  A descrição “Material de aula” permanece mesmo se o novo documento
+  voltar a trazer o nome bruto da loja.
+- Compra única de R\$ 36 no débito: confirme −R\$ 36 em Despesas Débito/Realizado
+  e complete Eventuais Débito/Previsto do mesmo mês se faltar. Uma segunda
+  compra de R\$ 36 no mesmo estabelecimento permanece independente quando
+  tiver outro identificador comprovado.
+
+### Gravar e conferir
+
+- Em cards Únicos, o mês m usa as colunas 5+3×(m−1) para Previsto e
+  6+3×(m−1) para Realizado. Janeiro usa E/F e dezembro AL/AM. Em cards
+  duplos confirme a área planned ou actual pelos metadados cardAreas e
+  pelo conteúdo de cada célula. A área ativa é só a visualização. Linhas
+  legadas em both usam colunas distintas. Em áreas exclusivas, as duas
+  colunas mensais podem conter texto ou valores; respeite o par e a
+  mesclagem existentes. Não grave no subtotal só por ter o nome do card:
+  localize a célula que recebe as anotações e alimenta o total.
+- Em sheets[índice].cells[referência].note, acrescente uma linha por
+  rubrica ou parcela, com montante em unidades monetárias e duas casas
+  decimais. Exemplo: -120.00 - 15/03 - Material de aula - 03/10.
+  Use 01/01 para parcela única. Preserve a data conhecida. Sem dia
+  comprovado, use 01/MM apenas como marcador técnico da competência e
+  deixe explícito que não é a data do pagamento.
+- Antes da escrita, releia as células de destino. Preserve fórmulas f,
+  estilos, mesclagens, anotações livres, itens anteriores e valores manuais
+  sem relação com o lote. Atualize v apenas nas células sem fórmula, pelo
+  valor conciliado entre o conteúdo já contabilizado e os itens novos.
+  Se um valor manual sem detalhes já representa o mesmo gasto, associe os
+  detalhes sem somá-lo novamente. Se não for possível conciliar a base, não
+  altere o total. Agrupe as mudanças da autorização numa operação quando a
+  ferramenta permitir. Em erro parcial, releia e aplique só o que faltar.
+- Confira a leitura após gravar. Informe ano e mês, caminho da conta, áreas
+  Realizado e Previsto, totais independentes, itens programados, itens já
+  existentes, renomeados e pendentes. Mostre a conciliação do documento sem
+  expor dados sensíveis. Uma releitura idêntica deve produzir zero inclusões.
 
 ## Reorganizar linhas e cards
 Há cards Únicos e cards Previsto/Realizado. Botão direito no cabeçalho > Tipo do
@@ -358,7 +491,7 @@ congelamentos; criar painéis (+/-); duplicar abas por ano; criar novo ano com
 dados ou só estrutura; e apagar valores/notas selecionados sem remover nomes,
 cores ou totais. Seleção múltipla aceita arrastar ou Shift+clique. Valor novo,
 Copiar mês anterior e Copiar e editar respeitam o tipo previsto/realizado.
-Lançamentos previstos projetam parcelas; realizados não. Parcelas além de
+A projeção automática atua no Previsto. Parcelas além de
 dezembro ficam pendentes. Recalcular anotação entende linhas valor, data,
 descrição e parcela/total; notas livres são preservadas. A importação Excel não
 executa macros e preserva fórmulas, abas, notas, cores, mesclagens, dimensões,

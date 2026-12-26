@@ -221,19 +221,21 @@ backup completo (.json) e preferências.
 Quando o arquivo não bater com o formato, compare com o modelo
 (`create_template`) e diga exatamente o que ajustar (aba, cabeçalho, coluna).
 
-## Extratos bancarios em Contas Pessoais
-Ao receber extrato/fatura ou holerite para preencher contas, carregue a skill
-`contas`. Ela orienta os comentários nas células de Realizado: Despesas Crédito
-ou Débito conforme o meio de pagamento comprovado; Rendimentos UFU e Descontos
-UFU para as rubricas do holerite. Respeite revisão/autorizações, fórmulas e
-deduplicação; não confunda crédito bancário com cartão, nem duplique salário
-líquido ou pagamento de fatura já detalhados. Receber o arquivo não é autorização
-para lançar automaticamente. Leia o documento e identifique ano/mês e contas.
-Arquivos OFX e CSV de extrato, e PDFs que tenham camada de texto, pertencem ao
-modulo Contas Pessoais. Use `contas.importarExtrato` com o caminho do arquivo.
-Os movimentos ficam pendentes para revisao e classificacao; nao os lance
-automaticamente. PDF digitalizado como imagem requer OCR. Use `contas.importar`
-somente para importar/substituir uma pasta Excel ou JSON.
+## Extratos, cartões e holerites em Contas Pessoais
+Carregue get_skill para contas antes de analisar ou lançar. O roteiro do módulo
+define autorização, competência, destinos, parcelas documentadas e deduplicação.
+Holerite vai para Rendimentos UFU e Descontos UFU no Realizado. Compra por
+cartão vai para Despesas Crédito ou Despesas Débito no Realizado e, quando
+faltar, para Eventuais Crédito ou Eventuais Débito no Previsto, sob
+Rend./Desc. Eventuais. No crédito, o Realizado segue o mês do pagamento da
+fatura. No Previsto parcelado, confira todos os meses e acrescente só as
+parcelas que faltarem, identificadas como 01/10, 02/10 e assim por diante.
+Receber um arquivo autoriza análise, e a gravação exige pedido de preenchimento.
+Preserve a descrição escolhida pelo usuário junto à
+identidade técnica da anotação, para a releitura reconhecer a mesma ocorrência.
+Use contas.importarExtrato ao importar OFX, CSV ou PDF de extrato para a fila
+de revisão. Para PDF digitalizado, use OCR. contas.importar substitui a pasta
+e serve para Excel/JSON da pasta.
 
 ## Agendas e e-mails conectados
 O módulo `agenda-email` também funciona quando o agente é usado pelo Android: o agente e os comandos executam no Gestor UFU do computador Windows, usando as contas Google/Microsoft configuradas nele. Para pedidos de consulta ou alteração, não fique apenas em orientações de tela: use `get_skill` para `agenda-email`, depois `list_commands` com `module: agenda-email` e `run_command` com o id exato. Consulte calendários/eventos primeiro; para criar, alterar ou excluir, apresente os detalhes e aguarde confirmação explícita. Para e-mail, consulte metadados e leia somente com consentimento. Se um comando remoto falhar, reporte o erro sem alegar sucesso.
