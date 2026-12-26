@@ -105,9 +105,14 @@ with sync_playwright() as p:
     assert native_origin_wheel()
     assert position() == [18, 18], position()
     page.keyboard.up('Alt')
+    # Patched native WebView supplies the real pointer target with the same gain.
+    page.evaluate('window.contasNativePointerBridge=true')
+    assert wheel(deltaY=100)
+    assert position() == [18, 36], position()
+    page.evaluate('window.contasNativePointerBridge=false')
     page.mouse.move(20, 200)  # Command area must not move the grid.
     assert not native_origin_wheel()
-    assert position() == [18, 18], position()
+    assert position() == [18, 36], position()
     reset()
     samples = page.evaluate("""async ()=>{
       const g=document.getElementById('grid'),samples=[];

@@ -590,9 +590,8 @@ void Webview::SendScroll(double delta, bool horizontal) {
 
   auto offset = static_cast<short>(delta * kScrollMultiplier);
 
-  POINT point;
-  point.x = 0;
-  point.y = 0;
+  // Wheel input must hit the hovered control, not the document's top-left corner.
+  const POINT point = last_cursor_pos_;
 
   if (horizontal) {
     composition_controller_->SendMouseInput(

@@ -13,6 +13,7 @@ import '../data/contas_statement_import.dart';
 import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
 import '../application/contas_panel_document.dart';
+import '../application/contas_cell_clipboard.dart';
 import '../widgets/contas_pointer_bridge.dart';
 
 class ContasPage extends StatefulWidget {
@@ -139,9 +140,13 @@ class _ContasPageState extends State<ContasPage> {
         case 'clipboardWrite':
           final text = (event['data'] as Map?)?['text'];
           if (text is! String || text.length > 2000000) return;
-          clipboardAccess = clipboardAccess
-              .catchError((Object _) {})
-              .then((_) => Clipboard.setData(ClipboardData(text: text)));
+          final block = (event['data'] as Map?)?['block'];
+          clipboardAccess = clipboardAccess.catchError((Object _) {}).then((
+            _,
+          ) async {
+            await Clipboard.setData(ClipboardData(text: text));
+            ContasCellClipboard.shared.remember(text, block);
+          });
           await clipboardAccess;
         case 'clipboardRead':
           final id = (event['data'] as Map?)?['id'];
@@ -150,20 +155,19 @@ class _ContasPageState extends State<ContasPage> {
             _,
           ) async {
             final data = await Clipboard.getData(Clipboard.kTextPlain);
+            final text = data?.text ?? '';
             await _script(
-              'window.receiveContasClipboard(${jsonEncode({'id': id, 'text': data?.text ?? ''})})',
+              'window.receiveContasClipboard(${jsonEncode({'id': id, 'text': text, 'block': ContasCellClipboard.shared.read(text)})})',
             );
           });
           await clipboardAccess;
         case 'save':
+          // Each WebView message is already an isolated decoded snapshot.
+          // Avoid encoding and decoding the whole workbook again on the UI thread.
           final data = event['data'];
-          final json = jsonEncode(data);
           writing = writing
               .catchError((Object _) {})
-              .then(
-                (_) =>
-                    widget.store.writeJson(contasStorageKey, jsonDecode(json)),
-              );
+              .then((_) => widget.store.writeJson(contasStorageKey, data));
           await writing;
           await _script('window.saved()');
         case 'import':

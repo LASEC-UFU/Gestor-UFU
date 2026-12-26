@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.138 — 2026-12-26 — Fluidez de Contas pessoais
+
+- Rolagem com janela de linhas, preservando alturas, congelamentos, seleção e rascunhos.
+- Editor acompanha a rolagem horizontal sem recalcular o layout na rolagem vertical.
+- Seleção por endereço e formatadores monetários reutilizados reduzem trabalho repetido.
+- Roda do Windows direcionada ao controle sob o cursor, com distância consistente.
+- Consulta móvel evita atualizar o seletor de mês na rolagem vertical.
+- Cópia completa conserva valores, fórmulas, notas e estilos após recarregar a tela.
+- Testes de rolagem extensa, editor, clipboard e consulta móvel no fluxo de validação.
+
 ## 1.1.99 — 2026-12-23 — Recuperação de automações web
 
 - Recuperação escalonada no executor existente, com alternativas e agente configurado.

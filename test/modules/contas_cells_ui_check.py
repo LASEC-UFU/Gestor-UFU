@@ -11,7 +11,7 @@ with sync_playwright() as p:
     page.set_content(html);click_action(page, 'new')
     h=page.evaluate("""()=>{window.h=book.addPanel('Despesas',['A','B','C','D'],'#fff','#172033');book.edit(h+1,5,10,'10.00 - 01/01 - Compra - 01/02');book.edit(h+2,5,'=E'+(h+1)+'*2');render();return h;}""")
     def cell(r,c):return page.locator(f'#grid [data-r="{r}"][data-c="{c}"]')
-    page.evaluate("""()=>{window.clipText='';window.delayPaste=false;window.messages=[];window.contasNativeClipboardBridge=true;window.chrome={webview:{postMessage(message){messages.push(message);if(message.type==='clipboardWrite')clipText=message.data.text;if(message.type==='clipboardRead'){const payload={id:message.data.id,text:clipText};if(delayPaste)window.delayed=payload;else queueMicrotask(()=>receiveContasClipboard(payload));}}}};}""")
+    page.evaluate("""()=>{window.clipText='';window.clipBlock=null;window.delayPaste=false;window.messages=[];window.contasNativeClipboardBridge=true;window.chrome={webview:{postMessage(message){messages.push(message);if(message.type==='clipboardWrite'){clipText=message.data.text;clipBlock=structuredClone(message.data.block);}if(message.type==='clipboardRead'){const payload={id:message.data.id,text:clipText,block:clipBlock};if(delayPaste)window.delayed=payload;else queueMicrotask(()=>receiveContasClipboard(payload));}}}};}""")
     cell(h+1,5).click();cell(h+2,5).click(modifiers=['Shift'])
     assert page.locator('#selectionSum').inner_text().endswith('30,00')
     box=page.locator('#selectionSum').bounding_box();tabs=page.locator('#tabs').bounding_box()
@@ -31,6 +31,30 @@ with sync_playwright() as p:
     page.evaluate('delayPaste=true');page.keyboard.press('Control+v');cell(h+4,5).click()
     page.evaluate('receiveContasClipboard(delayed);delayPaste=false')
     assert page.evaluate('book.cell(h+3,5).v')==0
+    # Full native contents survive rebuilding the editor, including precise values,
+    # multiple notes, formula references and formatting (not just displayed text).
+    note='1234567890.75 - 01/01 - Compra - 01/02\nObservação livre'
+    page.evaluate("""note=>{book.edit(h+1,5,1234567890.75,note,{color:'#123456',fontSize:9.75});render();} """,note)
+    cell(h+1,5).click();cell(h+2,5).click(modifiers=['Shift']);page.keyboard.press('Control+c')
+    page.evaluate('loadBook(structuredClone(book.data))')
+    cell(h+1,8).click();page.keyboard.press('Control+v')
+    assert page.evaluate('book.cell(h+1,8).v')==1234567890.75
+    assert page.evaluate('book.cell(h+1,8).note')==note
+    assert page.evaluate('book.cell(h+1,8).custom.color')=='#123456'
+    assert page.evaluate('book.cell(h+1,8).custom.fontSize')==9.75
+    assert page.evaluate('book.cell(h+2,8).f')==f'H{h+1}*2'
+    page.keyboard.press('Control+z')
+    # Browser custom MIME also contains full cells and works without local memory.
+    page.evaluate("""()=>{window.contasNativeClipboardBridge=false;select(h+1,5);const data=new DataTransfer();document.getElementById('grid').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data}));window.copiedData=data;loadBook(structuredClone(book.data));select(h+3,8);document.getElementById('grid').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:copiedData}));}""")
+    assert page.evaluate('book.cell(h+3,8).note')==note
+    page.keyboard.press('Control+z')
+    # External text must never inherit notes from a previous identical copy.
+    page.evaluate("""()=>{window.contasNativeClipboardBridge=true;clipText='35';select(h+3,8);document.getElementById('grid').focus();}""")
+    page.keyboard.press('Control+v')
+    assert page.evaluate('book.cell(h+3,8).v')==35
+    assert not page.evaluate('book.cell(h+3,8).note')
+    page.keyboard.press('Control+z')
+    page.evaluate('book.edit(h+1,5,10,"10.00 - 01/01 - Compra - 01/02");render()')
     page.evaluate("book.setCardType(h,'dual',{plannedOnly:true});render()")
     cell(h,2).click()
     assert page.locator('#cardAreaMenu').count()==0
