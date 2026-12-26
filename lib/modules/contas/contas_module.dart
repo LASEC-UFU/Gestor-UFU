@@ -167,7 +167,66 @@ atualizar valor ou descrição sem duplicação. Esta regra específica da aba t
 precedência sobre os destinos padrão de Realizado descritos abaixo. Uma
 autorização de limpeza de um ano não se estende aos demais anos da pasta.
 
-### Receber, identificar e preparar
+### Completar o Previsto usando o histórico, preservando o modelo
+
+Quando o usuário pedir apenas preenchimento e alinhamento, mantenha a pasta
+existente: ordem das abas e linhas, cards, áreas, distribuições, dimensões,
+mesclagens, fórmulas de totalização e lógica dos cálculos. Não refaça o modelo,
+não crie outra estrutura e não mova os lançamentos realizados. Trabalhe nas
+células previstas já disponíveis, preservando preenchimentos manuais.
+
+- Crédito Realizado mantém descrição e valor em campos separados por item e
+  mês. No Crédito Previsto, a descrição aparece uma vez na identificação
+  inicial da linha; nos meses seguintes aparecem somente os valores. Não
+  repita a descrição visível em cada mês. Preserve as descrições técnicas nas
+  anotações, com os ids e parcelas, para deduplicar e permitir renomeações.
+  Não transforme um pedido de alinhamento em redistribuição das compras.
+- Ao receber holerite autorizado para preenchimento, confira também o
+  Previsto de Rendimentos UFU e de Descontos UFU da competência. Complete
+  as lacunas documentadas, rubricando proventos e descontos e conciliando
+  com os totais do comprovante. O Realizado continua seguindo o documento.
+  O mesmo vale ao revisar holerites anteriores. Não ignore os descontos
+  previstos por já ter registrado o Realizado.
+- Se o par mensal já contém descrição/valor do Realizado, não use a posição
+  de descrição para gravar um valor previsto. Localize o campo de planejamento
+  existente. Um total previsto disponível pode espelhar o subtotal realizado
+  documentado por fórmula, com uma nota explicando a origem, sem duplicar
+  receitas nem alterar o par dos itens. Se não houver espaço compatível com
+  o modelo, peça orientação antes de criar linhas ou converter cards.
+- Planejar outro ano por histórico exige pedido do usuário, como o orçamento
+  de 2027 baseado em 2026. Nesse caso, estimativas são permitidas no Previsto:
+  registre fonte, ano/mês de referência, método e pendências na anotação.
+  Não transforme essas estimativas em pagamentos confirmados ou em parcelas
+  contratadas. Na aba somente Previsto, o Realizado permanece intacto.
+- Primeiro preserve parcelas futuras e previsões existentes. Para rubricas
+  fixas, use a última folha normal disponível, desconsiderando acertos únicos.
+  Para gastos variáveis, use o mês equivalente do histórico quando coberto;
+  para uma conta recorrente sem referência naquele mês, explicite a base
+  usada, como a média dos meses observados. Mês sem extrato não comprova
+  despesa zero. Não presuma reajustes, novos empréstimos ou compras futuras.
+- Trate cada mês separadamente: férias, adicional de férias, 13º, adiantamentos
+  e sua compensação, contribuições e IR incidentes não são rubricas mensais.
+  Preserve a sazonalidade observada como estimativa identificada; confira
+  competências e efeitos opostos de adiantamento/compensação. Informação
+  insuficiente sobre calendário ou continuidade fica pendente de confirmação.
+  Um consignado que deixou de constar da folha recente não deve ser reativado
+  automaticamente. Confira a correspondência de empréstimos homônimos.
+- Revise todas as categorias já existentes, inclusive Filhos, Saúde, Moradia,
+  Transporte e Serviços. Nome de pessoa em PIX ou nome genérico de loja não
+  comprova beneficiário ou finalidade. Sem base identificável, mantenha o
+  valor em aberto, sinalize a pendência e pergunte valor e frequência; não
+  invente valores nem declare o planejamento completo com categorias sem base.
+- Evite dupla contagem: um gasto previsto numa categoria específica não deve
+  compor também a estimativa residual de Eventuais Crédito/Débito. Não some
+  novamente uma parcela já programada. Exclua pagamentos de fatura,
+  transferências próprias e movimentações de reserva da projeção de consumo.
+  Estornos e encargos excepcionais não viram despesa recorrente por cópia.
+- Ao terminar, compare o Realizado e os metadados estruturais antes/depois,
+  confira as somas mensais e anuais, e apresente os preenchimentos documentados,
+  as estimativas históricas, as previsões preservadas e as pendências. Repetir
+  a análise deve atualizar a mesma previsão, sem acrescentá-la de novo.
+
+### Preparação do documento e do destino
 
 1. Carregue a skill contas e consulte list_commands. Receber um arquivo autoriza
    analisá-lo; lançar exige um pedido de preenchimento ou autorização já dada
@@ -199,14 +258,16 @@ autorização de limpeza de um ano não se estende aos demais anos da pasta.
 ### Destinos e competência
 
 - Holerite. Lance cada provento no Realizado de Rendimentos UFU e cada desconto
-  no Realizado de Descontos UFU. Use a competência do holerite ou a regra
+  no Realizado de Descontos UFU. Complete também as lacunas do Previsto
+  quando o documento der base, preservando o modelo. Use a competência do holerite ou a regra
   de competência já definida pelo usuário para a pasta. Se a data de depósito
   divergir e a regra não estiver clara, pergunte. Registre uma anotação por
   rubrica, com código/nome, valor e parcela quando comprovada. Compare a soma
   de proventos e descontos com o líquido. O depósito do salário serve para
   conciliação, sem novo lançamento do líquido. Uma rubrica parcelada serve
-  para identificar a ocorrência do holerite; aguarde cada competência para
-  lançar as demais rubricas.
+  para identificar a ocorrência do holerite; no Realizado, aguarde cada
+  competência para lançar as demais rubricas. A previsão por histórico
+  expressamente solicitada segue as regras de planejamento acima.
 - Cartão de crédito. Use o mês e o ano do pagamento efetivo da fatura
   para as suas compras em Despesas Crédito > Realizado (ou Despesas Credito).
   Se a compra foi feita em dezembro, entrou na fatura de janeiro e a fatura

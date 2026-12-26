@@ -231,6 +231,13 @@ Rend./Desc. Eventuais. No crédito, o Realizado segue o mês do pagamento da
 fatura. No Previsto parcelado, confira todos os meses e acrescente só as
 parcelas que faltarem, identificadas como 01/10, 02/10 e assim por diante.
 Receber um arquivo autoriza análise, e a gravação exige pedido de preenchimento.
+Pedidos de completar previsões por histórico preservam o modelo existente.
+Confira também proventos e descontos previstos dos holerites; para outro ano,
+diferencie estimativas históricas de parcelas documentadas e revise cada mês.
+No crédito previsto, a descrição visível fica na identificação inicial e os
+meses recebem os valores; mantenha as descrições técnicas nas notas. Consulte
+na skill contas as regras de sazonalidade, categorias sem base e dupla contagem.
+
 Na estrutura por itens, o Previsto interno tem uma coluna mensal; no Realizado,
 cada ocorrência tem descrição e valor próprios no par mensal, com uma única
 nota técnica na célula de valor. Confira entryLayoutPolicy e as áreas dos cards
