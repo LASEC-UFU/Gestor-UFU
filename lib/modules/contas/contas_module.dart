@@ -181,6 +181,18 @@ células previstas já disponíveis, preservando preenchimentos manuais.
   repita a descrição visível em cada mês. Preserve as descrições técnicas nas
   anotações, com os ids e parcelas, para deduplicar e permitir renomeações.
   Não transforme um pedido de alinhamento em redistribuição das compras.
+- Se settings.referenceDescriptions for plain, mantenha só o nome da rubrica
+  ou a descrição escolhida pelo usuário no texto visível. Não acrescente
+  “estimado”, explicações de origem ou avisos repetidos à Descrição. Preserve
+  a procedência nos campos técnicos banco/tipo/id da anotação e sourceGroup
+  da célula. Não remova valores, parcelas ou identificadores para limpar o texto.
+- Quando o usuário solicitar expressamente preencher meses transcorridos por
+  referência, os itens sem holerite próprio usam tipo referencia-realizado e
+  origem REF-XLSM, distinguindo-os dos itens comprovados nos dados técnicos.
+  Receber um arquivo por si só não autoriza essa extrapolação. Ao chegar o
+  comprovante daquela competência, concilie e atualize a ocorrência existente;
+  não some novamente o valor nem trate a referência como documento de pagamento.
+  Preserve os meses já comprovados e a regra de deixar o Realizado futuro vazio.
 - Ao receber holerite autorizado para preenchimento, confira também o
   Previsto de Rendimentos UFU e de Descontos UFU da competência. Complete
   as lacunas documentadas, rubricando proventos e descontos e conciliando

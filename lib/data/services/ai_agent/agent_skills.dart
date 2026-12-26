@@ -240,6 +240,8 @@ por competência, sem duplicar rubricas ou aplicar a folha atual a meses passado
 No crédito previsto, a descrição visível fica na identificação inicial e os
 meses recebem os valores; mantenha as descrições técnicas nas notas. Consulte
 na skill contas as regras de sazonalidade, categorias sem base e dupla contagem.
+Se settings.referenceDescriptions for plain, deixe as descrições visíveis limpas;
+preserve a origem da referência nos campos técnicos, sem avisos repetidos no texto.
 
 Na estrutura por itens, o Previsto interno tem uma coluna mensal; no Realizado,
 cada ocorrência tem descrição e valor próprios no par mensal, com uma única
