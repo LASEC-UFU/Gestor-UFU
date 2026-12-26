@@ -234,6 +234,9 @@ Receber um arquivo autoriza análise, e a gravação exige pedido de preenchimen
 Pedidos de completar previsões por histórico preservam o modelo existente.
 Confira também proventos e descontos previstos dos holerites; para outro ano,
 diferencie estimativas históricas de parcelas documentadas e revise cada mês.
+Se settings.payrollSourcePriority for latest-payslip, os holerites válidos mais
+recentes prevalecem sobre referências antigas: atualize rendimentos e descontos
+por competência, sem duplicar rubricas ou aplicar a folha atual a meses passados.
 No crédito previsto, a descrição visível fica na identificação inicial e os
 meses recebem os valores; mantenha as descrições técnicas nas notas. Consulte
 na skill contas as regras de sazonalidade, categorias sem base e dupla contagem.

@@ -187,6 +187,23 @@ células previstas já disponíveis, preservando preenchimentos manuais.
   com os totais do comprovante. O Realizado continua seguindo o documento.
   O mesmo vale ao revisar holerites anteriores. Não ignore os descontos
   previstos por já ter registrado o Realizado.
+- Prioridade dos holerites: quando o usuário definir que sempre prevalece o
+  mais recente, registre settings.payrollSourcePriority = latest-payslip na
+  pasta e siga essa preferência nas próximas inserções. Valores de rubricas
+  UFU documentados prevalecem sobre planilhas de referência e estimativas
+  antigas. Atualize proventos e descontos juntos, conciliando bruto, descontos
+  e líquido; não mantenha uma previsão antiga só porque já estava preenchida.
+  Compare competência, tipo de folha e eventual retificação, não a ordem de
+  recebimento nem o nome do arquivo. Uma cópia do mesmo holerite não é novidade.
+- No Realizado, use a versão válida mais recente de cada competência: a folha
+  de dezembro não substitui a de setembro. Uma retificação da mesma folha
+  atualiza as ocorrências existentes por identidade; uma folha suplementar
+  não substitui automaticamente a normal. No Previsto, use a última folha
+  normal para a base recorrente dos meses ainda sem comprovante próprio.
+  Atualize previsões derivadas quando chegar uma folha nova, conservando a
+  descrição personalizada e o id da ocorrência. Não some de novo a rubrica.
+  Respeite a aba somente Previsto e os meses já documentados, sem transformar
+  uma projeção em pagamento confirmado.
 - Se o par mensal já contém descrição/valor do Realizado, não use a posição
   de descrição para gravar um valor previsto. Localize o campo de planejamento
   existente. Um total previsto disponível pode espelhar o subtotal realizado
@@ -221,6 +238,18 @@ células previstas já disponíveis, preservando preenchimentos manuais.
   novamente uma parcela já programada. Exclua pagamentos de fatura,
   transferências próprias e movimentações de reserva da projeção de consumo.
   Estornos e encargos excepcionais não viram despesa recorrente por cópia.
+- Quando o usuário identificar uma compra por um nome amigável (por exemplo,
+  geladeira com descrição de estabelecimento na fatura), concilie a série
+  existente e mantenha seus ids, datas, parcelas e valores documentados.
+  Preserve esse nome na Descrição da anotação para a próxima leitura reconhecer
+  a mesma compra; não crie uma regra genérica para todas as compras da loja.
+  Se a previsão for preenchida numa linha específica já existente, retire a
+  mesma ocorrência do agregado Eventuais, preservando o total e o restante
+  das notas. Compare os ids em toda a área antes/depois: cada parcela deve
+  aparecer uma vez. Não modifique o Realizado apenas por identificar a compra.
+  Confira a última parcela documentada e pare na parcela final contratada;
+  não repita no ano seguinte uma compra já encerrada. Diferenças entre primeira
+  parcela e demais parcelas não autorizam uniformizar os valores por suposição.
 - Ao terminar, compare o Realizado e os metadados estruturais antes/depois,
   confira as somas mensais e anuais, e apresente os preenchimentos documentados,
   as estimativas históricas, as previsões preservadas e as pendências. Repetir
