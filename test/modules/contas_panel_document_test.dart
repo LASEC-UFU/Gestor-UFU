@@ -17,6 +17,8 @@ void main() {
         'sheets': [
           {
             'name': '2027',
+            'freezeCols': 17,
+            'freezeRows': 10,
             'cells': {
               'F5': {'v': -40, 'note': note},
             },
@@ -37,7 +39,10 @@ void main() {
       expect(html, isNot(contains(note)));
       expect(html, isNot(contains('local-only.ofx')));
       expect(html, isNot(contains('pending-only')));
-      expect(jsonDecode(payload)['sheets'][0]['cells']['F5']['note'], note);
+      final sheet = jsonDecode(payload)['sheets'][0];
+      expect(sheet['cells']['F5']['note'], note);
+      expect(sheet['freezeCols'], 3);
+      expect(sheet['freezeRows'], 3);
       expect(await store.readString(contasStorageKey), source);
     },
   );

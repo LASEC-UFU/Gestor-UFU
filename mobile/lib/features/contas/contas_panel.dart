@@ -71,20 +71,24 @@ class _ContasPanelState extends State<ContasPanel> {
     final loading = controller == null && error == null;
     return Column(
       children: [
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            IconButton(
-              onPressed: loading ? null : _load,
-              tooltip: 'Atualizar contas',
-              icon: const Icon(Icons.refresh),
-            ),
-            TextButton.icon(
-              onPressed: widget.onActions,
-              icon: const Icon(Icons.tune),
-              label: const Text('Ações do módulo'),
-            ),
-          ],
+        Padding(
+          padding: const EdgeInsets.fromLTRB(8, 0, 8, 4),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              IconButton.outlined(
+                onPressed: loading ? null : _load,
+                tooltip: 'Atualizar contas',
+                icon: const Icon(Icons.refresh_rounded, size: 20),
+              ),
+              const SizedBox(width: 6),
+              IconButton.outlined(
+                onPressed: widget.onActions,
+                tooltip: 'Ações do módulo',
+                icon: const Icon(Icons.more_horiz_rounded, size: 20),
+              ),
+            ],
+          ),
         ),
         Expanded(
           child: switch ((controller, error)) {

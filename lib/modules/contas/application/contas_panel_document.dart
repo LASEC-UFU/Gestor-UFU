@@ -26,7 +26,10 @@ class ContasPanelDocument {
     final data = await store.readJson(contasStorageKey);
     final workbook = data is Map && data['sheets'] is List
         ? {
-            'sheets': data['sheets'],
+            'sheets': [
+              for (final sheet in data['sheets'] as List)
+                if (sheet is Map) {...sheet, 'freezeCols': 3, 'freezeRows': 3},
+            ],
             'styles': data['styles'],
             'active': data['active'],
             'settings': {'zoomPercent': 100},

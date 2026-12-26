@@ -290,13 +290,34 @@ with sync_playwright() as p:
     mobile.screenshot(path=str(output / 'android-consulta.png'))
     assert mobile.locator('.finance-actions').is_hidden()
     assert mobile.locator('#status').inner_text() == 'Modo de consulta'
+    assert color(mobile.locator('[data-finance-month="0"]'), 'backgroundColor') == 'rgb(74, 77, 83)'
+    assert color(mobile.locator('[data-col-index="5"]'), 'backgroundColor') == 'rgb(98, 102, 110)'
+    assert color(mcell(4,5), 'fontSize') == '13px'
+    mobile.get_by_role('button', name='Recolher todos', exact=True).tap()
+    assert not mcell(20,3).count()
+    mobile.get_by_role('button', name='Expandir todos', exact=True).tap()
+    assert mcell(21,3).is_visible()
+    assert mcell(33,2).inner_text() == 'C'
+    assert mcell(34,2).inner_text() == 'D'
+    assert mcell(35,2).inner_text() == 'J'
+    mobile.get_by_role('button', name='Recolher todos', exact=True).tap()
+    mcell(19,3).tap()
+    assert mcell(20,3).is_visible()
     assert color(mcell(19,5)) == red
     assert color(mcell(5,5)) == green
     mcell(20,2).tap()
     assert mcell(21,3).is_visible()
     mobile.locator('#monthNavigator').select_option('1')
     assert mobile.evaluate('document.getElementById("grid").scrollLeft') > 0
-    mobile.locator('#monthNavigator').select_option('0')
+    mobile.locator('#grid').evaluate('(grid)=>grid.scrollLeft=0')
+    expect(mobile.locator('#monthNavigator')).to_have_value('0')
+    mobile.get_by_role('button', name='Próximo mês').tap()
+    expect(mobile.locator('#monthNavigator')).to_have_value('1')
+    mobile.get_by_role('button', name='Mês anterior').tap()
+    expect(mobile.locator('#monthNavigator')).to_have_value('0')
+    mcell(5,5).tap()
+    assert mobile.locator('#consultaNotaValor').inner_text() == mcell(5,5).inner_text()
+    mobile.get_by_role('button', name='Fechar', exact=True).tap()
     mcell(19,6).tap()
     assert mobile.evaluate('book.cardModel(19).view') == 'actual'
     assert mcell(78,3).is_visible()
@@ -308,6 +329,15 @@ with sync_playwright() as p:
     mobile.get_by_role('button', name='Fechar', exact=True).tap()
     mobile.locator('#tabs').get_by_role('button', name='Abrir a aba financeira 2026.', exact=True).tap()
     assert mobile.evaluate('book.sheet.name') == '2026'
+    mobile.get_by_role('button', name='Recolher todos', exact=True).tap()
+    mobile.locator('#search').fill('plano de saude')
+    mobile.locator('#search').press('Enter')
+    assert mcell(49,3).is_visible()
+    assert mcell(49,3).evaluate('(cell)=>cell.classList.contains("selected")')
+    assert not mcell(21,3).count()
+    mobile.set_viewport_size({'width':320,'height':700})
+    mobile.locator('#monthNavigator').select_option('0')
+    assert mcell(19,6).bounding_box()['x'] + mcell(19,6).bounding_box()['width'] <= 320
     assert not mobile_errors, mobile_errors
     # Right-clicking an inactive tab duplicates that tab, not the one on screen.
     tabs=page.locator('#tabs')

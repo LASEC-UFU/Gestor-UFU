@@ -33,9 +33,6 @@ td.row-band:last-child{box-shadow:inset -2px 0 #1760cc,inset 0 2px #1760cc,inset
 /* Painel financeiro: estrutura e dados preservados, apresentação por cards. */
 :root{--canvas:#f3f5f9;--ink:#24334b;--muted:#7a879b;--line:#e7ecf3;--accent:#5266bc}
 body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
-.finance-heading{display:none}
-[data-contas-view] .finance-heading{display:block;padding:18px 18px 0}
-.finance-heading h1{font-size:20px;margin:0;font-weight:650}
 .finance-navigation{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 24px;background:var(--canvas);flex-shrink:0}
 [data-contas-native-toolbar] .finance-navigation{display:none}
 [data-contas-native-toolbar] #commandPanel{top:8px}
@@ -215,11 +212,25 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
 #grid tr.finance-row > td[data-amount-sign="zero"]:not([data-text-color]),
 #grid tr.finance-row:hover > td[data-amount-sign="zero"]:not([data-text-color]),
 #selectionSum[data-amount-sign="zero"] {color:var(--amount-zero)!important}
+#consultationActions {display:none}
 [data-contas-view] .finance-actions,
 [data-contas-view] .finance-card-menu {display:none}
-[data-contas-view] .finance-navigation {padding-bottom:10px}
-[data-contas-view] #grid {touch-action:pan-x pan-y}
+[data-contas-view] .finance-navigation {gap:6px;padding:4px 8px 8px}
+[data-contas-view] #workspace {padding-inline:8px}
+[data-contas-view] .month-navigation {flex:1;min-width:0;padding:0 2px}
+[data-contas-view] .month-navigation button {height:40px;width:40px;flex-shrink:0}
+[data-contas-view] .month-navigation select {min-width:0;width:100%;min-height:40px}
+[data-contas-view] #consultationActions {display:flex;gap:4px}
+[data-contas-view] #consultationActions button {width:42px;height:42px;background:#fff;border:1px solid #dfe5ee;border-radius:10px}
+[data-contas-view] #financeSearch {width:100%;margin:0}
+[data-contas-view] #financeSearch input {flex:1;width:auto!important;height:40px}
+[data-contas-view] #financeSearch button {width:40px;height:40px}
+[data-contas-view] #grid {touch-action:pan-x pan-y;scrollbar-gutter:auto}
+[data-contas-view] #grid td[data-row-index] {cursor:auto}
+[data-contas-view] .card-toggle {height:32px;width:28px}
+[data-contas-view] #tabs button {min-height:40px}
 [data-contas-view] #consultaNota {max-width:min(460px,calc(100vw - 32px))}
+[data-contas-view] #consultaNotaValor {font-size:18px;font-weight:650}
 [data-contas-view] #consultaNotaTexto {white-space:pre-wrap;overflow-wrap:anywhere}
 @media(max-width:649px) {
  [data-contas-view] #grid tr.finance-row > td[data-c="3"] {
@@ -233,7 +244,6 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
  [data-contas-view] #grid tr.finance-month-head > td[data-finance-month] {font-size:15px!important}
 }
 </style></head><body>
-<div class="finance-heading"><h1>Contas pessoais</h1></div>
 <div class="finance-navigation">
   <div class="month-navigation">
     <button id="previousMonth" aria-label="Mês anterior">‹</button>
@@ -245,6 +255,10 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
     <button id="inspectorButton" aria-expanded="false" aria-controls="formulaBar">Editar e formatar</button>
     <button id="toolsButton" aria-expanded="false" aria-controls="commandPanel">Mais opções ⋯</button>
     <button id="newCardButton" class="primary">＋ Novo card</button>
+  </div>
+  <div id="consultationActions" role="group" aria-label="Visualização dos cards">
+    <button class="icon-button" id="expandConsultation" type="button" aria-label="Expandir todos"></button>
+    <button class="icon-button" id="collapseConsultation" type="button" aria-label="Recolher todos"></button>
   </div>
   <div class="finance-search" id="financeSearch"></div>
 </div>
@@ -291,7 +305,8 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
 <dialog id="modal"><form id="form"><h2 id="dialogTitle"></h2><div id="fields"></div><p class="error" id="dialogError"></p><footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="submit">Salvar</button></footer></form></dialog>
 <dialog id="consultaNota" aria-labelledby="consultaNotaTitulo">
   <h2 id="consultaNotaTitulo">Anotação</h2>
-  <p id="consultaNotaTexto"></p>
+  <p id="consultaNotaValor" hidden></p>
+  <p id="consultaNotaTexto" hidden></p>
   <form method="dialog"><button>Fechar</button></form>
 </dialog>
 <script>/*ENGINE*/</script><script>
@@ -921,7 +936,7 @@ function appendCardAreaControl(nameCell,row,tr){
   const controls=document.createElement('span');controls.className='card-view-controls';
   for(const [value,label] of [['planned','Previsto'],['actual','Realizado']]){
    const button=document.createElement('button');
-   button.className='card-view-toggle';button.type='button';button.textContent=label;
+   button.className='card-view-toggle';button.type='button';button.textContent=label;button.dataset.cardArea=value;
    button.setAttribute('aria-pressed',String(area===value));
    button.onclick=event=>{event.stopPropagation();showCardArea(row,value);};
    controls.appendChild(button);
@@ -945,12 +960,46 @@ function appendFinancialHead(table,cols,lefts,scale){
  for(const c of cols.filter(c=>c>39)){const td=add(first,'Detalhes',c,1,2);td.dataset.colIndex=c;gridColumnHeaders.set(c,td);}
  table.append(first,second);return first;
 }
+let monthJump=null;
 function refreshFinancialHeader(){
  if(!book||!consultation)return;
- const year=book.sheet.name;
- for(const [index,option] of [...$('monthNavigator').options].entries())option.textContent=financeMonths[index]+' · '+year;
+ const grid=$('grid'),months=grid.querySelectorAll('[data-finance-month]');
+ if(!months.length)return;
+ const left=financialMonthsLeft(grid);
+ let closest=months[0],distance=Infinity;
+ for(const header of months){
+  const gap=Math.abs(header.getBoundingClientRect().left-left);
+  if(gap<distance){closest=header;distance=gap;}
+ }
+ if(monthJump&&(monthJump.sheet!==book.sheet||Math.abs(grid.scrollLeft-monthJump.left)>1))monthJump=null;
+ const index=monthJump?.index??Number(closest.dataset.financeMonth);
+ const visible=new Set([...months].map(header=>header.dataset.financeMonth));
+ for(const option of $('monthNavigator').options)option.disabled=!visible.has(option.value);
+ $('monthNavigator').value=String(index);
+ $('previousMonth').disabled=index===Number(months[0].dataset.financeMonth);
+ $('nextMonth').disabled=index===Number(months[months.length-1].dataset.financeMonth);
 }
-function goToFinancialMonth(index){if(!book)return;index=Math.max(0,Math.min(11,index));const grid=$('grid'),head=grid.querySelector('[data-finance-month="'+index+'"]');if(!head)return;stopWheelMotion();const fixed=28*sheetZoom()/100+financialColumns().filter(c=>c<=book.sheet.freezeCols).reduce((n,c)=>n+width(c),0);grid.scrollLeft+=head.getBoundingClientRect().left-grid.getBoundingClientRect().left-fixed;$('monthNavigator').value=String(index);}
+function financialMonthsLeft(grid){
+ return grid.getBoundingClientRect().left+28*sheetZoom()/100+
+  financialColumns().filter(c=>c<=book.sheet.freezeCols).reduce((n,c)=>n+width(c),0);
+}
+function goToFinancialMonth(index){
+ if(!book)return;
+ const grid=$('grid'),head=grid.querySelector('[data-finance-month="'+index+'"]');
+ if(!head)return;
+ stopWheelMotion();
+ grid.scrollLeft+=head.getBoundingClientRect().left-financialMonthsLeft(grid);
+ monthJump={sheet:book.sheet,left:grid.scrollLeft,index};
+ refreshFinancialHeader();
+}
+function stepFinancialMonth(direction){
+ const navigator=$('monthNavigator'),start=Number(navigator.value);
+ for(let index=start+direction;index>=0&&index<financeMonths.length;index+=direction){
+  if(!$('grid').querySelector('[data-finance-month="'+index+'"]'))continue;
+  goToFinancialMonth(index);
+  return;
+ }
+}
 function render(reuseRows=false){
  if(!reuseRows)rowDomCache=new Map();
  if(!book)return;hideCellNoteTooltip();gridCells=new Map();gridRowHeaders=new Map();gridColumnHeaders=new Map();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows(),maxCol=Math.max(39,Contas.range(s.dimension)[1][1]);
@@ -997,8 +1046,8 @@ function render(reuseRows=false){
 }
 function width(c){
  if(consultation&&innerWidth<650){
-  const nameWidth=Math.max(100,Math.min(130,innerWidth-270));
-  const monthWidth=Math.max(86,Math.min(130,Math.floor((innerWidth-24-56-nameWidth)/2)));
+  const nameWidth=Math.max(90,Math.min(148,Math.floor(innerWidth*.31)));
+  const monthWidth=Math.max(70,Math.floor((innerWidth-18-56-nameWidth)/2));
   if(c<=3)return (c===2?28:nameWidth)*sheetZoom()/100;
   if(c<=39)return monthWidth*sheetZoom()/100;
  }
@@ -1542,7 +1591,28 @@ const actions={
  panel:()=>dialog('Novo card',[{key:'name',label:'Nome do card'},{key:'type',label:'Organização',type:'select',options:[['single','Único'],['dual','Previsto/Realizado']]},{key:'kind',label:'Categoria visual',type:'select',value:'expense',options:Object.entries(financeKinds).map(([key,value])=>[key,value.label])},{key:'labels',label:'Contas (uma por linha; opcional)',type:'textarea'}],v=>{if(!v.name.trim())throw Error('Informe o nome do card.');mutate(()=>{const tone=financeKinds[v.kind],row=book.addPanel(v.name,v.labels.split('\n').map(x=>x.trim()).filter(Boolean),tone.bg,tone.ink);book.cell(row,2).presentationKind=v.kind;if(v.type==='dual')book.setCardType(row,'dual');});}),
  sheet:()=>openSheetChange(book.sheet,'year'),
  expand:()=>changeView(()=>{book.sheet.collapsed=[];for(const cell of Object.values(book.sheet.cells))if(cell.cardModel?.type==='dual')cell.cardModel.view='planned';}),collapse:()=>changeView(()=>{book.sheet.collapsed=book.structure().headers.slice();}),
- find:()=>{const text=$('search').value.toLocaleLowerCase('pt-BR');const entries=Object.entries(book.sheet.cells);const start=entries.findIndex(([k])=>k===Contas.ref(...selection));const ordered=[...entries.slice(start+1),...entries.slice(0,start+1)];const match=ordered.find(([,v])=>String(v.v).toLocaleLowerCase('pt-BR').includes(text)||String(v.note||'').toLocaleLowerCase('pt-BR').includes(text));if(!match){status('Nenhuma ocorrência.');return;}settleCellNotes(()=>{cellNotes=null;book.sheet.collapsed=[];const row=Contas.coord(match[0])[0];for(const start of book.cardScopes(row))book.cardModel(start).view=book.cardArea(row,start);render();moveCellWithNotes(...Contas.coord(match[0]));document.querySelector(`[data-r="${selection[0]}"][data-c="${selection[1]}"]`)?.scrollIntoView({block:'center',inline:'nearest'});});},
+ find:()=>{
+  const normalize=text=>String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
+  const text=normalize($('search').value.trim());
+  if(!text)return;
+  const cols=new Set(financialColumns().filter(c=>c>=3));
+  const entries=Object.entries(book.sheet.cells).filter(([key])=>{const [r,c]=Contas.coord(key);return r>=4&&cols.has(c);});
+  const start=entries.findIndex(([key])=>key===Contas.ref(...selection));
+  const ordered=[...entries.slice(start+1),...entries.slice(0,start+1)];
+  const match=ordered.find(([,cell])=>normalize(cell.v).includes(text)||normalize(cell.note).includes(text));
+  if(!match){status('Nenhuma ocorrência.');return;}
+  const [row,column]=Contas.coord(match[0]);
+  settleCellNotes(()=>{
+   cellNotes=null;
+   for(let child=row,bounds=book.panelBounds(child);bounds;bounds=book.panelBounds(child)){
+    const parent=bounds.start;
+    book.openCard(parent,book.cardModel(parent)?book.cardArea(child,parent):undefined);
+    child=parent;
+   }
+   render();
+   moveCellWithNotes(row,column);
+  });
+ },
  insert:()=>editCellInline('append'),
  pending:()=>{if(!book.data.pending.length){status('Nenhum lançamento pendente.');return;}const t=book.data.pending[0];const options=Object.entries(book.sheet.cells).filter(([k,v])=>/^C\d+$/.test(k)&&v.v&&Contas.coord(k)[0]>=(book.data.settings.firstCategoryRow||1)&&Contas.coord(k)[0]<=(book.data.settings.lastCategoryRow||1000000)).map(([k,v])=>[String(Contas.coord(k)[0]),String(v.v)]);dialog('Classificar lançamento pendente',[{key:'info',label:'Lançamento',value:`${t.year||''} ${t.day}/${t.month} • ${(t.amount/100).toFixed(2)} • ${t.description} ${t.reason||''}`},{key:'row',label:'Conta de destino na aba '+book.sheet.name,type:'select',options,value:String(selection[0])},{key:'remember',label:'Lembrar classificação desta descrição',type:'select',value:book.data.settings?.rememberClassification?'yes':'no',options:[['no','Não'],['yes','Sim']]}],v=>{if(!v.row)throw Error('Escolha uma conta.');mutate(()=>book.classify(+v.transaction,+v.row,v.remember==='yes'));});},
 };
@@ -1630,19 +1700,25 @@ function initializeFinancialWorkspace(){
   }
  };
  for(let i=0;i<12;i++){const option=document.createElement('option');option.value=i;option.textContent=financeMonths[i];$('monthNavigator').appendChild(option);}
- $('monthNavigator').onchange=()=>goToFinancialMonth(Number($('monthNavigator').value));$('previousMonth').onclick=()=>goToFinancialMonth(Number($('monthNavigator').value)-1);$('nextMonth').onclick=()=>goToFinancialMonth(Number($('monthNavigator').value)+1);
+ $('monthNavigator').onchange=()=>goToFinancialMonth(Number($('monthNavigator').value));$('previousMonth').onclick=()=>stepFinancialMonth(-1);$('nextMonth').onclick=()=>stepFinancialMonth(1);
  $('search').onkeydown=e=>{if(e.key==='Enter'&&book&&$('search').value.trim()){e.preventDefault();actions.find();}};
  $('grid').setAttribute('aria-label','Painel financeiro: meses na horizontal, contas na vertical. Setas para selecionar; duplo clique para editar.');
  $('empty').textContent='Organize suas contas por categorias. Importe uma pasta existente ou crie uma nova em Mais opções.';
  document.addEventListener('mousedown',e=>{const menu=e.target.closest('[data-card-menu]');if(menu){e.preventDefault();e.stopImmediatePropagation();resetGridPointerState();const row=Number(menu.dataset.cardMenu),box=menu.getBoundingClientRect();settleCellNotes(()=>{cellNotes=null;select(row,3);showPanelRowMenu(row,Math.min(box.left,innerWidth-240),box.bottom+5);});return;}if(!e.target.closest('#commandPanel,#toolsButton,#colorPalette'))setCommandPanel(true,false);},true);
  document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('commandPanel').hidden){e.preventDefault();e.stopImmediatePropagation();setCommandPanel(true,false);$('toolsButton').focus();}},true);
  for(const button of document.querySelectorAll('#commandPanel button'))button.addEventListener('click',()=>setCommandPanel(true,false));
- let compactViewport=innerWidth<650;window.addEventListener('resize',()=>{const compact=innerWidth<650;if(compact===compactViewport)return;compactViewport=compact;if(!book)return;const fields=[...document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')],active=document.activeElement,index=fields.indexOf(active),span=index>=0?[active.selectionStart,active.selectionEnd]:null;render();if(index>=0){const field=document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')[index];field?.focus({preventScroll:true});if(field&&span&&field.type!=='number')field.setSelectionRange(...span);}});
+ let lastViewportWidth=innerWidth;window.addEventListener('resize',()=>{const previous=lastViewportWidth;lastViewportWidth=innerWidth;if(!book||previous===innerWidth||!consultation&&(innerWidth<650)===(previous<650))return;const fields=[...document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')],active=document.activeElement,index=fields.indexOf(active),span=index>=0?[active.selectionStart,active.selectionEnd]:null;render();if(index>=0){const field=document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')[index];field?.focus({preventScroll:true});if(field&&span&&field.type!=='number')field.setSelectionRange(...span);}});
  setCommandPanel(true,false);
 }
 initializeFinancialWorkspace();
 if(consultation){
  const grid=$('grid');
+ grid.addEventListener('scroll',refreshFinancialHeader,{passive:true});
+ for(const [id,action] of [['expandConsultation','expand'],['collapseConsultation','collapse']]){
+  const button=$(id);
+  button.append(commandIcon(action));
+  button.onclick=()=>{if(book)actions[action]();};
+ }
  grid.setAttribute('aria-label','Painel financeiro para consulta. Deslize para navegar e toque para expandir cards ou ver anotações.');
  function stopEditor(event){event.stopImmediatePropagation();}
  for(const type of ['mousedown','dblclick','contextmenu','keydown','paste','cut']){
@@ -1658,12 +1734,22 @@ if(consultation){
   if(!book||!cell)return;
   const row=Number(cell.dataset.r), column=Number(cell.dataset.c);
   if(column===2&&['+','-'].includes(book.cell(row,2).v)){toggleCard(row);return;}
+   const cardArea=event.target.closest('[data-card-area]')?.dataset.cardArea;
+  if(cardArea){showCardArea(row,cardArea);return;}
   if(cell.getAttribute('aria-pressed')==='false'&&switchCardAt(row,column))return;
+  if(column===3&&book.cardOwner(row)===row&&!book.cell(row,column).note){toggleCard(row);return;}
   select(row,column);
   const note=book.cell(row,column).note;
-  if(note){
-   $('consultaNotaTitulo').textContent=String(book.cell(row,3).v||'Anotação');
-   $('consultaNotaTexto').textContent=book.notePreview(note);
+  const monthly=cell.hasAttribute('data-finance-period')&&cell.textContent.trim();
+  if(note||monthly){
+   const month=Math.floor((column-5)/3);
+   const account=String(book.cell(row,3).v||'Anotação');
+   $('consultaNotaTitulo').textContent=monthly?account+' · '+financeMonths[month]:account;
+   const value=$('consultaNotaValor'),details=$('consultaNotaTexto');
+   value.hidden=!monthly;
+   value.textContent=monthly?cell.textContent:'';
+   details.hidden=!note;
+   details.textContent=note?book.notePreview(note):'';
    $('consultaNota').showModal();
   }
  },true);
