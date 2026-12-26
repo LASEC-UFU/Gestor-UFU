@@ -204,3 +204,32 @@ test('retirar último item de um card aninhado não captura contas vizinhas; ins
  const reload=new Book(JSON.parse(JSON.stringify(b.data)));
  assert.equal(reload.panelRange(header).end,b.panelRange(header).end);
 });
+
+test('move os dois balanços e preserva subtotais, saldo entre anos e posição após reabrir',()=>{
+ const b=new Book({sheets:[Book.emptySheet('2027')],active:0});
+ const income=b.addPanel('Receita',['Pagamento']);
+ b.edit(income+1,38,100);
+ b.cloneSheet('2028');
+ const previous=b.data.sheets[0];
+ b.data.active=0;
+ b.moveAccountRow(4,income,'after');
+ b.data.active=1;
+ b.edit(income+1,5,40);
+ const monthly=b.moveAccountRow(5,income,'inside');
+ assert.equal(b.panelBounds(monthly).start,rowOf(b,'Receita'));
+ assert.equal(b.value(rowOf(b,'Receita'),5),40);
+ assert.equal(b.value(monthly,5),40);
+ const general=b.moveAccountRow(4,rowOf(b,'Receita'),'after');
+ assert.equal(b.value(general,5),140);
+ b.edit(general,3,'Balanço acumulado');
+ const restored=new Book(JSON.parse(JSON.stringify(b.data)));
+ const positions=restored.balanceRows();
+ assert.equal(positions.general,general);
+ assert.equal(restored.value(positions.general,5),140);
+ const other=restored.addPanel('Despesas',['Compras']);
+ restored.edit(other+1,5,-15);
+ assert.equal(restored.value(positions.monthly,5),25);
+ assert.equal(restored.value(positions.general,5),125);
+ restored.deleteSheet(restored.data.sheets.find(sheet=>sheet.name===previous.name));
+ assert.equal(restored.value(positions.general,5),125);
+});

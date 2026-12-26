@@ -200,6 +200,18 @@ with sync_playwright() as p:
     assert page.locator('#cardDropLabel').inner_text()=='Fora dos cards'
     page.mouse.up()
     assert page.evaluate('(r)=>book.panelBounds(r)===null',find('Débito'))
+    balances = ['Balanço Geral', 'Balanço do Mês']
+    opening_totals = [page.evaluate('(r)=>book.value(r,5)', find(name)) for name in balances]
+    monthly = native_drag_row(balances[1], 'Rendimentos UFU', 0.5, 'Dentro de Rendimentos UFU')
+    assert page.evaluate('(r)=>book.panelBounds(r).start', monthly) == find('Rendimentos UFU')
+    general = native_drag_row(balances[0], 'Despesas do Mês', 0.87, 'Depois de Despesas do Mês')
+    assert page.evaluate('(r)=>book.panelBounds(r)', general) is None
+    monthly = native_drag_row(balances[1], balances[0], 0.75, 'Depois de Balanço Geral')
+    assert monthly == find(balances[0]) + 1
+    assert page.evaluate('(r)=>book.panelBounds(r)', monthly) is None
+    assert [page.evaluate('(r)=>book.value(r,5)', find(name)) for name in balances] == opening_totals
+    assert page.locator('[data-balance-role="general"]').count() == 1
+    assert page.locator('[data-balance-role="monthly"]').count() == 1
     assert not errors,errors
     output=ROOT/'build/row-transfer-ui';output.mkdir(parents=True,exist_ok=True)
     page.screenshot(path=str(output/'linhas-cards.png'))

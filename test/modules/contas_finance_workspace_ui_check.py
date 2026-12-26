@@ -2,7 +2,7 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import expect, sync_playwright
 
 ROOT = Path(__file__).resolve().parents[2]
 HTML = (ROOT / 'assets/contas/editor.html').read_text(encoding='utf-8').replace(
@@ -25,6 +25,8 @@ def fixture():
     for row in headers:
         cells[f'B{row}'] = {'v':'+','s':0}
     identity = '26e565da-2bd0-4a74-ad76-e7a974feac7b'
+    for row,marker in [(33,'C'),(34,' d '),(35,'J')]:
+        cells[f'B{row}'] = {'v':marker,'s':0}
     cells['B19']['cardModel'] = {'id':identity,'type':'dual','view':'planned',
         'preservePlanned':[True]*12,'preserveActual':[False]*12}
     rows = {str(r):{'cardAreas':{identity:'planned' if r<78 else 'actual'}} for r in range(20,113)}
@@ -95,18 +97,19 @@ with sync_playwright() as p:
     february = page.locator('[data-finance-month="1"]')
     categories = page.locator('.account-heading')
     assert all(color(el, 'backgroundImage') == 'none' for el in [january, february, categories])
-    assert all(color(el, 'backgroundColor') == 'rgb(0, 0, 0)' and color(el) == 'rgb(255, 255, 255)'
+    assert all(color(el, 'backgroundColor') == 'rgb(74, 77, 83)' and color(el) == 'rgb(255, 255, 255)'
                for el in page.locator('.finance-month-head > td').all())
     bands = page.locator('.account-band').all()
     assert len(bands) == 3
     assert len({color(el, 'backgroundColor') for el in bands}) == 1
     assert len({color(el, 'boxShadow') for el in bands}) == 1
     assert float(color(categories, 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
-    assert float(color(cell(4,5), 'fontSize')[:-2]) > float(color(cell(5,5), 'fontSize')[:-2])
+    balance_values = page.locator('tr[data-balance-role="general"] > td[data-finance-period]').all()
+    assert len(balance_values) == 24
+    assert all(color(el, 'fontSize') == '13px' for el in balance_values)  # 9.75pt at 100% zoom
     assert float(color(cell(6,3).locator('.finance-card-name'), 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
-    assert color(page.locator('[data-col-index="5"]'), 'backgroundColor') != color(
-        page.locator('[data-col-index="6"]'), 'backgroundColor'
-    )
+    assert all(color(el, 'backgroundColor') == 'rgb(98, 102, 110)' and color(el) == 'rgb(255, 255, 255)'
+               for el in page.locator('.finance-period-head > td').all())
     assert color(cell(19,5)) == red  # formula total
     assert color(cell(20,5)) == red  # literal value
     assert color(cell(5,5)) == green
@@ -132,12 +135,20 @@ with sync_playwright() as p:
     assert page.evaluate('book.cardModel(19).view') == 'actual'
     assert color(cell(19,6), 'backgroundColor') == 'rgb(237, 246, 244)'
     assert color(cell(19,6)) == red
+    assert page.locator('[data-account-marker]').count() == 0  # the planned rows are hidden
     assert cell(78,5).get_attribute('data-finance-period') == 'actual'
     assert 'Descritivo do Cartão' in page.locator('#grid').inner_text()
     assert page.locator('[data-r="20"][data-c="3"]').count() == 0
     page.locator('[data-r="19"][data-c="5"]').click()
     assert page.evaluate('book.cardModel(19).view') == 'planned'
     assert page.locator('[data-r="20"][data-c="3"]').count() == 1
+    cell(32,2).click()
+    for row,marker,label in [(33,'C','Crédito'),(34,'D','Débito'),(35,'J','Jayne')]:
+        account_marker = cell(row,2)
+        assert account_marker.inner_text() == marker
+        assert account_marker.get_attribute('aria-label') == f'{marker} · {label}'
+        assert account_marker.get_attribute('data-tooltip') == label
+    cell(32,2).click()
 
     # Context menu is reachable directly, visual identity is independent from card organization.
     page.get_by_role('button', name='Opções de Despesas do Mês', exact=True).click()
@@ -323,6 +334,51 @@ with sync_playwright() as p:
     assert tab('2027 (cópia)').count()==0
     page.keyboard.press('Control+z')
     assert tab('2027 (cópia)').is_visible()
+    # Apply a manual color to a negative calculated total through the inline editor.
+    page.evaluate('(data)=>loadBook(data)', fixture())
+    page.evaluate("""()=>{
+      book.edit(20,5,'=-100','Observação que deve permanecer');
+      book.formatRange(20,5,20,5,{bg:'#ddf4e8'});
+      render();
+    }""")
+    source = cell(20,5)
+    assert color(source) == red
+    source.dblclick()
+    editor = page.locator('.cell-notes-panel')
+    editor.get_by_role('button', name='Cor do texto').click()
+    page.get_by_role('textbox', name='Cor personalizada em hexadecimal').fill('#538fc5')
+    page.locator('#colorPalette').get_by_role('button', name='Aplicar', exact=True).click()
+    editor.get_by_label('Tamanho da fonte (pt)').fill('12')
+    editor.get_by_role('button', name='Salvar', exact=True).click()
+    assert color(source) == 'rgb(83, 143, 197)'
+    assert source.get_attribute('data-amount-sign') == 'negative'
+    editor.get_by_role('button', name='Fechar', exact=True).click()
+    formula_bar = page.locator('#formulaBar')
+    if not formula_bar.is_visible():
+        page.locator('#inspectorButton').click()
+    brush = formula_bar.get_by_role('button', name='Pincel de formatação')
+    destinations = [(19,6),(5,5),(4,6)]
+    def content(r, c):
+        return page.evaluate('([r,c])=>{const {v,f,note}=book.cell(r,c);return {v,f,note};}', [r,c])
+    original = [content(r,c) for r,c in destinations]
+    brush.click()
+    assert brush.get_attribute('aria-pressed') == 'true'
+    for r,c in destinations[:2]:
+        target = cell(r,c)
+        target.click()
+        assert color(target) == 'rgb(83, 143, 197)'
+        expect(target).to_have_css('background-color', 'rgb(221, 244, 232)')
+        assert color(target, 'fontSize') == '16px'
+    assert page.evaluate('book.cardModel(19).view') == 'planned'
+    page.keyboard.press('Escape')
+    assert brush.get_attribute('aria-pressed') == 'false'
+    cell(*destinations[-1]).click()
+    assert color(cell(*destinations[-1]), 'fontSize') == '13px'
+    assert [content(r,c) for r,c in destinations] == original
+    assert content(20,5)['note'] == 'Observação que deve permanecer'
+    page.keyboard.press('Control+z')
+    assert color(cell(5,5)) == green
+    assert color(cell(19,6)) == 'rgb(83, 143, 197)'
     assert not errors,errors
     browser.close()
     print('PASS: painel financeiro, composição, tipos, menus, edição, navegação, clipboard, cards e persistência.')

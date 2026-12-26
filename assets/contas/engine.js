@@ -15,7 +15,7 @@ const Contas = (() => {
   const clone = value => JSON.parse(JSON.stringify(value));
   const cardId = () => typeof globalThis.crypto.randomUUID==='function'?globalThis.crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
+    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();for(const sheet of data.sheets)this.markBalanceRows(sheet);this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
     applyCardConversions() {
       this.cardConversionErrors=[];const active=this.data.active;
       try{for(let i=0;i<this.data.sheets.length;i++){
@@ -77,6 +77,7 @@ const Contas = (() => {
       });
     }
     cardColumns(row,s=this.sheet) {
+      if(this.balanceRole(row,s))return null;
       const owner=this.cardOwner(row,s);
       if(owner===undefined)return undefined;
       const marker=this.cell(owner,2,s);
@@ -151,6 +152,7 @@ const Contas = (() => {
     areaContains(row,start,kind,s=this.sheet) { const area=s.rows?.[row]?.cardAreas?.[this.cardModel(start,s)?.id]||'planned';return area===kind||area==='both'; }
     rowAreaVisible(row,s=this.sheet) { return this.cardScopes(row,s).every(start=>this.cardArea(row,start,s)===(this.cardModel(start,s).view||'planned')); }
     cellArea(row,column,s=this.sheet) {
+      if(this.balanceRole(row,s))return null;
       const scopes=this.cardScopes(row,s),start=scopes[scopes.length-1];return start===undefined?null:this.cardArea(row,start,s);
     }
     cellEditable(row,column,s=this.sheet) {
@@ -172,7 +174,7 @@ const Contas = (() => {
     }
     projectsFrom(row,column) { const area=this.cellArea(row,column);return area?area==='planned':(column-5)%3===0; }
     directCardRows(start,s=this.sheet) {
-      const end=this.panelRange(start,s).end,rows=[];for(let r=start+1;r<end;r++){if((s.removedPanelRows||[]).includes(r))continue;rows.push(r);if(['+','-'].includes(this.cell(r,2,s).v))r=this.panelRange(r,s).end-1;}return rows;
+      const end=this.panelRange(start,s).end,rows=[];for(let r=start+1;r<end;r++){if((s.removedPanelRows||[]).includes(r)||this.balanceRole(r,s))continue;rows.push(r);if(['+','-'].includes(this.cell(r,2,s).v))r=this.panelRange(r,s).end-1;}return rows;
     }
     syncDualTotals() {
       for(const s of this.data.sheets||[])for(const[key,marker]of Object.entries(s.cells||{})){
@@ -276,24 +278,58 @@ const Contas = (() => {
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
     edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
+    balanceRole(row,s=this.sheet) {
+      const saved=s.rows?.[row]?.balanceRole;
+      if(saved==='general'||saved==='monthly')return saved;
+      if(row<4||['+','-'].includes(this.cell(row,2,s).v))return;
+      const label=referenceKey(String(this.cell(row,3,s).v??'').replace(/\s/g,''));
+      if(label==='balancogeral')return 'general';
+      if(label==='balancodomes')return 'monthly';
+    }
+    balanceRows(s=this.sheet) {
+      const rows={};
+      for(const [row,style] of Object.entries(s.rows||{})){
+        if(style.balanceRole==='general'||style.balanceRole==='monthly')rows[style.balanceRole]=Number(row);
+      }
+      for(const key of Object.keys(s.cells)){
+        if(!/^C\d+$/.test(key))continue;
+        const row=Number(key.slice(1)),role=this.balanceRole(row,s);
+        if(role)rows[role]??=row;
+      }
+      return rows;
+    }
+    markBalanceRows(s) {
+      s.rows??={};
+      for(const [role,row] of Object.entries(this.balanceRows(s))){
+        s.rows[row]??={};
+        s.rows[row].balanceRole=role;
+      }
+    }
     previousMonthValue(r,c) {
       if(r<=3||c<5||c>39||(c-5)%3===2)throw Error('Selecione uma célula de previsto ou realizado.');
       let source=this.sheet,column=c-3;
       if(c<8){source=this.data.sheets.find(s=>s.name===String(Number(this.sheet.name)-1));column=c+33;if(!source)throw Error('Janeiro exige a aba do ano anterior para copiar dezembro. Informe um valor novo.');}
-      const value=this.value(r,column,source);
+      const role=this.balanceRole(r),sourceRow=role?this.balanceRows(source)[role]??r:r;
+      const value=this.value(sourceRow,column,source);
       if(typeof value!=='number'||!Number.isFinite(value))throw Error('A mesma linha no mês anterior não contém um valor numérico.');
       return value;
     }
     copyPreviousMonth(r,c) {this.edit(r,c,this.previousMonthValue(r,c));}
     linkYearBalances() {
       for(const sheet of this.data.sheets){if(!/^\d{4}$/.test(sheet.name))continue;const previous=this.data.sheets.find(s=>s.name===String(Number(sheet.name)-1));if(!previous)continue;
-        for(const c of [5,6]){const key=ref(4,c);sheet.cells[key]={...(sheet.cells[key]||{s:0,v:''}),f:`${ref(5,c)}+'${previous.name}'!${ref(4,c+33)}`};}
+        const {general=4,monthly=5}=this.balanceRows(sheet);
+        const {general:previousGeneral=4}=this.balanceRows(previous);
+        if(monthly===general)continue;
+        for(const c of [5,6]){
+          const key=ref(general,c);
+          sheet.cells[key]={...(sheet.cells[key]||{s:0,v:''}),f:`${ref(monthly,c)}+'${previous.name}'!${ref(previousGeneral,c+33)}`};
+        }
         sheet.openingBalanceSource=previous.name;
       }this.reset();
     }
     clearRange(r1,c1,r2,c2) {
       let count=0;
-      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<=5||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||!this.cellValueVisible(r,c))continue;this.edit(r,c,'','');count++;}}
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<4||this.balanceRole(r)||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||!this.cellValueVisible(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
     }
     selectionStats(r1,c1,r2,c2,columns=null) {
@@ -305,7 +341,7 @@ const Contas = (() => {
     }
     mergeInfo(r1,c1,r2,c2) {
       const top=Math.min(r1,r2),bottom=Math.max(r1,r2),left=Math.min(c1,c2),right=Math.max(c1,c2),visible=new Set(this.visibleRows());let discard=0;
-      if(top<6||left<3||right>39||(bottom-top+1)*(right-left+1)>20000)throw Error('Selecione um intervalo de dados com até 20.000 células.');
+      if(top<4||left<3||right>39||(bottom-top+1)*(right-left+1)>20000)throw Error('Selecione um intervalo de dados com até 20.000 células.');
       const owner=this.panelBounds(top)?.start;
       for(let r=top;r<=bottom;r++){if(!visible.has(r)||this.panelBounds(r)?.start!==owner||['+','-'].includes(this.cell(r,2).v))throw Error('Não é possível mesclar cabeçalhos nem atravessar cards ou áreas ocultas.');
         for(let c=left;c<=right;c++){const cell=this.cell(r,c);if((r!==top||c!==left)&&(cell.f||cell.note||cell.v!==''&&cell.v!=null&&cell.v!==0))discard++;}}
@@ -353,7 +389,7 @@ const Contas = (() => {
       }
       rows.forEach((r,i)=>cols.forEach((c,j)=>{
         if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||!this.cellValueVisible(r,c))return;
-        if(cut&&(r<=5||['+','-'].includes(this.cell(r,2).v)))throw Error('Subtotais e cabeçalhos podem ser copiados, mas não recortados como células.');
+        if(cut&&(r<4||this.balanceRole(r)||['+','-'].includes(this.cell(r,2).v)))throw Error('Subtotais e cabeçalhos podem ser copiados, mas não recortados como células.');
         const cell=clone(this.cell(r,c));entries.push({row:i,column:j,r,c,cell});const value=this.value(r,c);text[i][j]=String(value??'');
       }));
       if(!entries.length)throw Error('A seleção não contém células disponíveis para copiar.');
@@ -371,11 +407,11 @@ const Contas = (() => {
     }
     pasteCells(block,row,column,cut=false) {
       const before=clone(this.data);try{
-        const dest=this.sheet;if(!Number.isInteger(row)||!Number.isInteger(column)||row<6||column<3||row+block.height>10001||column+block.width>257)throw Error('Destino inválido ou intervalo grande demais.');
+        const dest=this.sheet;if(!Number.isInteger(row)||!Number.isInteger(column)||row<4||column<3||row+block.height>10001||column+block.width>257)throw Error('Destino inválido ou intervalo grande demais.');
         if(cut&&this.cellClipboardFingerprint(block)!==block.fingerprint)throw Error('A origem mudou depois do recorte. Recorte novamente; nada foi apagado.');
         const placements=block.entries.map(entry=>({...entry,toRow:row+entry.row,toCol:column+entry.column})).filter(entry=>!(block.external&&entry.cell.v===''&&!entry.cell.f&&(entry.toCol===4||entry.toCol>=5&&entry.toCol<=39&&(entry.toCol-5)%3===2)));
         for(const entry of placements){const r=entry.toRow,c=entry.toCol;
-          if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||['+','-'].includes(this.cell(r,2).v)||dest.cols?.[c]?.hidden||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||(dest.removedPanelRows||[]).includes(r))throw Error('O destino contém cabeçalho, separador ou células de outra área. Escolha um intervalo de dados disponível.');
+          if(c<3||c===4||c>=5&&c<=39&&(c-5)%3===2||this.balanceRole(r)||['+','-'].includes(this.cell(r,2).v)||dest.cols?.[c]?.hidden||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||(dest.removedPanelRows||[]).includes(r))throw Error('O destino contém cabeçalho, separador ou células de outra área. Escolha um intervalo de dados disponível.');
           if(!this.cellValueVisible(r,c))throw Error('A colagem alcança uma coluna oculta neste card. Abra as duas colunas em Tipo do card.');
           for(const text of dest.merges||[]){const[a,b]=range(text);if(r>=a[0]&&r<=b[0]&&c>=a[1]&&c<=b[1]&&(a[0]!==r||a[1]!==c)&&!(a[0]>=row&&b[0]<row+block.height&&a[1]>=column&&b[1]<column+block.width))throw Error('O destino atravessa uma célula mesclada.');}
           if(block.external&&!this.cellArea(r,c)&&c>=5&&c<=39&&typeof entry.cell.v==='string'&&entry.cell.v!==''&&!entry.cell.f)throw Error('Uma célula de valor recebeu texto. Confira o intervalo e as quantias.');
@@ -485,7 +521,7 @@ const Contas = (() => {
     }
     rowBlock(first,last=first,{allowExpandedCard=false}={}) {
       const s=this.sheet,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
-      if(!Number.isInteger(first)||!Number.isInteger(last)||first<6||last<first||last>limit)throw Error('Selecione linhas de dados, a partir da linha 6.');
+      if(!Number.isInteger(first)||!Number.isInteger(last)||first<4||last<first||last>limit)throw Error('Selecione as linhas de dados que deseja mover.');
       if(first===last&&['+','-'].includes(this.cell(first,2).v)){
         if(!allowExpandedCard&&!(s.collapsed||[]).includes(first))throw Error('Recolha o card para recortar ou copiar o card inteiro.');last=this.panelRange(first).end-1;
       }
@@ -494,9 +530,9 @@ const Contas = (() => {
       return {sheet:s.name,first,last,signature:JSON.stringify(s),kind:['+','-'].includes(this.cell(first,2).v)?'card':'rows'};
     }
     rowNeighbors(row,visibleRows) {
-      if(row<=5)return {};
+      if(row<4)return {};
       const parent=this.panelBounds(row)?.start;
-      const siblings=visibleRows.filter(r=>r>5&&this.panelBounds(r)?.start===parent);
+      const siblings=visibleRows.filter(r=>r>=4&&this.panelBounds(r)?.start===parent);
       const index=siblings.indexOf(row);
       return index<0?{}:{up:siblings[index-1],down:siblings[index+1]};
     }
@@ -515,7 +551,7 @@ const Contas = (() => {
       return row===lower?result.first:row+result.count;
     }
     moveCard(start,destination,position) {
-      if(this.cardOwner(start)!==start||this.cardOwner(destination)!==destination)throw Error('Selecione dois cards válidos.');
+      if(this.cardOwner(start)!==start)throw Error('Selecione um card válido para mover.');
       return this.moveEntry(start,destination,position,this.panelRange(start).end);
     }
     moveAccountRow(row,destination,position) {
@@ -524,8 +560,8 @@ const Contas = (() => {
     }
     moveEntry(start,destination,position,end) {
       const destinationIsCard=this.cardOwner(destination)===destination;
-      if(!['before','after','inside'].includes(position)||!Number.isInteger(destination)||start<=5||
-        destination<=5||destination>this.structure().limit||position==='inside'&&!destinationIsCard)
+      if(!['before','after','inside'].includes(position)||!Number.isInteger(destination)||start<4||
+        destination<4||destination>this.structure().limit||position==='inside'&&!destinationIsCard)
         throw Error('Selecione uma linha ou um card de destino válido.');
       if(destination>=start&&destination<end)throw Error('Escolha um destino fora do card ou da linha que será movida.');
       const sourceParent=this.panelBounds(start)?.start??null;
@@ -553,10 +589,14 @@ const Contas = (() => {
     }
     _transferRows(block,target,mode,cut,{reorder=false,targetParent:parentOverride,referenceCard}={}) {
       const s=this.sheet;if(block.sheet!==s.name||block.signature!==JSON.stringify(s))throw Error('A aba mudou desde a cópia. Selecione e recorte/copie novamente.');
-      if(!['insert','replace'].includes(mode)||!Number.isInteger(target)||target<6)throw Error('Destino inválido: use uma linha de dados a partir da linha 6.');
+      if(!['insert','replace'].includes(mode)||!Number.isInteger(target)||target<4)throw Error('Escolha uma linha de dados como destino.');
       const {first,last}=block,count=last-first+1,limit=Math.max(range(s.dimension)[1][0],...Object.keys(s.cells).map(k=>coord(k)[0]));
       if(target>limit+1||target>=first&&target<=last)throw Error('Escolha um destino fora do trecho de origem.');
       let end=target+1;if(mode==='replace'&&['+','-'].includes(this.cell(target,2).v)){if(!(s.collapsed||[]).includes(target))throw Error('Recolha o card de destino antes de substituí-lo.');end=this.panelRange(target).end;}
+      const balances=Object.values(this.balanceRows(s));
+      if(!cut&&balances.some(row=>row>=first&&row<=last))throw Error('Os balanços podem ser movidos, mas não duplicados.');
+      if(mode==='replace'&&balances.some(row=>row>=target&&row<end))throw Error('Escolha um destino que não substitua uma linha de balanço.');
+      this.markBalanceRows(s);
       if(mode==='replace'&&target<=last&&end>first)throw Error('Origem e destino se sobrepõem.');
       for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<target&&b[0]>=target||mode==='replace'&&a[0]<end&&b[0]>=end)throw Error('O destino corta uma mesclagem. Escolha outra linha.');}
       const explicitParent=parentOverride!==undefined;
@@ -579,7 +619,7 @@ const Contas = (() => {
         const[r,c]=coord(k);
         if(!['+','-'].includes(this.cell(r,2,source).v)||!cell.f)continue;
         const bounds=this.panelRange(r,source),refs=(cell.f.match(/\$?[A-Z]+\$?\d+(?::\$?[A-Z]+\$?\d+)?/g)||[]).map(range);
-        if(explicitParent&&block.kind==='rows'&&cell.f==='0'&&bounds.end===r+1&&c>=5&&c<=39&&(c-5)%3<2){
+        if(explicitParent&&block.kind==='rows'&&cell.f==='0'&&!this.directCardRows(r,source).length&&c>=5&&c<=39&&(c-5)%3<2){
           sumHeaders.add(k);continue;
         }
         if(!/^SUM\([A-Z$0-9:,; ]+\)$/i.test(cell.f))continue;
@@ -653,7 +693,7 @@ const Contas = (() => {
       s.dimension=`A1:${col(Math.max(39,range(source.dimension)[1][1]))}${tokens.length}`;
       if(reorder){this.reset();return {first:at+1,last:at+count,count};}
       // Rebuild only simple card subtotals, summing direct children once.
-      tokens.forEach((token,i)=>{const row=i+1;if(!['+','-'].includes(this.cell(row,2).v))return;const bounds=this.panelRange(row),children=[];for(let r=row+1;r<bounds.end;r++){if((s.removedPanelRows||[]).includes(r))continue;children.push(r);if(['+','-'].includes(this.cell(r,2).v))r=this.panelRange(r).end-1;}
+      tokens.forEach((token,i)=>{const row=i+1;if(!['+','-'].includes(this.cell(row,2).v))return;const children=this.directCardRows(row);
         for(let c=5;c<=39;c++)if(sumHeaders.has(ref(token.old,c))){const cell=this.cell(row,c);cell.f=children.length?'SUM('+children.map(r=>ref(r,c)).join(',')+')':'0';}
       });
       // The monthly balance must not count a nested subtotal again beside
@@ -663,8 +703,9 @@ const Contas = (() => {
         if(model?.type==='dual'&&offset<2)return !(offset===0?model.preservePlanned: model.preserveActual)?.[month];
         return sumHeaders.has(ref(oldRow,column));
       };
-      if(String(this.cell(5,3).v).normalize('NFD').replace(/[\u0300-\u036f\s]/g,'').toUpperCase()==='BALANCODOMES')for(let c=5;c<=39;c++){
-        const cell=this.cell(5,c),formula=String(cell.f||'').replace(/\s/g,'');
+      const monthly=this.balanceRows(s).monthly;
+      if(monthly)for(let c=5;c<=39;c++){
+        const cell=this.cell(monthly,c),formula=String(cell.f||'').replace(/\s/g,'');
         const simple=explicitParent?formula.replace(/[()]/g,''):formula;
         // Creating a card can wrap the previous balance in parentheses.
         // Only flatten sums of cell references and zeroes, without changing custom calculations.
@@ -673,7 +714,7 @@ const Contas = (() => {
         const terms=simple.split('+').filter(term=>term!=='0');
         if(!terms.length||!terms.every(t=>coord(t)[1]===c))continue;
         const originalTerms=terms.join('+'),rows=new Set(terms.map(t=>coord(t)[0]));
-        if(explicitParent){
+        if(explicitParent&&!this.balanceRole(first,source)){
           const moved=map(first);
           let oldParent=this.panelBounds(first,source)?.start,wasCounted=rows.has(moved);
           while(oldParent!==undefined&&automaticSubtotal(oldParent,c)){
@@ -785,17 +826,19 @@ const Contas = (() => {
       this.assignInsertedArea(target);this.reset();return target;
     }
     deletePanelRow(row) {
+      if(this.balanceRole(row))throw Error('Mova a linha de balanço para reorganizá-la.');
       if(['+','-'].includes(this.cell(row,2).v))throw Error('Use Excluir card inteiro para remover o cabeçalho e seus itens.');
       const bounds=this.panelBounds(row);if(!bounds)throw Error('A linha selecionada não pertence a um card.');
       const before=clone(this.data);try{this.shiftSheetRows(row,-1,this.sheet);return {deleted:true,selectRow:Math.max(bounds.start,Math.min(row,this.panelRange(bounds.start).end-1))};}catch(error){this.data=before;this.reset();throw error;}
     }
     panelForDeletion(row) {
       const s=this.sheet,bounds=['+','-'].includes(this.cell(row,2,s).v)?this.panelRange(row,s):this.panelBounds(row,s);
-      if(!bounds||!Number.isInteger(row)||row>=bounds.end||bounds.start<=5)throw Error('Selecione uma célula dentro do card que deseja excluir.');
+      if(!bounds||!Number.isInteger(row)||row>=bounds.end||bounds.start<4)throw Error('Selecione uma célula dentro do card que deseja excluir.');
       return {...bounds,name:String(this.cell(bounds.start,3,s).v||'Card'),accounts:this.panelLineRows(bounds,s).length};
     }
     deletePanel(row) {
       const s=this.sheet,bounds=this.panelForDeletion(row),inside=r=>r>=bounds.start&&r<bounds.end;
+      if(Object.values(this.balanceRows(s)).some(inside))throw Error('Mova as linhas de balanço para fora do card antes de excluí-lo.');
       // Keep other coordinates stable: deleted cells become empty references,
       // and only their now-empty visual rows are omitted from the grid.
       for(const text of s.merges||[]){const[a,b]=range(text);if(a[0]<bounds.end&&b[0]>=bounds.start&&!(inside(a[0])&&inside(b[0])))throw Error('Uma mesclagem atravessa o limite deste card. Desfaça essa mesclagem antes de excluir.');}
@@ -815,12 +858,21 @@ const Contas = (() => {
       if(!name.trim())throw Error('Informe o nome do painel.');
       labels=labels.map(value=>String(value).trim()).filter(Boolean);if(!labels.length)labels=[''];
       let r=Math.max(range(this.sheet.dimension)[1][0],...Object.keys(this.sheet.cells).map(k=>coord(k)[0]),...(this.sheet.removedPanelRows||[]))+2;
+      const balances=this.balanceRows(),labelsByRole={general:'Balanço Geral',monthly:'Balanço do Mês'};
+      for(const [role,preferred] of [['general',4],['monthly',5]]){
+        if(balances[role])continue;
+        const occupied=Object.values(balances).includes(preferred)||this.cell(preferred,3).v||this.panelBounds(preferred)||['+','-'].includes(this.cell(preferred,2).v);
+        const row=occupied?r++:preferred;
+        balances[role]=row;
+        this.edit(row,3,labelsByRole[role]);
+      }
+      this.markBalanceRows(this.sheet);
+      const {general,monthly}=balances;
       this.edit(r,2,'-');this.edit(r,3,name,undefined,{bg,fg,bold:true});
       for(let m=0;m<12;m++){for(let offset=0;offset<2;offset++){const c=5+3*m+offset;this.edit(r,c,`=SUM(${ref(r+1,c)}:${ref(r+labels.length,c)})`,undefined,{bg,fg,bold:true});
-        const balance=this.cell(5,c);this.edit(5,c,`=(${balance.f||balance.v||0})+${ref(r,c)}`);
-        if(!this.cell(4,c).f)this.edit(4,c,`=${ref(5,c)}${m?'+SUM('+ref(4,c-3)+')':''}`);
+        const balance=this.cell(monthly,c);this.edit(monthly,c,`=(${balance.f||balance.v||0})+${ref(r,c)}`);
+        if(!this.cell(general,c).f)this.edit(general,c,`=${ref(monthly,c)}${m?'+SUM('+ref(general,c-3)+')':''}`);
       }}
-      if(!this.cell(4,3).v)this.edit(4,3,'Balanço Geral');if(!this.cell(5,3).v)this.edit(5,3,'Balanço do Mês');
       labels.forEach((name,i)=>{this.edit(r+i+1,3,name,undefined,{bg,fg});for(let m=0;m<12;m++)this.edit(r+i+1,5+3*m,0);});
       if(labels.length===1&&!labels[0])this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r+1])];
       this.sheet.dimension='A1:AM'+(r+labels.length);return r;
@@ -972,7 +1024,9 @@ const Contas = (() => {
       const remaining=sheets.filter(entry=>entry!==sheet);
       if(!remaining.some(visible))throw Error('Mantenha pelo menos uma aba na pasta.');
       const updates=[];
+      const {general:closingRow=4}=this.balanceRows(sheet);
       for(const other of remaining){
+        const {general=4,monthly=5}=this.balanceRows(other);
         const dependency=formula=>{
           if(typeof formula!=='string'||!formula.includes('!'))return;
           this.rewriteCellReferences(formula,other.name,other.name,reference=>{
@@ -982,12 +1036,12 @@ const Contas = (() => {
           });
         };
         for(const [address,cell] of Object.entries(other.cells)){
-          const automatic=other.openingBalanceSource===sheet.name&&(address==='E4'||address==='F4');
+          const automatic=other.openingBalanceSource===sheet.name&&(address===ref(general,5)||address===ref(general,6));
           const column=automatic?coord(address)[1]:0;
-          if(automatic&&cell.f===ref(5,column)+"+'"+sheet.name+"'!"+ref(4,column+33)){
-            const closing=Number(this.value(4,column+33,sheet)||0);
+          if(automatic&&cell.f===ref(monthly,column)+"+'"+sheet.name+"'!"+ref(closingRow,column+33)){
+            const closing=Number(this.value(closingRow,column+33,sheet)||0);
             if(!Number.isFinite(closing))throw Error('O saldo de dezembro precisa estar válido antes de apagar a aba.');
-            updates.push([cell,ref(5,column)+'+('+closing+')']);
+            updates.push([cell,ref(monthly,column)+'+('+closing+')']);
           }else dependency(cell.f);
           dependency(cell.emptyRowFormula?.formula);
           if(cell.note?.includes('!'))for(const item of this.parseNotes(cell.note))dependency(item?.formula);
