@@ -1,10 +1,10 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:crypto/crypto.dart' as hash;
 import 'package:path/path.dart' as p;
 
 import 'package:gestor_ufu/data/services/shared_folder/shared_folder_crypto.dart';
+import 'preferences_snapshot.dart';
 
 /// Acesso ao banco local (SharedPreferences no app; mapa em memória nos
 /// testes).
@@ -114,6 +114,7 @@ class FolderSyncEngine {
   final conflicts = <String>{};
 
   Map<String, dynamic>? _state;
+  final _localSnapshots = PreferencesSnapshotCache();
 
   String get _dataPath => p.join(crypto.folder, dataDir);
   File get _stateFile => File(p.join(stateDir, 'estado.json'));
@@ -143,9 +144,6 @@ class FolderSyncEngine {
     return jsonEncode(sorted);
   }
 
-  static String _digest(String text) =>
-      hash.sha256.convert(utf8.encode(text)).toString();
-
   Future<String?> _base(String group) async {
     final file = _baseFile(group);
     return await file.exists() ? file.readAsString() : null;
@@ -158,7 +156,7 @@ class FolderSyncEngine {
     final state = await _loadState();
     (state['groups'] ??= <String, dynamic>{})[group] = {
       ...?(state['groups'][group] as Map?)?.cast<String, dynamic>(),
-      'baseHash': _digest(json),
+      'baseHash': await preferencesDigestAsync(json),
     };
   }
 
@@ -302,11 +300,15 @@ class FolderSyncEngine {
     for (final group in names) {
       if (conflicts.contains(group)) continue;
       final info = Map<String, dynamic>.from(groupsState[group] as Map? ?? {});
-      final localJson = canonical(local[group] ?? const {});
+      final snapshot = await _localSnapshots.get(
+        group,
+        local[group] ?? const {},
+      );
+      final localJson = snapshot.text;
       final baseHash = info['baseHash'] as String?;
       final localChanged = baseHash == null
           ? (local[group]?.isNotEmpty ?? false)
-          : _digest(localJson) != baseHash;
+          : snapshot.digest != baseHash;
       final remoteStamp = remote[group];
       final remoteTouched = remoteStamp != null && remoteStamp != info['stamp'];
       if (!localChanged && !remoteTouched) {

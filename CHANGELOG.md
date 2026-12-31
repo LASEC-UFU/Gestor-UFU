@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.145 — 2026-12-31 — Reatividade por célula e sincronização sem bloquear a interface
+
+- Estado reativo por célula, inspirado nos notificadores da tabela HART do `process_simul`, com dependências dinâmicas de fórmulas e formatação condicional.
+- Edições comuns atualizam somente as células afetadas; cálculos dependentes são reutilizados quando o resultado intermediário não muda.
+- Expandir/recolher altera a visibilidade das linhas e os controles da seção, sem reconstruir a grade nem recalcular os valores existentes.
+- Linhas fora da tela são materializadas sob demanda; suas alterações de apresentação ficam pendentes até voltarem à área visível.
+- Sincronização da pasta compartilhada reutiliza snapshots de grupos inalterados e executa a serialização e o checksum de grupos grandes em um isolate.
+- Correção de bloqueios periódicos de aproximadamente um segundo na thread da interface, reproduzidos no diagnóstico nativo do Windows.
+- Testes de reatividade, compatibilidade dos snapshots, sincronização entre computadores e medição nativa de cliques.
+
 ## 1.1.144 — 2026-12-31 — Salvamento leve de visualização e alinhamento
 
 - Expandir/recolher e alternar áreas de cards enviam apenas o estado visual, sem serializar a pasta financeira inteira.

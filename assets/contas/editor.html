@@ -566,7 +566,7 @@ let selectionActiveRow=null;
 let clipboardPaintBlock=null,clipboardPaintCut=false,clipboardPaintCells=null;
 // Visibility changes replace row indexes, never copy every cell in a section.
 class RowDomCache extends Map {
- get(row){let node=super.get(row);if(!node&&this.create&&renderedRowNumbers.has(row)){node=this.create(row);super.set(row,node);}return node;}
+ get(row){let node=super.get(row);if(!node&&this.create&&renderedRowNumbers.has(row)){node=this.create(row);super.set(row,node);}if(node)flushRowCellState(row);return node;}
  peek(row){return super.get(row);}
 }
 class GridCellIndex {
@@ -740,7 +740,10 @@ function paintCellStyle(td,r,c,scale=sheetZoom()/100){
  td.style.setProperty('--cell-text-color',style.fg||'');
  if(c===3)td.style.setProperty('--finance-align',cell.custom?.align||'left');
 }
-function mutate(action,formatOnly=false,throwOnError=false){try{book.checkpoint();const changed=action();notesRevision++;if(formatOnly){const rows=new Set();for(const key of changed){const[r,c]=Contas.coord(key);rows.add(r);const td=gridCells.peek(key);if(td)paintCellStyle(td,r,c);}for(const r of rows){const tr=rowDomCache.peek(r);if(tr){measuredRowHeights.delete(tr);dirtyRowHeights.add(tr);}}select(...selection,true,true);if(rowWindow)setupRowWindow(rowWindow.table);}else{book.reset();render();}persist();return true;}catch(e){book.undo();render();if(throwOnError)throw e;fail(e);return false;}}
+function mutate(action,formatOnly=false,throwOnError=false){
+ try{book.checkpoint();action();notesRevision++;const changes=book.takeChanges();if(changes.full)render();else if(!formatOnly&&!changes.cells.size){book.reset();render();}else publishCellChanges(changes);$('pendingCount').textContent=book.data.pending.length;persist();return true;}
+ catch(e){book.undo();render();if(throwOnError)throw e;fail(e);return false;}
+}
 // Cell detail rows are only a view: no physical spreadsheet rows are inserted.
 function draftFingerprint(state){return JSON.stringify([state.content,state.override,state.textStyle,state.lines.map(line=>[line.structured,line.raw,line.value,line.description,line.installment,line.total])]);}
 const minCellFontSize=6,maxCellFontSize=72;
@@ -1080,7 +1083,7 @@ document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-men
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanelRowMenu();});
 function changeView(action){
  const focused=document.activeElement,editor=$('grid').querySelector('.cell-notes-detail');
- rowSelection=null;action();render(true);
+ rowSelection=null;action();updateSectionVisibility();
  if(focused?.isConnected&&editor?.contains(focused))focused.focus({preventScroll:true});
  clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(persistView,200);
 }
@@ -1095,7 +1098,7 @@ function updateAreaHighlights(){
  const cells=[...gridColumnHeaders.values()];if(start!==undefined)for(const c of renderedColumns){const td=gridCells.get(Contas.ref(start,c));if(td)cells.push(td);}
  for(const td of cells){
   const column=Number(td.dataset.c||td.dataset.colIndex);if(column<5||column>39||(column-5)%3===2)continue;
-  td.classList.remove('area-planned','area-actual');if(area)td.classList.add('area-'+area);
+  for(const kind of ['planned','actual'])if(td.classList.contains('area-'+kind)!==(area===kind))td.classList.toggle('area-'+kind,area===kind);
  }
 }
 function selectedCells(fn){
@@ -1201,6 +1204,68 @@ let mergeStarts=new Map(),coveredCells=new Set();
 let renderedLayoutViews='';
 let rowLayoutCache=new Map();
 let monthlySpanLayouts=new Map();
+let renderedSectionEnds=new Set();
+const cellPaintStates=new WeakMap();
+let pendingCellPaint=new Map();
+function refreshCellState(td,r,c){
+ const cell=book.cell(r,c),style=book.style(r,c);let value,text,error;
+ try{value=book.value(r,c);text=c>=5&&c<=39&&typeof value==='number'?currencyFormatter.format(value):numericText(value,cell,style);}catch(e){text='#ERRO';error=e.message;}
+ const before=cellPaintStates.get(td),state={text,style:JSON.stringify(style),note:String(cell.note||''),error};
+ if(!before||before.text!==text||before.error!==error){if(c!==2)applyAmountSign(td,value);if(!td.querySelector('.card-toggle,.finance-card-name'))td.textContent=text;if(error)td.title=error;else td.removeAttribute('title');}
+ if(!before||before.style!==state.style){paintCellStyle(td,r,c);dirtyRowHeights.add(td.parentElement);}
+ if(!before||before.note!==state.note){const noted=noteLines(cell).length>1;td.classList.toggle('note',noted);if(noted){td.dataset.note=state.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}else{delete td.dataset.note;td.removeAttribute('aria-label');}}
+ cellPaintStates.set(td,state);
+}
+function flushRowCellState(row){
+ const cells=pendingCellPaint.get(row);if(!cells)return;pendingCellPaint.delete(row);
+ for(const c of cells){const td=gridCells.peek(Contas.ref(row,c));if(td)refreshCellState(td,row,c);}
+}
+function publishCellChanges(changes){
+ const prefix=book.sheet.name+'!';
+ for(const key of changes.cells){if(!key.startsWith(prefix))continue;const[r,c]=Contas.coord(key.slice(prefix.length));if(!pendingCellPaint.has(r))pendingCellPaint.set(r,new Set());pendingCellPaint.get(r).add(c);}
+ for(const row of pendingCellPaint.keys())if(rowDomCache.peek(row)?.isConnected)flushRowCellState(row);
+ select(...selection,true,true);
+ if(cellNotes&&!cellNotes.dirty)renderCellEditor();
+ else if(rowWindow)setupRowWindow(rowWindow.table);
+}
+function prepareRowLayout(row){
+ const layout=book.cardColumns(row)||'';rowLayoutCache.set(row,layout);
+ if(monthlySpanLayouts.get(row)===layout)return;
+ monthlySpanLayouts.set(row,layout);monthlySpans.delete(row);
+ if(layout!=='planned'&&layout!=='actual')return;
+ const spans=new Map();for(const first of renderedColumns){if(first<5||first>38||(first-5)%3!==0||!renderedColumns.includes(first+1))continue;const pair=[first,first+1];if(pair.some(c=>coveredCells.has(Contas.ref(row,c))||mergeStarts.has(Contas.ref(row,c))))continue;const shown=first+(layout==='actual'?1:0);for(const c of pair)spans.set(c,shown);}
+ monthlySpans.set(row,spans);
+}
+function updateSectionVisibility(){
+ const table=$('grid').querySelector('table');if(!table){render();return;}
+ const previous=new Set(renderedRows),scroll=[$('grid').scrollTop,$('grid').scrollLeft],detail=table.querySelector('.cell-notes-detail')||retainedViewEditor;
+ if(cellNotes&&detail)retainedViewEditor=detail;
+ const rows=financialRows(),visible=new Set(rows),changedViews=book.structure().headers.map(r=>book.cardModel(r)?.view||'').join('|');
+ renderedRows=rows;renderedRowNumbers=visible;
+ for(const r of previous)if(!visible.has(r)){const node=rowDomCache.peek(r);node?.remove();gridRowHeaders.delete(r);}
+ const viewChanged=changedViews!==renderedLayoutViews;renderedLayoutViews=changedViews;
+ renderedSectionEnds=new Set(rows.filter((r,i)=>!rows[i+1]||book.cardOwner(rows[i+1])===rows[i+1]&&book.panelLevel(rows[i+1])===0));
+ for(const r of rows){
+  if(!rowLayoutCache.has(r)||viewChanged){prepareRowLayout(r);const old=rowDomCache.peek(r);if(old&&old.dataset.cardColumns!==rowLayoutCache.get(r)){old.remove();rowDomCache.delete(r);gridCells.rows.delete(r);gridRowHeaders.delete(r);}}
+  const tr=rowDomCache.peek(r);
+  if(tr){if(!previous.has(r))indexRow(tr,r,true);if(tr.classList.contains('card-section-end')!==renderedSectionEnds.has(r))tr.classList.toggle('card-section-end',renderedSectionEnds.has(r));if(tr.classList.contains('finance-card')){
+    const stamp=String((book.sheet.collapsed||[]).includes(r))+':'+(book.cardModel(r)?.view||'');
+    if(tr.dataset.viewState!==stamp){tr.dataset.viewState=stamp;paintCardToggle(tr.querySelector('[data-c="2"]'),r);if(book.cardModel(r)?.type==='dual'){for(const td of tr.cells){const c=Number(td.dataset.c);if(c<5||c>39||(c-5)%3===2)continue;const expanded=!(book.sheet.collapsed||[]).includes(r),active=book.cardModel(r).view===((c-5)%3===0?'planned':'actual');td.classList.toggle('card-area-current',expanded&&active);td.style.cursor=expanded?'pointer':'';if(expanded){td.setAttribute('role','button');td.setAttribute('aria-pressed',String(active));}else{td.removeAttribute('role');td.removeAttribute('aria-pressed');}}decorateFinancialRow(tr,r);}}
+   }}
+ }
+ for(const[a,b]of renderedVerticalMerges){const td=gridCells.peek(Contas.ref(...a));if(td){const count=rows.filter(r=>r>=a[0]&&r<=b[0]).length;if(td.rowSpan!==count)td.rowSpan=count;}}
+ const notesRow=cellNotes?inlineNotesRow():null;
+ if(detail){if(visible.has(notesRow)){if(!detail.isConnected)table.append(detail);}else detail.remove();}
+ if(!useRowWindow()){
+  stopRowWindow();table.querySelectorAll('[data-row-spacer]').forEach(node=>node.remove());let cursor=table.querySelector('.finance-period-head').nextSibling;
+  for(const r of rows){const tr=rowDomCache.get(r);if(tr===cursor)cursor=cursor.nextSibling;else table.insertBefore(tr,cursor);if(r===notesRow&&detail){if(detail===cursor)cursor=cursor.nextSibling;else table.insertBefore(detail,cursor);}}
+ }else setupRowWindow(table);
+ let frozenTop=financialHeaderHeight();const frozen=[];
+ for(const r of rows){if(r>book.sheet.freezeRows)break;const tr=rowDomCache.get(r);if(tr?.isConnected){frozen.push([tr,frozenTop]);frozenTop+=tr.getBoundingClientRect().height;}}
+ for(const[tr,top]of frozen)for(const td of tr.cells)if(td.style.top!==top+'px')td.style.top=top+'px';
+ $('grid').scrollTop=scroll[0];$('grid').scrollLeft=scroll[1];if(rowWindow){rowWindow.first=-1;syncRowWindow();}
+ clipboardPaintCells=null;mark();updateAreaHighlights();updateSelectionSum();markCellClipboard();
+}
 const rowBindings=new WeakMap();
 function indexRow(tr,row,visible){
  if(!visible){gridRowHeaders.delete(row);return;}
@@ -1271,7 +1336,7 @@ function syncRowWindow(){
  const desired=[];let gap=0,gapStart=0;
  const flush=()=>{if(!gap)return;const key=gapStart+':'+gap;let spacer=state.spacers.get(key);if(!spacer){spacer=document.createElement('tr');spacer.dataset.rowSpacer='true';spacer.setAttribute('aria-hidden','true');const cell=document.createElement('td');cell.colSpan=renderedColumns.length+1;cell.style.cssText='padding:0;border:0;min-height:0;height:'+gap+'px';spacer.style.height=gap+'px';spacer.append(cell);state.spacers.set(key,spacer);}desired.push(spacer);gap=0;};
  const created=[];
- for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();if(!entry.node){entry.node=rowDomCache.get(entry.row);created.push(entry);}else if(dirtyRowHeights.has(entry.node)||!measuredRowHeights.has(entry.node))created.push(entry);desired.push(entry.node);}else{if(!gap)gapStart=i;gap+=entry.height;}}flush();
+ for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();if(!entry.node){entry.node=rowDomCache.get(entry.row);created.push(entry);}else {flushRowCellState(entry.row);if(dirtyRowHeights.has(entry.node)||!measuredRowHeights.has(entry.node))created.push(entry);}desired.push(entry.node);}else{if(!gap)gapStart=i;gap+=entry.height;}}flush();
  const keep=new Set(desired);for(let node=state.head.nextSibling;node;){const next=node.nextSibling;if(!keep.has(node))node.remove();node=next;}
  let cursor=state.head.nextSibling;for(const node of desired){if(node===cursor)cursor=cursor.nextSibling;else state.table.insertBefore(node,cursor);}
  // Drop old spacer nodes rather than accumulating them throughout long sessions.
@@ -1445,7 +1510,7 @@ function render(reuseRows=false){
  stopRowWindow();
  if(!book)return;
  const previousRows=new Set(previousTable?renderedRows:[]);
- if(!previousTable){rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
+ if(!previousTable){pendingCellPaint=new Map();rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
  clipboardPaintCells=null;
  hideCellNoteTooltip();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows(),visibleRows=new Set(rows);
  for(const r of previousRows)if(!visibleRows.has(r)){const tr=rowDomCache.peek(r);if(tr)indexRow(tr,r,false);}
@@ -1479,8 +1544,8 @@ function render(reuseRows=false){
  if(!previousTable){const cg=document.createElement('colgroup');table.style.width=(28*scale+cols.reduce((n,c)=>n+width(c),0))+'px';table.style.fontSize=(12*scale)+'px';table.style.setProperty('--finance-scale',scale);table.style.setProperty('--month-heading-height',financialHeader.month*scale+'px');table.style.setProperty('--cell-height',(25*scale)+'px');table.style.setProperty('--cell-padding-y',(3*scale)+'px');table.style.setProperty('--cell-padding-x',(5*scale)+'px');$('zoomIndicator').textContent=sheetZoom()+'%';cg.appendChild(Object.assign(document.createElement('col'),{width:String(28*scale)}));for(const c of cols){const el=document.createElement('col');el.style.width=width(c)+'px';cg.appendChild(el);}table.appendChild(cg);appendFinancialHead(table,cols,lefts,scale);}
  const desiredRows=[];
  const appendRow=(tr,r)=>{desiredRows.push(tr);if(cellNotes&&inlineNotesRow()===r){if(retainedViewEditor)desiredRows.push(retainedViewEditor);else{appendCellNotes(table,cols,r);const detail=table.querySelector('.cell-notes-detail');if(detail)desiredRows.push(detail);}}};
- const sectionEnds=new Set(rows.filter((r,i)=>!rows[i+1]||['+','-'].includes(book.cell(rows[i+1],2).v)&&book.panelLevel(rows[i+1])===0));
- rowDomCache.create=r=>{const layout=layouts.get(r);const tr=document.createElement('tr');tr.dataset.cardColumns=layout;tr.style.height=(rowHeight(r)*scale)+'px';
+ renderedSectionEnds=new Set(rows.filter((r,i)=>!rows[i+1]||['+','-'].includes(book.cell(rows[i+1],2).v)&&book.panelLevel(rows[i+1])===0));
+ rowDomCache.create=r=>{const layout=rowLayoutCache.get(r);const tr=document.createElement('tr');tr.dataset.cardColumns=layout;tr.style.height=(rowHeight(r)*scale)+'px';
   for(const c of [0,...cols]){
    const addr=c?Contas.ref(r,c):'',span=monthlySpans.get(r)?.get(c);
    if(coveredCells.has(addr)||(span!==undefined&&span!==c))continue;
@@ -1496,8 +1561,9 @@ function render(reuseRows=false){
     const kind=c>=5&&c<=39&&(c-5)%3!==2?((c-5)%3===0?'planned':'actual'):null;
     const model=book.cardModel(r);if(model?.type==='dual'&&kind&&!(s.collapsed||[]).includes(r)){td.classList.toggle('card-area-current',model.view===kind);td.style.cursor='pointer';td.dataset.tooltip='Abrir '+(kind==='actual'?'Realizado':'Previsto');td.setAttribute('role','button');td.setAttribute('aria-pressed',String(model.view===kind));}
     if(noteLines(cell).length>1&&!td.hasAttribute('aria-disabled')){td.classList.add('note');td.dataset.note=cell.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}
+    cellPaintStates.set(td,{text:td.textContent,style:JSON.stringify(style),note:String(cell.note||''),error:td.textContent==='#ERRO'?td.title:undefined});
    }tr.appendChild(td);
- }decorateFinancialRow(tr,r);indexRow(tr,r,true);tr.classList.toggle('card-section-end',sectionEnds.has(r));return tr;
+ }decorateFinancialRow(tr,r);indexRow(tr,r,true);tr.classList.toggle('card-section-end',renderedSectionEnds.has(r));if(tr.classList.contains('finance-card'))tr.dataset.viewState=String((s.collapsed||[]).includes(r))+':'+(book.cardModel(r)?.view||'');return tr;
  };
  for(const r of rows){const layout=layouts.get(r);if(previousTable&&rowDomCache.peek(r)?.dataset.cardColumns===layout){
   const tr=rowDomCache.peek(r),headerModel=book.cardModel(r),card=tr.classList.contains('finance-card');
@@ -1522,7 +1588,7 @@ function render(reuseRows=false){
 
  // Only vertical origins depend on the number of currently visible rows.
  for(const[a,b]of renderedVerticalMerges){const td=gridCells.get(Contas.ref(...a));if(td){const count=rows.filter(r=>r>=a[0]&&r<=b[0]).length;if(td.rowSpan!==count)td.rowSpan=count;}}
- for(const node of desiredRows)if(node.classList.contains('finance-row'))node.classList.toggle('card-section-end',sectionEnds.has(Number(node.querySelector('[data-r]')?.dataset.r)));
+ for(const node of desiredRows)if(node.classList.contains('finance-row'))node.classList.toggle('card-section-end',renderedSectionEnds.has(Number(node.querySelector('[data-r]')?.dataset.r)));
  let mountedTable=table;
  if(previousTable){
   const keep=new Set(desiredRows),head=previousTable.querySelector('.finance-period-head');
@@ -1538,7 +1604,7 @@ function render(reuseRows=false){
   }
   mountedTable=previousTable;
  }else{table.append(...desiredRows);grid.replaceChildren(table);}
- let stickyTop=financialHeaderHeight(scale);const stickyRows=[];for(const tr of [...mountedTable.rows].slice(2)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];setupRowWindow(mountedTable);if(!reuseRows)renderSheetTabs();$('pendingCount').textContent=book.data.pending.length;refreshFinancialHeader();select(...selection,true,true);
+ let stickyTop=financialHeaderHeight(scale);const stickyRows=[];for(const tr of [...mountedTable.rows].slice(2)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];setupRowWindow(mountedTable);if(!reuseRows){renderSheetTabs();book.takeChanges();}$('pendingCount').textContent=book.data.pending.length;refreshFinancialHeader();select(...selection,true,true);
 }
 function width(c){
  if(consultation&&innerWidth<650){
