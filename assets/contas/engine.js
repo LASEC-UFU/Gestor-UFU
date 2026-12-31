@@ -13,6 +13,41 @@ const Contas = (() => {
   const monthColumns = ['previsto','realizado'];
   const namedReference = /^(?<name>[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)\.(?<month>\p{L}+)\.(?<period>previsto|realizado)$/iu;
   const clone = value => JSON.parse(JSON.stringify(value));
+  // Lazy computed state, with dynamic dependency edges and per-node versions.
+  // Downstream nodes are evaluated only when a dependency's result changed.
+  class ReactiveCells {
+    constructor(){this.nodes=new Map();this.reverse=new Map();this.active=null;}
+    read(key,compute,equal=Object.is){
+      let node=this.nodes.get(key);
+      if(!node){node={compute,equal,dirty:true,forced:true,version:0,deps:new Map()};this.nodes.set(key,node);}
+      const parent=this.active;
+      if(node.evaluating){if(parent)parent.deps.set(key,node.version);throw Error('Referência circular em '+key);}
+      node.evaluating=true;
+      try{
+        if(node.dirty){
+          let changed=node.forced;
+          if(!changed)for(const[dep,version]of node.deps){if(this.nodes.get(dep).evaluating){changed=true;break;}try{this.read(dep,this.nodes.get(dep).compute);}catch(_){}if(this.nodes.get(dep).version!==version){changed=true;break;}}
+          if(changed){
+            for(const dep of node.deps.keys())this.reverse.get(dep)?.delete(key);
+            const deps=new Map();this.active={key,deps};let value,error;
+            try{value=compute();}catch(e){error=e;}
+            finally{this.active=parent;}
+            if(node.version===0||!node.equal(node.value,value)||String(node.error?.message||'')!==String(error?.message||''))node.version++;
+            node.value=value;node.error=error;node.deps=deps;
+            for(const dep of deps.keys()){if(!this.reverse.has(dep))this.reverse.set(dep,new Set());this.reverse.get(dep).add(key);}
+          }
+          node.dirty=false;node.forced=false;
+        }
+        if(parent)parent.deps.set(key,node.version);
+        if(node.error)throw node.error;
+        return node.value;
+      }finally{node.evaluating=false;}
+    }
+    invalidate(key){
+      const affected=new Set(),visit=(id,force=false)=>{if(affected.has(id))return;affected.add(id);const node=this.nodes.get(id);if(node){node.dirty=true;node.forced||=force;}for(const dep of this.reverse.get(id)||[])visit(dep);};
+      visit(key,true);return affected;
+    }
+  }
   const cardId = () => typeof globalThis.crypto.randomUUID==='function'?globalThis.crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
   class Book {
     constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();for(const sheet of data.sheets)this.markBalanceRows(sheet);this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
@@ -26,7 +61,18 @@ const Contas = (() => {
       }}finally{this.data.active=active;this.reset();}
     }
     get sheet() { return this.data.sheets[this.data.active||0]; }
-    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.namedReferenceCache=new WeakMap();this.ruleIndex=null;this.syncDualTotals(); }
+    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.namedReferenceCache=new WeakMap();this.ruleIndex=null;this.reactive=new ReactiveCells();this.changes={full:true,cells:new Set()};this.syncDualTotals(); }
+    cellStateKey(r,c,s=this.sheet){return s.name+'!'+ref(r,c);}
+    invalidateCell(r,c,{value=true,style=true}={}){
+      const key=this.cellStateKey(r,c);
+      for(const type of [value?'value:':null,style?'style:':null].filter(Boolean))for(const id of this.reactive.invalidate(type+key)){
+        const address=id.slice(id.indexOf(':')+1);this.changes.cells.add(address);
+        if(id.startsWith('value:'))this.cache.delete(address);
+        if(id.startsWith('style:')&&address.startsWith(this.sheet.name+'!'))this.styleCache.delete(address.slice(this.sheet.name.length+1));
+      }
+      this.changes.cells.add(key);
+    }
+    takeChanges(){const changes=this.changes;this.changes={full:false,cells:new Set()};return changes;}
     structure(s=this.sheet) {
       const old=this.structureCache.get(s);if(old&&old.cells===s.cells&&old.dimension===s.dimension&&old.parents===s.panelParents)return old;
       const keys=Object.keys(s.cells||{}),headers=keys.filter(key=>/^B\d+$/.test(key)&&['+','-'].includes(s.cells[key].v)).map(key=>Number(key.slice(1))).sort((a,b)=>a-b),limit=keys.reduce((n,key)=>Math.max(n,coord(key)[0]),range(s.dimension)[1][0]);
@@ -38,7 +84,7 @@ const Contas = (() => {
       if(top<1||bottom>10000||(bottom-top+1)*cols.length>100000)throw Error('Selecione até 100.000 células para formatar.');
       const changed=new Set();for(let r=top;r<=bottom;r++)for(const c of cols)changed.add(ref(r,c));
       for(const text of this.sheet.merges||[]){const[a,b]=range(text);if(a[0]<=bottom&&b[0]>=top&&cols.some(c=>c>=a[1]&&c<=b[1]))for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++)changed.add(ref(r,c));}
-      for(const key of changed){const[r,c]=coord(key),cell=this.cell(r,c);this.sheet.cells[key]={...cell,custom:{...cell.custom,...style}};this.styleCache.delete(key);}return changed;
+      for(const key of changed){const[r,c]=coord(key),cell=this.cell(r,c);this.sheet.cells[key]={...cell,custom:{...cell.custom,...style}};this.invalidateCell(r,c,{value:false});}return changed;
     }
     setColumnWidths(columns,pixels) {
       if(!Number.isFinite(pixels)||pixels<20||pixels>2000)throw Error('Largura: 20 a 2000 pixels.');this.sheet.cols??={};
@@ -285,7 +331,7 @@ const Contas = (() => {
     checkpoint() { this.undoStack.push(JSON.stringify(this.data)); if(this.undoStack.length>40)this.undoStack.shift();this.redoStack=[]; }
     undo(redo=false) { const from=redo?this.redoStack:this.undoStack,to=redo?this.undoStack:this.redoStack;if(!from.length)return;to.push(JSON.stringify(this.data));this.data=JSON.parse(from.pop());this.reset(); }
     cell(r,c,s=this.sheet) { return s.cells[ref(r,c)]||{v:'',s:0}; }
-    edit(r,c,value,note,style) { const old=this.cell(r,c); const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;this.syncEntryDescription(r,c);if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}this.reset(); }
+    edit(r,c,value,note,style) { const old=this.cell(r,c),first=c>=5&&c<=39?c-(c-5)%3:c,paired=this.sheet.rows?.[r]?.entryLayout==='description-value',previousPair=paired?[this.cell(r,first),this.cell(r,first+1)]:null; const next={...old}; if(value!==undefined){if(typeof value==='string'&&value.startsWith('=')){next.f=this.compileNamedFormula(value.slice(1));next.v='';}else{delete next.f;next.v=value;}} if(note!==undefined)next.note=this.rewriteNoteFormulas(note,formula=>this.compileNamedFormula(formula));if(style)next.custom={...next.custom,...style};this.sheet.cells[ref(r,c)]=next;this.syncEntryDescription(r,c);if(c===3&&value!==undefined){if(String(value).trim())this.sheet.panelEmptyRows=(this.sheet.panelEmptyRows||[]).filter(row=>row!==r);else{const bounds=this.panelBounds(r);if(bounds&&this.panelAccountRows(bounds).length<=1)this.sheet.panelEmptyRows=[...new Set([...(this.sheet.panelEmptyRows||[]),r])];}}if(c<5||r<4||this.cardOwner(r)===r){this.reset();}else{this.invalidateCell(r,c,{value:old.v!==next.v||old.f!==next.f,style:JSON.stringify(old.custom)!==JSON.stringify(next.custom)});if(previousPair)for(let i=0;i<2;i++){const current=this.cell(r,first+i),previous=previousPair[i];if(current!==previous)this.invalidateCell(r,first+i,{value:current.v!==previous.v||current.f!==previous.f});}} }
     syncEntryDescription(row,column) {
       if(this.sheet.rows?.[row]?.entryLayout!=='description-value'||column<5||column>39||(column-5)%3===2)return;
       const first=column-(column-5)%3,left=this.cell(row,first),right=this.cell(row,first+1);
@@ -473,11 +519,8 @@ const Contas = (() => {
       }catch(error){this.data=before;this.reset();throw error;}
     }
     value(r,c,s=this.sheet) {
-      const key=s.name+'!'+ref(r,c);if(this.cache.has(key))return this.cache.get(key);
-      if(this.visiting.has(key))throw Error('Referência circular em '+key);
-      const cell=this.cell(r,c,s);if(!cell.f)return cell.v??'';
-      this.visiting.add(key);
-      try { const v=this.formula(cell.f,s);this.cache.set(key,v);return v; } finally {this.visiting.delete(key);}
+      const key=this.cellStateKey(r,c,s);
+      return this.reactive.read('value:'+key,()=>{const cell=this.cell(r,c,s),value=cell.f?this.formula(cell.f,s):cell.v??'';this.cache.set(key,value);return value;});
     }
     formula(source,s=this.sheet) {
       source=this.compileNamedFormula(source,s);
@@ -517,7 +560,7 @@ const Contas = (() => {
       const pattern=text.replace(/[.+^${}()|[\]\\]/g,'\\$&').replace(/\*/g,'.*').replace(/\?/g,'.');return new RegExp('^'+pattern+'$','i').test(String(value));
     }
     style(r,c) {
-      const key=ref(r,c);if(this.styleCache.has(key))return this.styleCache.get(key);
+      const key=ref(r,c);return this.reactive.read('style:'+this.cellStateKey(r,c),()=>{
       const s=this.sheet,cell=this.cell(r,c),base={...(this.data.styles[cell.s||0]||{})};
       if(!this.ruleIndex){this.ruleIndex=new Map();for(const rule of [...(s.cf||[])].sort((a,b)=>b.priority-a.priority)){for(const text of rule.ranges.split(/\s+/)){const[a,b]=range(text);for(let rr=a[0];rr<=b[0];rr++)for(let cc=a[1];cc<=b[1];cc++){const key=ref(rr,cc),list=this.ruleIndex.get(key)||[];if(!list.includes(rule))list.push(rule);this.ruleIndex.set(key,list);}}}}
       const rules=this.ruleIndex.get(key)||[];
@@ -527,6 +570,7 @@ const Contas = (() => {
         if(applies)for(const[k,v]of Object.entries(rule.style))if(v!==null)base[k]=v;
       }
       const result={...base,...cell.custom};this.styleCache.set(key,result);return result;
+      },(a,b)=>JSON.stringify(a)===JSON.stringify(b));
     }
     migratePanelVisibility() {
       for(const s of this.data.sheets){if(s.panelVisibilityMigrated)continue;

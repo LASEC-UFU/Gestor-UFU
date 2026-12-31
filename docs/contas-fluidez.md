@@ -236,3 +236,85 @@ Os controles de alinhamento usam os mesmos botões na barra de ações ou no
 inspetor, conforme o painel aberto. O alinhamento afeta a célula; a prévia e
 os campos de anotações permanecem à esquerda. O rodapé do editor nativo mostra
 a versão e o número de compilação fornecidos pelo aplicativo em execução.
+
+## Reatividade por célula e bloqueio global da sincronização (1.1.145)
+
+A instalação v1.1.144 e seus assets foram conferidos. O diagnóstico leu a
+pasta de Contas somente em memória, sem alterar o arquivo financeiro. A
+expansão isolada não reproduziu um segundo de JavaScript. O bloqueio foi
+reproduzido acrescentando à janela de teste o trabalho periódico real de
+serialização/checksum dos grupos de preferências: a cada três segundos, esse
+trabalho ocupava a thread da interface por 1.065–1.452 ms. Um clique nativo
+durante esse intervalo demorou 910 ms para aparecer na imagem, embora seu
+tratamento no editor tenha levado 6 ms.
+
+O motor de sincronização agora guarda o snapshot canônico e o checksum de
+cada grupo. Uma rodada sem mudanças reutiliza ambos. Valores alterados,
+remoções, listas mutáveis e mudanças de representação JSON invalidam o cache.
+Para grupos grandes, serialização e checksum são executados em `Isolate.run`,
+permitindo que a interface continue recebendo eventos. O protocolo, a ordem
+canônica do JSON, o SHA-256, a criptografia, a resolução de conflitos e o
+intervalo da sincronização permanecem os mesmos. Testes comparam o resultado
+ao formato anterior e exercitam sincronização de dois computadores.
+
+A arquitetura da interface segue o princípio observado em
+[`HartTableNotifier`](https://github.com/josuemoraisgh/process_simul/blob/main/lib/application/notifiers/hart_table_notifier.dart)
+e no [`ValueListenableBuilder` das células HART](https://github.com/josuemoraisgh/process_simul/blob/main/lib/presentation/screens/hart_table/hart_table_screen.dart):
+atualizar a apresentação da célula quando seu estado exibido muda, sem
+reconstruir a tabela. O editor de Contas mantém seu renderer HTML compartilhado
+com a consulta Android; a adaptação usa estado computado e publicação por
+chave no próprio motor JavaScript, sem copiar a implementação Flutter do HART.
+
+`ReactiveCells` registra as dependências realmente lidas durante o cálculo.
+Edições invalidam a célula de origem e seus dependentes. A avaliação é
+preguiçosa: cada dependente verifica as versões dos resultados de entrada;
+se não mudaram, seu resultado é reutilizado. Isso também cobre fórmulas entre
+abas, intervalos, referências por nome e regras condicionais. Alterar uma
+fórmula refaz suas arestas; ciclos e erros são preservados e podem ser
+corrigidos sem descartar o cache de toda a pasta. Renomear, mover ou inserir
+linhas e outras mudanças estruturais ainda reconstroem os índices necessários.
+
+O renderer consome as chaves afetadas, compara texto/estilo/anotação e atualiza
+somente seus nós existentes. Alterações em células fora da tela são aplicadas
+quando suas linhas são materializadas. Abrir/recolher publica o estado de
+visibilidade, preserva tabela e cabeçalhos e atualiza apenas os controles
+alterados e os nós que entram/saem da área visível. Esse caminho não chama
+`render()` e não invalida cálculos.
+
+O teste nativo usa o mesmo plugin WebView2 e a ponte de ponteiro, em um host
+debug isolado. Injeta mensagens de mouse no filho Flutter e acompanha um
+marcador de cor nos pixels apresentados pelo Windows após o tratamento da
+expansão. Em 40 ciclos com a carga periódica de sincronização corrigida:
+
+| Medida | Resultado |
+| --- | ---: |
+| Ciclos com apresentação confirmada | 40/40 |
+| Tempo mediano do mouse à imagem apresentada | 101 ms |
+| Percentil 95 | 129 ms |
+| Maior tempo observado | 135 ms |
+| Maior tratamento síncrono da expansão | 43 ms |
+| Rodadas posteriores de snapshot sem alterações | 0–3 ms |
+
+A medição foi feita nesta máquina, em host debug isolado. Reproduz o pipeline
+nativo e a carga de sincronização, mas não todos os serviços da janela principal
+nem garante esses tempos em qualquer equipamento. Não é uma garantia de 60 fps.
+Os resultados financeiros e o armazenamento instalado não foram modificados
+pelo ensaio. Os relatórios de diagnóstico ficam em `build/`, ignorados pelo Git.
+
+Ferramentas para repetir o ensaio:
+
+```text
+flutter build windows --debug --no-pub -t test/manual/contas_expansion_webview_host.dart
+# Iniciar o host com CONTAS_PROFILE_SYNC=1 para carga sintética de 16 MB.
+# CONTAS_PROFILE_LEGACY_SYNC=1 reproduz o processamento anterior na thread UI.
+python test/manual/contas_expansion_native_profile.py --pid PID --cycles 40 --label atual
+node --test test/modules/contas_reactivity_test.cjs
+python test/modules/contas_reactivity_ui_check.py
+flutter test --no-pub test/preferences_snapshot_test.dart test/shared_folder_sync_test.dart
+```
+
+O host aceita opcionalmente `CONTAS_PROFILE_PREFS` para leitura de diagnóstico
+de uma pasta já autorizada. Sem essa variável, usa somente dados sintéticos;
+salvamentos do estado visual ficam numa pasta temporária própria. Não iniciar
+o profiler antes de a janela terminar de carregar; ele exige o marcador visível
+para registrar os tempos de apresentação.
