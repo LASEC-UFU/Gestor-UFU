@@ -83,7 +83,11 @@ void main() async {
       ChangeNotifierProvider(
         create: (_) => ThemeController(isLight: true),
         child: MaterialApp(
-          home: ContasPage(store: KeyValueStore(), viewStore: views),
+          home: ContasPage(
+            store: KeyValueStore(),
+            viewStore: views,
+            bootstrapDirectory: directory.path,
+          ),
         ),
       ),
     );

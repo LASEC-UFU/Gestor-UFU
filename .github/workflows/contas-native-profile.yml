@@ -1,0 +1,46 @@
+name: Compilar diagnostico nativo de Contas
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/contas-native-profile.yml'
+      - 'third_party/webview_windows/**'
+      - 'windows/runner/**'
+      - 'test/manual/contas_expansion_webview_host.dart'
+
+permissions:
+  contents: read
+
+jobs:
+  profile:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          flutter-version: '3.41.9'
+          cache: true
+      - run: flutter pub get
+      - name: Compilar host isolado em Release
+        run: flutter build windows --release --no-pub --target test/manual/contas_expansion_webview_host.dart
+      - name: Registrar origem e arquivos do diagnostico
+        shell: powershell
+        run: |
+          $root = 'build/windows/x64/runner/Release'
+          $manifest = [ordered]@{
+            commit = '${{ github.sha }}'
+            target = 'test/manual/contas_expansion_webview_host.dart'
+            configuration = 'Release'
+            files = @(foreach ($file in @('GestorUFU.exe', 'webview_windows_plugin.dll', 'flutter_windows.dll', 'data/app.so')) {
+              $item = Get-Item -LiteralPath (Join-Path $root $file)
+              [ordered]@{ path = $file; bytes = $item.Length; sha256 = (Get-FileHash -LiteralPath $item.FullName).Hash.ToLowerInvariant() }
+            })
+          }
+          $manifest | ConvertTo-Json -Depth 5 | Set-Content -LiteralPath (Join-Path $root 'profile-build.json') -Encoding UTF8
+      - uses: actions/upload-artifact@v4
+        with:
+          name: GestorUFU-contas-profile-windows
+          path: build/windows/x64/runner/Release/
+          if-no-files-found: error

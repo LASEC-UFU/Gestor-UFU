@@ -26,6 +26,7 @@ try:
  if not process or not k.QueryFullProcessImageNameW(process,0,name,ctypes.byref(length)):raise RuntimeError('Cannot verify isolated host')
  expected=[Path.cwd()/'build/windows/x64/runner'/mode/'GestorUFU.exe' for mode in ['Debug','Release']]
  expected.append(Path.cwd()/'build/contas-capture-baseline/GestorUFU.exe')
+ expected.append(Path.cwd()/'build/contas-ci-profile/GestorUFU.exe')
  if Path(name.value).resolve() not in [path.resolve() for path in expected]:raise RuntimeError('Refusing an installed or unrelated process')
 finally:
  if process:k.CloseHandle(process)

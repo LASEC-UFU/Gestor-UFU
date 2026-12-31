@@ -7,7 +7,7 @@
 #include "flutter_window.h"
 #include "utils.h"
 
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(GESTOR_ISOLATED_WEBVIEW_PROFILE)
 namespace {
 
 // Nome da trava de instância única (por sessão do Windows).
@@ -36,7 +36,7 @@ BOOL CALLBACK FocusExistingWindow(HWND hwnd, LPARAM) {
 
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
-#ifndef _DEBUG
+#if !defined(_DEBUG) && !defined(GESTOR_ISOLATED_WEBVIEW_PROFILE)
   // Uma instância por sessão: duas cópias gravariam o mesmo banco (cada uma
   // com sua cópia em memória, a última apaga a outra) e o Agente de IA agiria
   // numa janela enquanto a pessoa olha a outra. A segunda cópia só traz a
