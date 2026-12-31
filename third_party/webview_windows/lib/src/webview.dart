@@ -620,6 +620,7 @@ class _WebviewState extends State<Webview> {
     WidgetsBinding.instance.addPostFrameCallback((_) => _reportSurfaceSize());
 
     _cursorSubscription = _controller._cursor.listen((cursor) {
+      if (!mounted || cursor == _cursor) return;
       setState(() {
         _cursor = cursor;
       });

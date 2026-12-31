@@ -214,6 +214,7 @@ class _ContasPageState extends State<ContasPage> {
           final change = event['data'];
           writing = writing.catchError((Object _) {}).then((_) async {
             final next = ContasViewState.update(savedViews, change);
+            if (jsonEncode(next) == jsonEncode(savedViews)) return;
             await viewStore.write(next);
             savedViews = next;
           });

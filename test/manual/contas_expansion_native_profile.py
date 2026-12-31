@@ -19,6 +19,7 @@ args.add_argument('--pid',type=int,required=True)
 args.add_argument('--cycles',type=int,default=40)
 args.add_argument('--row',type=int,default=5)
 args.add_argument('--label',default='current')
+args.add_argument('--warm',action='store_true')
 opts=args.parse_args()
 windows=[]
 @ctypes.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
@@ -35,7 +36,9 @@ child=next(x['hwnd'] for x in windows if x['class']=='FLUTTERVIEW')
 u.ShowWindow(main,4);u.ShowWindow(child,4)
 u.SetWindowPos(main,ctypes.c_void_p(-1),0,0,0,0,0x0010|0x0001|0x0002|0x0040)
 with sync_playwright() as p:
- browser=p.chromium.connect_over_cdp('http://127.0.0.1:9236');page=browser.contexts[0].pages[0];page.reload();page.wait_for_function('()=>window.nativeProfileReady===true')
+ browser=p.chromium.connect_over_cdp('http://127.0.0.1:9236');page=browser.contexts[0].pages[0];page.wait_for_function('()=>window.nativeProfileReady===true');page.reload();page.wait_for_function('()=>window.nativeProfileReady===true')
+ if opts.warm:
+  page.evaluate('''()=>{const collapsed=book.sheet.collapsed.slice();actions.expand();for(const row of renderedRows)ensureRenderedRow(row);book.sheet.collapsed=collapsed;updateSectionVisibility();$('grid').scrollTop=0;}''')
  page.evaluate('''()=>{window.nativeSamples=[];window.marker=document.createElement('div');marker.style.cssText='position:fixed;right:2px;top:2px;width:30px;height:30px;z-index:999999;background:rgb(0,255,0);pointer-events:none';document.body.append(marker);const old=toggleCard;window.markerFlip=false;window.toggleCard=function(row){const start=Date.now();old(row);markerFlip=!markerFlip;marker.style.background=markerFlip?'rgb(255,0,0)':'rgb(0,255,0)';const sample={row,start,end:Date.now(),handlerMs:Date.now()-start};nativeSamples.push(sample);requestAnimationFrame(()=>sample.raf=Date.now());};}''')
  u.ShowWindow(main,4);u.ShowWindow(child,4);u.SetWindowPos(main,ctypes.c_void_p(-1),0,0,0,0,0x0010|0x0001|0x0002|0x0040)
  time.sleep(.5)
@@ -61,6 +64,6 @@ with sync_playwright() as p:
   results.append({'presentMs':None if changed is None else changed-start,'inputToDomMs':samples[-1]['start']-start if len(samples)>count else None,'sample':samples[-1] if len(samples)>count else None,'color':g.GetPixel(dc,mx,my)})
   time.sleep(.35)
  u.ReleaseDC(child,dc)
- result={'results':results,'flutterEvents':page.evaluate('nativeFlutterEvents.slice(-35)'), 'backgroundSync':page.evaluate('()=>window.syncProfileTimes||[]')}
+ result={'results':results,'flutterEvents':page.evaluate('nativeFlutterEvents.slice(-35)'), 'backgroundSync':page.evaluate('()=>window.syncProfileTimes||[]'), 'viewDirectoryCalls':page.evaluate('()=>window.viewDirectoryCalls||0')}
  Path('build').mkdir(exist_ok=True)
  Path(f'build/contas-native-{opts.label}.json').write_text(json.dumps(result,indent=2));print(json.dumps(results,indent=2))

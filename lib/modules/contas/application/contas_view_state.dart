@@ -11,8 +11,17 @@ class ContasViewStore {
     : _directory = directory ?? getApplicationSupportDirectory;
 
   final Future<Directory> Function() _directory;
+  Future<File>? _resolvedFile;
 
-  Future<File> _file() async =>
+  Future<File> _file() => _resolvedFile ??= _resolveFile().catchError((
+    Object error,
+    StackTrace stack,
+  ) {
+    _resolvedFile = null;
+    Error.throwWithStackTrace(error, stack);
+  });
+
+  Future<File> _resolveFile() async =>
       File(p.join((await _directory()).path, 'contas-view.json'));
 
   Future<Object?> read() async {

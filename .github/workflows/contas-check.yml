@@ -61,6 +61,7 @@ jobs:
           python test/modules/contas_expansion_ui_check.py
           python test/modules/contas_view_state_ui_check.py
           python test/modules/contas_reactivity_ui_check.py
+          python test/modules/contas_idle_work_ui_check.py
           python test/modules/contas_cells_ui_check.py
       - name: Compilar Windows
         run: flutter build windows --release --no-pub

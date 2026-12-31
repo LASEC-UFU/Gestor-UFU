@@ -318,3 +318,73 @@ de uma pasta já autorizada. Sem essa variável, usa somente dados sintéticos;
 salvamentos do estado visual ficam numa pasta temporária própria. Não iniciar
 o profiler antes de a janela terminar de carregar; ele exige o marcador visível
 para registrar os tempos de apresentação.
+
+## Pente fino dos ciclos após aquecimento (1.1.146)
+
+A verificação da instalação confirmou a v1.1.145. Uma sessão sintética longa
+materializou todas as linhas antes de repetir as seções. Ela confirmou que os
+cálculos reativos não eram refeitos, mas ainda mostrou trabalho evitável de
+apresentação: os controles dos cards duplos eram recriados, sua quantidade de
+linhas era contada novamente, alturas válidas eram medidas outra vez e os
+espaçadores eram descartados/recriados. Havia também uma segunda sincronização
+da janela virtual mesmo quando viewport e rolagem permaneciam iguais.
+
+As medidas agora são reutilizadas e invalidadas quando texto, fonte, modo de
+edição ou dimensões mudam. Textos com quebra e cartões de consulta móvel mantêm
+a medição quando seu layout pode mudar. Os controles de área permanecem nos
+mesmos nós; apenas seu estado/visibilidade é atualizado. O pool de espaçadores
+é vinculado à tabela por `WeakMap`, incluindo a transição para uma tabela
+totalmente recolhida. Um cache de até oito estados de visibilidade evita
+varreduras e identificação das bordas das seções já conhecidas. Alterações de
+dados/estrutura invalidam o cache.
+
+Pedidos repetidos de expandir/recolher todos, ou de entrar no modo já ativo,
+também não reaplicam estado. A expansão percorre somente os cabeçalhos para
+restaurar a área dos cards duplos, sem examinar todas as células. Mudanças de
+visibilidade cancelam a inércia de rolagem que apontava para o layout anterior;
+novos eventos de roda continuam iniciando a rolagem normalmente.
+
+Comparação do mesmo trecho de 160 ciclos, após materializar 241 linhas:
+
+| Trabalho observado | v1.1.145 | Código corrigido |
+| --- | ---: | ---: |
+| Avaliações de fórmula | 0 | 0 |
+| Leituras de `getBoundingClientRect` | 3.720 | 0 |
+| Elementos criados | 802 | 0 |
+| Recontagens de linhas dos cards | 80 | 0 |
+| Registros de mutação no DOM | 18.860 | 10.300 |
+| Passagens de layout no navegador | 400 | 240 |
+
+As mutações restantes incluem a entrada/saída das linhas e as mudanças
+semânticas dos controles (ARIA, área ativa e altura dos espaçadores). O teste
+`contas_idle_work_ui_check.py` exige zero avaliações, novas criações, leituras
+de geometria, contagens e varreduras em 120 ciclos aquecidos, mais 40 ciclos
+que interrompem/retomam a virtualização. Confere identidade dos controles,
+limites dos caches e atualização da altura após formatação. Cem pedidos
+repetidos para mostrar a área já aberta também não fazem trabalho visual.
+
+O caminho nativo de salvamento tinha uma lacuna no diagnóstico anterior:
+resolver a pasta de suporte do aplicativo no Windows consulta o caminho e os
+recursos VERSIONINFO do executável. Isso era repetido em cada operação do
+arquivo visual. `ContasViewStore` guarda agora o `Future<File>` resolvido e
+permite nova tentativa se a resolução falhar. Os testes verificam uma chamada
+ao resolvedor em várias leituras/escritas/limpezas. A fila não grava estados
+visuais idênticos. O widget WebView também ignora eventos de cursor que
+repetem o mesmo valor e callbacks após descarte.
+
+O diagnóstico nativo foi ampliado com `--warm` e
+`CONTAS_PROFILE_RESOLVE_PATH=1`: inclui a resolução real do caminho, mantendo
+as escritas na pasta temporária isolada. A rotina aguarda o carregamento
+inicial antes de recarregar o documento, evitando interromper a navegação
+inicial do WebView. Na mesma máquina, 100/100 ciclos tiveram apresentação
+confirmada: mediana 101,5 ms, percentil 95 de 123,9 ms e máximo de 235,2 ms.
+A mediana dos primeiros 20 ciclos foi 103,5 ms, e dos últimos 20 foi 100,1 ms.
+O maior handler foi 36 ms e o resolvedor nativo foi chamado uma vez. Esse
+ensaio não reproduziu degradação progressiva nem elimina a possibilidade de
+pausas por outros serviços ou pela apresentação de quadros no equipamento.
+
+```text
+python test/modules/contas_long_session_performance.py atual
+python test/modules/contas_idle_work_ui_check.py
+python test/manual/contas_expansion_native_profile.py --pid PID --cycles 100 --warm --label atual
+```
