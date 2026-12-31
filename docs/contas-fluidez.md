@@ -38,8 +38,8 @@ O perfil também identificou custo de layout e pintura de linhas fora da tela.
 - Linhas congeladas e editor aberto ficam montados. Rolar não desconecta o
   campo em edição, não perde foco e não grava rascunhos. Um buffer evita
   remontar linhas a cada pixel; navegação materializa o destino antes de focar.
-- A consulta móvel compartilha a janela. Seu seletor de mês só é atualizado
-  quando a posição horizontal muda, no máximo uma vez por quadro.
+- A consulta móvel compartilha a janela e apresenta um mês por vez. A troca
+  do mês seleciona as colunas correspondentes sem modificar o cadastro.
 - A ponte nativa envia a roda à posição real do cursor. O ganho do Windows
   permanece consistente para eventos direcionados e para o fallback antigo.
 - Mensagens de salvamento já são snapshots isolados do WebView. A fila usa
@@ -67,3 +67,25 @@ arraste e desfazer, cópia de notas, fontes, mesclagens e consulta móvel.
 Os testes Flutter cobrem clipboard e ponte de ponteiro; o build Windows valida
 a alteração C++. O ensaio de navegador móvel não substitui medição física
 de desempenho no Android ou da composição da textura do WebView no Windows.
+
+## Reformulação da interface e expansão dos cards
+
+A expansão conserva a própria tabela, os cabeçalhos fixos e os nós das linhas
+que não mudaram. O reconciliador insere ou remove apenas os trechos afetados;
+para listas grandes, a janela monta somente o destino visível, sem montar todas
+as linhas para depois desmontá-las. Alturas medidas são guardadas por nó em
+`WeakMap`, sem impedir sua coleta quando uma alteração de dados invalida o cache.
+
+Os rascunhos pertencem ao editor de dados. Recolher o card que contém o editor
+retém seu estado e seu nó, e expandir recupera o mesmo campo. Alterações de
+apresentação não incrementam a revisão dos dados. A troca entre Visualização e
+Edição atualiza manipuladores e controles estruturais, sem reconstruir células.
+As animações usam opacidade por 120 ms, limitadas às linhas visíveis e respeitando
+a preferência por movimento reduzido; não animam a altura de uma árvore inteira.
+
+O teste `contas_workspace_modes_ui_check.py` verifica essas invariantes com 261
+linhas e registra os tempos de 12 transições, sem impor limite dependente da
+máquina. O benchmark `contas_scroll_performance.py redesign` registrou zero
+reconstruções, zero gravações e zero varreduras de colunas durante a rolagem;
+o intervalo mediano entre quadros foi 16,7 ms na execução local. Esses resultados
+são de Edge headless, sem equivaler à medição de um dispositivo Android físico.

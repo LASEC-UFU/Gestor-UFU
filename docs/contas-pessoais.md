@@ -4,19 +4,41 @@ Abra **Contas pessoais** no painel do Gestor. Use **Importar Excel / JSON** para
 ler sua pasta `.xlsm` ou `.xlsx`. O módulo não executa macros nem modifica o
 arquivo original. Os dados financeiros não fazem parte dos assets do aplicativo.
 
-Os comandos ficam em uma lateral recolhível, com ícones e o nome ao passar o
-mouse. O botão no início da barra de fórmulas ou **Ctrl+F1** mostra/oculta essa
-lateral; a preferência fica salva. Endereço, fórmula, cores e busca permanecem
-disponíveis na linha superior, com controles compactos e dicas de identificação.
+O módulo abre em **Visualização**. Os valores continuam editáveis por duplo
+clique, F2, barra de fórmulas e pelos comandos da seleção. **Edição** habilita
+exclusivamente a organização: arraste, criação e exclusão de cards e linhas,
+subseções, mesclagens e reorganização das abas. A troca de modo mantém a seleção,
+os dados e o rascunho aberto, sem recarregar a pasta.
 
-**Ctrl++** amplia e **Ctrl+-** reduz letras, linhas e colunas da planilha em
-passos de 10%, entre 50% e 200%. **Ctrl+0** restaura 100%. Os controles também
-ficam em Visualização na lateral, e o percentual aparece no rodapé. O zoom fica
-salvo e não altera os dados nem a formatação original das células.
+No desktop, os meses permanecem lado a lado, com Previsto e Realizado e rolagem
+horizontal. No painel de consulta do Android, o seletor mostra **um mês por vez**;
+as setas percorrem janeiro a dezembro, sem alterar os dados da pasta.
 
-Cards fechados mostram **+**; cards abertos mostram **−**. Ao abrir um card,
-suas linhas aparecem mesmo quando vieram ocultas da planilha Excel. A correção
-do estado antigo é automática ao carregar o cadastro existente.
+O cabeçalho financeiro com carteira, título, subtítulo e seletor de modo aparece
+também na tela integrada ao Gestor, sem depender da prévia isolada do editor.
+
+Cada mês tem um cabeçalho com carteira azul e nome em destaque. Previsto e Realizado ficam no segundo nível, alinhados durante
+rolagem e zoom. Os cards usam cabeçalhos azuis, símbolos de categoria e
+contagem de itens. A seta
+junto ao nome expande ou recolhe a seção. O recolhimento conserva as linhas em
+cache e o rascunho da célula, inclusive quando a própria seção está fechada.
+Os controles **Expandir todos** e **Recolher todos** continuam no cabeçalho.
+
+Use o botão direito sobre uma célula ou linha para abrir seu menu de contexto.
+**Ações da seleção** oferece os mesmos comandos sem mouse; **Shift+F10** e a tecla
+de contexto abrem o menu pelo teclado. Setas, Home e End navegam nas opções;
+Escape fecha o menu. Editar valor mostra o atalho F2. Copiar, colar, inserção,
+exclusão, movimentação e Propriedades ficam em grupos com ícones.
+**Mais ações da célula** dá acesso a anotações, mês anterior, formatação e aos
+demais comandos locais. As operações estruturais aparecem somente em Edição.
+Os menus individuais de três pontos foram removidos. **Arquivo e ajustes** reúne
+importação, exportação, configurações e demais operações globais; a formatação
+continua disponível em **Editar e formatar**.
+
+**Ctrl++** amplia e **Ctrl+-** reduz letras, linhas e colunas em passos de 10%,
+entre 50% e 200%. **Ctrl+0** restaura 100%. Os controles ficam em Visualização no
+menu Arquivo e ajustes. O zoom fica salvo e não altera os dados nem a formatação
+original das células. **Ctrl+F1** abre ou fecha os comandos globais.
 
 O cadastro fica em `contas.workbook.v1`, no banco do Gestor. **Salvar cópia JSON**
 preserva todas as abas e o estado do módulo; **Exportar CSV da aba** salva os
@@ -80,7 +102,12 @@ O editor usa WebView2 no Windows.
 
 - `node --test test/modules/contas_engine_test.cjs`
 - `dart --disable-dart-dev test/modules/contas_import_check.dart`
-- `python test/modules/contas_ui_check.py` (Playwright e Microsoft Edge instalados)
+- `python test/modules/contas_header_ui_check.py`
+- `python test/modules/contas_workspace_modes_ui_check.py` (Playwright e Microsoft Edge instalados)
+- `python test/modules/contas_unified_editor_ui_check.py`
+- `python test/modules/contas_row_transfer_ui_check.py`
+- `python test/modules/contas_dual_cards_ui_check.py`
+- `python test/modules/contas_row_window_ui_check.py`
 
 Na pasta fornecida, as 1.487 fórmulas importadas foram comparadas aos valores
 salvos pelo Excel: nenhuma divergência acima de um centavo. Os arquivos privados

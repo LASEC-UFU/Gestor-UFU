@@ -296,8 +296,7 @@ class _ContasPageState extends State<ContasPage> {
         'Editar e formatar',
         'inspectorButton',
       ),
-      _command(Icons.more_horiz, 'Mais opções', 'toolsButton'),
-      _command(Icons.add_box_outlined, 'Novo card', 'newCardButton'),
+      _command(Icons.folder_outlined, 'Arquivo e ajustes', 'toolsButton'),
       SizedBox(
         width: 190,
         child: TextField(

@@ -45,8 +45,12 @@ jobs:
         run: |
           python -m pip install playwright==1.66.1
           python -m playwright install msedge
-      - name: Validar rolagem, rascunhos e cópia completa
+      - name: Validar interface, modos, rolagem, rascunhos e cópia completa
         run: |
+          python test/modules/contas_header_ui_check.py
+          python test/modules/contas_workspace_modes_ui_check.py
+          python test/modules/contas_finance_workspace_ui_check.py
+          python test/modules/contas_unified_editor_ui_check.py
           python test/modules/contas_row_window_ui_check.py
           python test/modules/contas_scroll_ui_check.py
           python test/modules/contas_cells_ui_check.py
