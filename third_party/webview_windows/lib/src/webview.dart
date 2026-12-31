@@ -565,6 +565,9 @@ class WebviewController extends ValueNotifier<WebviewValue> {
 
 class Webview extends StatefulWidget {
   final WebviewController controller;
+  /// Return true to handle a wheel event outside the native wheel pipeline.
+  /// Returning false preserves the default WebView behavior.
+  final bool Function(PointerScrollEvent event)? onPointerScroll;
   final PermissionRequestedDelegate? permissionRequested;
   final double? width;
   final double? height;
@@ -585,6 +588,7 @@ class Webview extends StatefulWidget {
       {this.width,
       this.height,
       this.permissionRequested,
+      this.onPointerScroll,
       this.scaleFactor,
       this.filterQuality = FilterQuality.none});
 
@@ -708,6 +712,10 @@ class _WebviewState extends State<Webview> {
                     },
                     onPointerSignal: (signal) {
                       if (signal is PointerScrollEvent) {
+                        if (widget.onPointerScroll?.call(signal) == true) {
+                          return;
+                        }
+                        _controller._setCursorPos(signal.localPosition);
                         _controller._setScrollDelta(
                             -signal.scrollDelta.dx, -signal.scrollDelta.dy);
                       }

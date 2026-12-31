@@ -2,6 +2,7 @@
 // flutter run -d windows -t test/manual/contas_scroll_webview_host.dart
 import 'dart:io';
 import 'dart:convert';
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_windows/webview_windows.dart';
@@ -38,15 +39,43 @@ void main() async {
       home: Scaffold(
         appBar: AppBar(
           title: const Text('TESTE SINTÉTICO — rolagem WebView Gestor'),
+          actions: [
+            IconButton(
+              tooltip: 'Mostrar/recolher barra de ações',
+              icon: const Icon(Icons.unfold_less),
+              onPressed: () => controller.executeScript(
+                'window.runContasToolbarAction?.("toggleWorkspaceActions")',
+              ),
+            ),
+          ],
         ),
-        body: ContasPointerBridge(
-          onDiagnostic: (event) => controller.executeScript(
-            'window.nativeFlutterEvents?.push(${jsonEncode(event)})',
+        body: LayoutBuilder(
+          builder: (context, constraints) => ContasPointerBridge(
+            onDiagnostic: (event) => controller.executeScript(
+              'window.nativeFlutterEvents?.push(${jsonEncode(event)})',
+            ),
+            onDoubleTap: (position, viewport) => controller.executeScript(
+              'window.openContasCellEditorAt?.({x:${position.dx},y:${position.dy},width:${viewport.width},height:${viewport.height},windowMs:${ContasPointerBridge.systemDoubleClickInterval.inMilliseconds}})',
+            ),
+            child: Webview(
+              controller,
+              onPointerScroll: (event) {
+                final payload = ContasPointerBridge.wheelPayload(
+                  event,
+                  constraints.biggest,
+                );
+                if (payload['ctrlKey'] == true || payload['metaKey'] == true) {
+                  return false;
+                }
+                unawaited(
+                  controller.executeScript(
+                    'window.contasWheel?.(${jsonEncode(payload)})',
+                  ),
+                );
+                return true;
+              },
+            ),
           ),
-          onDoubleTap: (position, viewport) => controller.executeScript(
-            'window.openContasCellEditorAt?.({x:${position.dx},y:${position.dy},width:${viewport.width},height:${viewport.height},windowMs:${ContasPointerBridge.systemDoubleClickInterval.inMilliseconds}})',
-          ),
-          child: Webview(controller),
         ),
       ),
     ),

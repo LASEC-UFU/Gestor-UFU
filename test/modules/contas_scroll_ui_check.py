@@ -78,17 +78,17 @@ with sync_playwright() as p:
     assert position() == [84, 0], position()
     reset()
     assert wheel(deltaY=100, shiftKey=True)
-    assert position() == [60, 0], position()
+    assert position() == [0, 60], position()
     # Native WebView can omit Alt in wheel flags: keyboard state supplies it.
     page.keyboard.down('Alt')
     assert wheel(deltaY=100)
-    assert position() == [120, 0], position()
+    assert position() == [60, 60], position()
     page.evaluate("window.dispatchEvent(new Event('blur'))")
     assert wheel(deltaY=100)
-    assert position() == [120, 60], position()
+    assert position() == [60, 120], position()
     page.keyboard.up('Alt')
     assert not wheel(deltaY=100, ctrlKey=True)
-    assert position() == [120, 60], position()
+    assert position() == [60, 120], position()
     assert page.evaluate('JSON.stringify(book.data)') == original
     assert page.locator('[data-note-field=value]').input_value() == '123,45'
     # Reproduce the embedded plugin's native POINT{0,0}, outside the grid.

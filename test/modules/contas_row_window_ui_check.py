@@ -62,10 +62,17 @@ with sync_playwright() as p:
     assert field.input_value() == '-123,45'
     assert page.evaluate('document.activeElement===draftInput && draftInput.isConnected')
     assert page.evaluate('book.cell(10,5).v') == -10
-    # Close without writing, then use the original full-table path for row merges.
+    # Vertical merges stay in the window as complete blocks, including overlaps.
     page.evaluate('cellNotes=null;renderCellEditor();book.sheet.merges.push("E30:E31");render()')
-    assert page.evaluate('rowWindow===null')
-    assert page.locator('#grid td[data-r]').count() > 2000
+    assert page.evaluate('rowWindow!==null')
+    assert page.locator('#grid td[data-r]').count() < 2000
+    page.evaluate('revealCell(31,3)')
+    assert page.evaluate('gridRowHeaders.get(30).isConnected&&gridRowHeaders.get(31).isConnected')
+    assert page.locator('[data-r="30"][data-c="5"]').get_attribute('rowspan')=='2'
+    page.evaluate('book.sheet.merges.push("F31:F34");render();revealCell(33,3)')
+    assert page.evaluate('[30,31,32,33,34].every(r=>gridRowHeaders.get(r).isConnected)')
+    page.evaluate('revealCell(230,3)')
+    assert page.evaluate('[30,31,32,33,34].every(r=>!gridRowHeaders.get(r).isConnected)')
     page.evaluate('book.sheet.merges=[];render();book.toggle(4);render(true)')
     assert page.evaluate('rowWindow===null')
     page.evaluate('book.toggle(4);render(true)')

@@ -1,9 +1,43 @@
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:flutter/services.dart';
+import 'package:win32/win32.dart' show VK_MENU, VK_SHIFT;
 import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 
 void main() {
+  testWidgets('wheel reads native Alt even when Flutter missed the key', (
+    tester,
+  ) async {
+    const event = PointerScrollEvent(
+      position: Offset(230, 170),
+      scrollDelta: Offset(-30, 120),
+      kind: PointerDeviceKind.mouse,
+    );
+    final payload = ContasPointerBridge.wheelPayload(
+      event,
+      const Size(1000, 700),
+      isKeyPressed: (key) => key == VK_MENU || key == VK_SHIFT,
+    );
+    expect(payload['altKey'], isTrue);
+    expect(payload['shiftKey'], isTrue);
+    expect(payload['ctrlKey'], isFalse);
+    expect(payload['x'], 230);
+    expect(payload['y'], 170);
+    expect(payload['deltaX'], -30);
+    expect(payload['deltaY'], 120);
+    expect(payload['width'], 1000);
+    expect(payload['height'], 700);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+    expect(HardwareKeyboard.instance.isAltPressed, isTrue);
+    final released = ContasPointerBridge.wheelPayload(
+      event,
+      const Size(1000, 700),
+      isKeyPressed: (_) => false,
+    );
+    expect(released['altKey'], isFalse);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+  });
   testWidgets('relays primary mouse drag coordinates to the Windows editor', (
     tester,
   ) async {

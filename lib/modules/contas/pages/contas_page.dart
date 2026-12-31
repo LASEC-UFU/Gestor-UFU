@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:webview_windows/webview_windows.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
@@ -31,6 +32,7 @@ class _ContasPageState extends State<ContasPage> {
   Future<void> clipboardAccess = Future.value();
   bool initialized = false;
   bool structureEditing = false;
+  bool workspaceActionsVisible = true;
   String? error;
   Timer? cardMoveFrame;
   String? pendingCardMove;
@@ -103,10 +105,14 @@ class _ContasPageState extends State<ContasPage> {
       });
       return;
     }
+    _cancelPendingCardMove();
+    send(payload);
+  }
+
+  void _cancelPendingCardMove() {
     cardMoveFrame?.cancel();
     cardMoveFrame = null;
     pendingCardMove = null;
-    send(payload);
   }
 
   void _toolbarAction(String action, [String? query]) {
@@ -118,6 +124,18 @@ class _ContasPageState extends State<ContasPage> {
     );
   }
 
+  bool _sendWheel(PointerScrollEvent event, Size viewport) {
+    if (!viewport.isFinite || viewport.isEmpty) return false;
+    final payload = ContasPointerBridge.wheelPayload(event, viewport);
+    if (payload['ctrlKey'] == true || payload['metaKey'] == true) return false;
+    unawaited(
+      _script(
+        'window.contasWheel?.(${jsonEncode(payload)})',
+      ).catchError((Object _) {}),
+    );
+    return true;
+  }
+
   IconButton _command(IconData icon, String tooltip, String action) =>
       IconButton(
         icon: Icon(icon),
@@ -126,6 +144,7 @@ class _ContasPageState extends State<ContasPage> {
       );
 
   void _changeStructureMode(bool editing) {
+    if (!editing) _cancelPendingCardMove();
     setState(() => structureEditing = editing);
     _toolbarAction(editing ? 'editMode' : 'viewMode');
   }
@@ -134,9 +153,17 @@ class _ContasPageState extends State<ContasPage> {
     if (event is! Map) return;
     try {
       switch (event['type']) {
+        case 'workspaceControls':
+          final visible = (event['data'] as Map?)?['visible'];
+          if (mounted &&
+              visible is bool &&
+              visible != workspaceActionsVisible) {
+            setState(() => workspaceActionsVisible = visible);
+          }
         case 'structureMode':
           final editing = (event['data'] as Map?)?['editing'];
           if (mounted && editing is bool && editing != structureEditing) {
+            if (!editing) _cancelPendingCardMove();
             setState(() => structureEditing = editing);
           }
         case 'ready':
@@ -286,7 +313,7 @@ class _ContasPageState extends State<ContasPage> {
 
   @override
   void dispose() {
-    cardMoveFrame?.cancel();
+    _cancelPendingCardMove();
     unawaited(messages?.cancel());
     unawaited(controller.dispose());
     super.dispose();
@@ -298,13 +325,19 @@ class _ContasPageState extends State<ContasPage> {
     title: 'Contas Pessoais',
     subtitle: 'Gerencie suas informações financeiras e pessoais',
     titleIcon: const ContasWalletIcon(),
-    actionsMaxWidthFactor: 0.65,
+    actionsMaxWidthFactor: 0.7,
     maxWidth: double.infinity,
     showTerm: false,
     actions: [
       ContasHeaderModes(
         editing: structureEditing,
         onChanged: initialized ? _changeStructureMode : null,
+      ),
+      ContasActionsToggle(
+        visible: workspaceActionsVisible,
+        onPressed: initialized
+            ? () => _toolbarAction('toggleWorkspaceActions')
+            : null,
       ),
       _command(
         Icons.file_download_outlined,
@@ -333,11 +366,17 @@ class _ContasPageState extends State<ContasPage> {
     body: error != null
         ? Center(child: SelectableText(error!))
         : initialized
-        ? ContasPointerBridge(
-            onDoubleTap: (position, viewport) =>
-                unawaited(_openEditorAt(position, viewport)),
-            onMouse: _sendMouse,
-            child: Webview(controller),
+        ? LayoutBuilder(
+            builder: (context, constraints) => ContasPointerBridge(
+              onDoubleTap: (position, viewport) =>
+                  unawaited(_openEditorAt(position, viewport)),
+              onMouse: structureEditing ? _sendMouse : null,
+              child: Webview(
+                controller,
+                onPointerScroll: (event) =>
+                    _sendWheel(event, constraints.biggest),
+              ),
+            ),
           )
         : const Center(child: CircularProgressIndicator()),
   );

@@ -17,6 +17,7 @@ void main() {
       tester.view.devicePixelRatio = 1;
       addTearDown(tester.view.reset);
       var editing = false;
+      var actionsVisible = true;
       await tester.pumpWidget(
         ChangeNotifierProvider(
           create: (_) => ThemeController(isLight: true),
@@ -27,13 +28,18 @@ void main() {
                 title: 'Contas Pessoais',
                 subtitle: 'Gerencie suas informações financeiras e pessoais',
                 titleIcon: const ContasWalletIcon(),
-                actionsMaxWidthFactor: 0.65,
+                actionsMaxWidthFactor: 0.7,
                 showTerm: false,
                 onBack: () {},
                 actions: [
                   ContasHeaderModes(
                     editing: editing,
                     onChanged: (value) => update(() => editing = value),
+                  ),
+                  ContasActionsToggle(
+                    visible: actionsVisible,
+                    onPressed: () =>
+                        update(() => actionsVisible = !actionsVisible),
                   ),
                   for (final icon in [
                     Icons.file_download_outlined,
@@ -68,6 +74,13 @@ void main() {
       expect(wallet.center.dy, closeTo(modes.center.dy, 1));
       expect(search.center.dy, closeTo(modes.center.dy, 1));
       expect(tester.getSize(find.byType(ModuleHeader)).height, lessThan(100));
+      await tester.tap(find.byTooltip('Recolher barra de ações'));
+      await tester.pumpAndSettle();
+      expect(actionsVisible, isFalse);
+      expect(find.byTooltip('Mostrar barra de ações'), findsOneWidget);
+      await tester.tap(find.byTooltip('Mostrar barra de ações'));
+      await tester.pumpAndSettle();
+      expect(actionsVisible, isTrue);
       await tester.tap(find.text('Edição'));
       await tester.pumpAndSettle();
       expect(editing, isTrue);

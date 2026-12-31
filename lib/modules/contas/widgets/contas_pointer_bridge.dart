@@ -9,7 +9,13 @@ import 'package:win32/win32.dart'
         GetDoubleClickTime,
         GetForegroundWindow,
         GetWindowThreadProcessId,
-        GetCurrentProcessId;
+        GetCurrentProcessId,
+        GetAsyncKeyState,
+        VK_MENU,
+        VK_SHIFT,
+        VK_CONTROL,
+        VK_LWIN,
+        VK_RWIN;
 
 /// Uses the Windows click interval rather than Flutter's fixed 300 ms gesture.
 /// Listener leaves the child's native mouse events and text selection intact.
@@ -43,6 +49,31 @@ class ContasPointerBridge extends StatefulWidget {
 
   static Duration get systemDoubleClickInterval =>
       Duration(milliseconds: Platform.isWindows ? GetDoubleClickTime() : 500);
+
+  static Map<String, Object> wheelPayload(
+    PointerScrollEvent event,
+    Size viewport, {
+    bool Function(int virtualKey)? isKeyPressed,
+  }) {
+    final keys = HardwareKeyboard.instance;
+    bool pressed(int key, bool fallback) =>
+        isKeyPressed?.call(key) ??
+        (Platform.isWindows ? (GetAsyncKeyState(key) & 0x8000) != 0 : fallback);
+    return {
+      'x': event.localPosition.dx,
+      'y': event.localPosition.dy,
+      'width': viewport.width,
+      'height': viewport.height,
+      'deltaX': event.scrollDelta.dx,
+      'deltaY': event.scrollDelta.dy,
+      'altKey': pressed(VK_MENU, keys.isAltPressed),
+      'shiftKey': pressed(VK_SHIFT, keys.isShiftPressed),
+      'ctrlKey': pressed(VK_CONTROL, keys.isControlPressed),
+      'metaKey':
+          pressed(VK_LWIN, keys.isMetaPressed) ||
+          pressed(VK_RWIN, keys.isMetaPressed),
+    };
+  }
 
   @override
   State<ContasPointerBridge> createState() => _ContasPointerBridgeState();

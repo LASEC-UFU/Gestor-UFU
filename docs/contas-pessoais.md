@@ -18,6 +18,17 @@ Na tela integrada ao Gestor, uma única faixa reúne carteira, título, subtítu
 seletor de modo, busca e ações. Os modos do cabeçalho ficam sincronizados com
 o editor e preservam a seleção e os rascunhos ao alternar.
 
+O botão **Recolher barra de ações**, na primeira faixa, oculta a linha de
+Ações da seleção, Desfazer/Refazer e Expandir/Recolher todos. O mesmo botão
+passa a **Mostrar barra de ações** para restaurá-la, sem recarregar a tabela.
+
+A roda do mouse rola verticalmente; **Alt + roda** rola na horizontal, nos
+dois sentidos. Ao soltar Alt, a roda volta à vertical. O eixo horizontal
+do touchpad também é aceito. No Windows, posição e modificadores são
+encaminhados pelo Flutter,
+incluindo quando o editor está com foco. Rolar sobre um campo não altera seu
+valor; menus e diálogos conservam a própria rolagem.
+
 Cada mês tem um cabeçalho com carteira azul e nome em destaque. Previsto e Realizado ficam no segundo nível, alinhados durante
 rolagem e zoom. Os cards usam cabeçalhos azuis, símbolos de categoria e
 contagem de itens. A seta
@@ -104,6 +115,7 @@ O editor usa WebView2 no Windows.
 - `node --test test/modules/contas_engine_test.cjs`
 - `dart --disable-dart-dev test/modules/contas_import_check.dart`
 - `python test/modules/contas_header_ui_check.py`
+- `python test/modules/contas_native_scroll_ui_check.py`
 - `python test/modules/contas_workspace_modes_ui_check.py` (Playwright e Microsoft Edge instalados)
 - `python test/modules/contas_unified_editor_ui_check.py`
 - `python test/modules/contas_row_transfer_ui_check.py`

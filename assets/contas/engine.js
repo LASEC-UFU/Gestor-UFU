@@ -365,8 +365,8 @@ const Contas = (() => {
       for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++){if(r<4||this.balanceRole(r)||['+','-'].includes(this.cell(r,2).v))continue;for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){if(c<5||c>39||(c-5)%3===2||!this.rowAreaVisible(r)||!this.cellEditable(r,c)||!this.cellValueVisible(r,c))continue;this.edit(r,c,'','');count++;}}
       return count;
     }
-    selectionStats(r1,c1,r2,c2,columns=null) {
-      const visible=new Set(this.visibleRows());let sum=0,correction=0,count=0,errors=0;
+    selectionStats(r1,c1,r2,c2,columns=null,visibleRows=null) {
+      const visible=visibleRows??new Set(this.visibleRows());let sum=0,correction=0,count=0,errors=0;
       for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r))for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){
         if(columns&&!columns.includes(c)||this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c))continue;
         try{const value=this.value(r,c);if(typeof value==='number'&&Number.isFinite(value)){const delta=value-correction,next=sum+delta;correction=(next-sum)-delta;sum=next;count++;}}catch(_){errors++;}
