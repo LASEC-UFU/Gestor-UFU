@@ -39,6 +39,33 @@ Map<String, Object?> change({String name = '2027'}) => {
 
 void main() {
   test(
+    'zoom is local presentation state, validated and restored for the active sheet',
+    () {
+      final data = workbook();
+      final values = jsonEncode(
+        ((data['sheets'] as List).single as Map)['cells'],
+      );
+      final stored = ContasViewState.update(null, {
+        ...change(),
+        'zoomPercent': 140,
+      });
+      ContasViewState.apply(data, stored);
+      expect((data['settings'] as Map)['zoomPercent'], 140);
+      final cells = ((data['sheets'] as List).single as Map)['cells'] as Map;
+      expect(
+        jsonEncode(cells['E5']),
+        jsonEncode((jsonDecode(values) as Map)['E5']),
+      );
+      for (final zoom in [49, 201, 100.5, '120']) {
+        expect(
+          () =>
+              ContasViewState.update(null, {...change(), 'zoomPercent': zoom}),
+          throwsFormatException,
+        );
+      }
+    },
+  );
+  test(
     'restores presentation without changing notes, values, formulas or styles',
     () {
       final data = workbook();

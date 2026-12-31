@@ -97,6 +97,8 @@ class ContasViewState {
       }
     }
     if (collapsed.any((row) => row is! int || !rows.contains(row))) return null;
+    final zoom = value['zoomPercent'];
+    if (zoom != null && (zoom is! int || zoom < 50 || zoom > 200)) return null;
     final viewRows = <int>{};
     for (final item in views) {
       if (item is! List ||
@@ -112,6 +114,7 @@ class ContasViewState {
       'structure': structure,
       'collapsed': collapsed,
       'views': views,
+      'zoomPercent': ?zoom,
     };
   }
 
@@ -146,6 +149,15 @@ class ContasViewState {
           ],
       ];
       if (jsonEncode(structure) != jsonEncode(view['structure'])) continue;
+      final sheets = workbook['sheets'] as List;
+      final active = workbook['active'] as int? ?? 0;
+      if (view['zoomPercent'] != null &&
+          active >= 0 &&
+          active < sheets.length &&
+          identical(sheets[active], sheet)) {
+        (workbook['settings'] ??= <String, Object?>{})['zoomPercent'] =
+            view['zoomPercent'];
+      }
       sheet['collapsed'] = List<int>.from(view['collapsed'] as List);
       for (final item in view['views'] as List) {
         final model = (cells['B${item[0]}'] as Map)['cardModel'];

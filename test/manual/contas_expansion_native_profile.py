@@ -20,6 +20,9 @@ args.add_argument('--cycles',type=int,default=40)
 args.add_argument('--row',type=int,default=5)
 args.add_argument('--label',default='current')
 args.add_argument('--warm',action='store_true')
+args.add_argument('--port',type=int,default=9236)
+args.add_argument('--full-page',action='store_true')
+args.add_argument('--select-all',action='store_true')
 opts=args.parse_args()
 windows=[]
 @ctypes.WINFUNCTYPE(w.BOOL,w.HWND,w.LPARAM)
@@ -36,9 +39,16 @@ child=next(x['hwnd'] for x in windows if x['class']=='FLUTTERVIEW')
 u.ShowWindow(main,4);u.ShowWindow(child,4)
 u.SetWindowPos(main,ctypes.c_void_p(-1),0,0,0,0,0x0010|0x0001|0x0002|0x0040)
 with sync_playwright() as p:
- browser=p.chromium.connect_over_cdp('http://127.0.0.1:9236');page=browser.contexts[0].pages[0];page.wait_for_function('()=>window.nativeProfileReady===true');page.reload();page.wait_for_function('()=>window.nativeProfileReady===true')
+ browser=p.chromium.connect_over_cdp(f'http://127.0.0.1:{opts.port}');page=browser.contexts[0].pages[0]
+ if opts.full_page:page=next(candidate for context in browser.contexts for candidate in context.pages if candidate.locator('#grid').count())
+ ready='()=>typeof book!=="undefined"&&book!==null' if opts.full_page else '()=>window.nativeProfileReady===true'
+ page.wait_for_function(ready)
+ page.reload();page.wait_for_function(ready)
+ if opts.full_page:page.evaluate('window.nativeFlutterEvents=[]')
  if opts.warm:
   page.evaluate('''()=>{const collapsed=book.sheet.collapsed.slice();actions.expand();for(const row of renderedRows)ensureRenderedRow(row);book.sheet.collapsed=collapsed;updateSectionVisibility();$('grid').scrollTop=0;}''')
+ page.evaluate('''row=>{if(!renderedRowNumbers.has(row)){book.sheet.collapsed=(book.sheet.collapsed||[]).filter(start=>!(start<row&&row<book.panelRange(start).end));for(const start of book.cardScopes(row))book.openCard(start,book.cardArea(row,start)==='actual'?'actual':'planned');updateSectionVisibility();}}''',opts.row)
+ if opts.select_all:page.evaluate('''()=>{anchor=[4,2];selection=[book.structure().limit,39];updateSelectionSum();}''')
  page.evaluate('''()=>{window.nativeSamples=[];window.marker=document.createElement('div');marker.style.cssText='position:fixed;right:2px;top:2px;width:30px;height:30px;z-index:999999;background:rgb(0,255,0);pointer-events:none';document.body.append(marker);const old=toggleCard;window.markerFlip=false;window.toggleCard=function(row){const start=Date.now();old(row);markerFlip=!markerFlip;marker.style.background=markerFlip?'rgb(255,0,0)':'rgb(0,255,0)';const sample={row,start,end:Date.now(),handlerMs:Date.now()-start};nativeSamples.push(sample);requestAnimationFrame(()=>sample.raf=Date.now());};}''')
  u.ShowWindow(main,4);u.ShowWindow(child,4);u.SetWindowPos(main,ctypes.c_void_p(-1),0,0,0,0,0x0010|0x0001|0x0002|0x0040)
  time.sleep(.5)

@@ -61,7 +61,7 @@ const Contas = (() => {
       }}finally{this.data.active=active;this.reset();}
     }
     get sheet() { return this.data.sheets[this.data.active||0]; }
-    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.structureCache=new WeakMap();this.namedReferenceCache=new WeakMap();this.ruleIndex=null;this.reactive=new ReactiveCells();this.changes={full:true,cells:new Set()};this.syncDualTotals(); }
+    reset() { this.cache=new Map(); this.visiting=new Set();this.styleCache=new Map();this.areaScopeCache=new Map();this.mergeVisibilityCache=new WeakMap();this.structureCache=new WeakMap();this.namedReferenceCache=new WeakMap();this.ruleIndex=null;this.reactive=new ReactiveCells();this.changes={full:true,cells:new Set()};this.syncDualTotals(); }
     cellStateKey(r,c,s=this.sheet){return s.name+'!'+ref(r,c);}
     invalidateCell(r,c,{value=true,style=true}={}){
       const key=this.cellStateKey(r,c);
@@ -214,17 +214,24 @@ const Contas = (() => {
       if(this.cardModel(row,s)?.type==='dual')return false;
       return true;
     }
-    cellValueVisible(row,column,s=this.sheet) {
+    mergedMonthMask(row,s=this.sheet) {
+      this.mergeVisibilityCache??=new WeakMap();
+      const source=s.merges,length=source?.length||0,old=this.mergeVisibilityCache.get(s);
+      let index=old;
+      if(!index||index.source!==source||index.length!==length){index={source,length,bounds:(source||[]).map(range),rows:new Map()};this.mergeVisibilityCache.set(s,index);}
+      if(index.rows.has(row))return index.rows.get(row);
+      let mask=0;
+      for(const[a,b]of index.bounds)if(a[0]<=row&&b[0]>=row)for(let m=0;m<12;m++)if(a[1]<=6+3*m&&b[1]>=5+3*m)mask|=1<<m;
+      index.rows.set(row,mask);return mask;
+    }
+    cellValueVisible(row,column,s=this.sheet,layout) {
       const first=column-(column-5)%3;
       if(column<5||column>39||column-first===2)return true;
-      const layout=this.cardColumns(row,s);
+      layout??=this.cardColumns(row,s);
       if(layout!=='planned'&&layout!=='actual')return true;
       if(column===first+(layout==='actual'?1:0)||s.cols?.[first]?.hidden||s.cols?.[first+1]?.hidden)return true;
       // An existing merge takes precedence over a one-column presentation.
-      return (s.merges||[]).some(text=>{
-        const [a,b]=range(text);
-        return a[0]<=row&&b[0]>=row&&a[1]<=first+1&&b[1]>=first;
-      });
+      return Boolean(this.mergedMonthMask(row,s)&(1<<((first-5)/3)));
     }
     projectsFrom(row,column) { const area=this.cellArea(row,column);return area?area==='planned':(column-5)%3===0; }
     directCardRows(start,s=this.sheet) {
@@ -413,10 +420,10 @@ const Contas = (() => {
     }
     selectionStats(r1,c1,r2,c2,columns=null,visibleRows=null) {
       const visible=visibleRows??new Set(this.visibleRows());let sum=0,correction=0,count=0,errors=0;
-      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r))for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){
-        if(columns&&!columns.includes(c)||this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c))continue;
+      for(let r=Math.min(r1,r2);r<=Math.max(r1,r2);r++)if(visible.has(r)){const layout=this.cardColumns(r)||'';for(let c=Math.min(c1,c2);c<=Math.max(c1,c2);c++){
+        if(columns&&!columns.includes(c)||this.sheet.cols?.[c]?.hidden||!this.cellValueVisible(r,c,this.sheet,layout))continue;
         try{const value=this.value(r,c);if(typeof value==='number'&&Number.isFinite(value)){const delta=value-correction,next=sum+delta;correction=(next-sum)-delta;sum=next;count++;}}catch(_){errors++;}
-      }return {sum,count,errors};
+      }}return {sum,count,errors};
     }
     mergeInfo(r1,c1,r2,c2) {
       const top=Math.min(r1,r2),bottom=Math.max(r1,r2),left=Math.min(c1,c2),right=Math.max(c1,c2),visible=new Set(this.visibleRows());let discard=0;

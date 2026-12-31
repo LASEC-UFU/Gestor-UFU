@@ -6,6 +6,46 @@ import 'package:win32/win32.dart' show VK_MENU, VK_SHIFT;
 import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 
 void main() {
+  testWidgets(
+    'Ctrl zoom keys work from native Flutter focus and ignore Alt and release',
+    (tester) async {
+      final actions = <String>[];
+      bool handler(KeyEvent event) {
+        final action = ContasPointerBridge.zoomAction(event);
+        if (action != null) actions.add(action);
+        return action != null;
+      }
+
+      HardwareKeyboard.instance.addHandler(handler);
+      addTearDown(() => HardwareKeyboard.instance.removeHandler(handler));
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      expect(actions, isEmpty);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      for (final key in [
+        LogicalKeyboardKey.equal,
+        LogicalKeyboardKey.numpadAdd,
+        LogicalKeyboardKey.minus,
+        LogicalKeyboardKey.numpadSubtract,
+        LogicalKeyboardKey.digit0,
+        LogicalKeyboardKey.numpad0,
+      ]) {
+        await tester.sendKeyEvent(key);
+      }
+      expect(actions, [
+        'zoomIn',
+        'zoomIn',
+        'zoomOut',
+        'zoomOut',
+        'zoomReset',
+        'zoomReset',
+      ]);
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.equal);
+      expect(actions.length, 6);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.altLeft);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    },
+  );
   testWidgets('wheel reads native Alt even when Flutter missed the key', (
     tester,
   ) async {

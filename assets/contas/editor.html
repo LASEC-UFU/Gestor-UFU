@@ -595,7 +595,7 @@ function persist(){clearTimeout(viewSaveTimer);if(consultation)return;status('Sa
 function persistView(){
  clearTimeout(viewSaveTimer);if(consultation||!book)return;
  const headers=book.structure().headers.filter(row=>row>=4),rows=new Set(headers);
- host('saveView',{sheet:book.sheet.name,
+ host('saveView',{sheet:book.sheet.name,zoomPercent:sheetZoom(),
   structure:headers.map(row=>[row,String(book.cell(row,3).v??''),String(book.cardModel(row)?.id??'')]),
   collapsed:(book.sheet.collapsed||[]).filter(row=>rows.has(row)).sort((a,b)=>a-b),
   views:headers.filter(row=>book.cardModel(row)?.type==='dual').map(row=>[row,book.cardModel(row).view||'planned'])});
@@ -698,7 +698,14 @@ function setSheetZoom(percent){
  const previous=sheetZoom(),next=Math.max(50,Math.min(200,Math.round(percent)));if(next===previous)return;
  const grid=$('grid'),top=grid.scrollTop,left=grid.scrollLeft,active=document.activeElement,draft=['formula','address','search'].includes(active?.id)?{value:active.value,start:active.selectionStart,end:active.selectionEnd}:null,colors=[$('background').value,$('foreground').value];
  book.data.settings.zoomPercent=next;render();grid.scrollTop=top*next/previous;grid.scrollLeft=left*next/previous;
- if(draft){active.value=draft.value;active.setSelectionRange(draft.start,draft.end);}[$('background').value,$('foreground').value]=colors;updateColorSwatches();persist();
+ if(draft){active.value=draft.value;active.setSelectionRange(draft.start,draft.end);}[$('background').value,$('foreground').value]=colors;updateColorSwatches();
+ clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(persistView,200);
+}
+let pendingWheelZoom=null,wheelZoomFrame=0;
+function zoomGridWheel(delta){
+ if(!book||!Number.isFinite(delta)||!delta)return;
+ stopWheelMotion();pendingWheelZoom=Math.max(50,Math.min(200,(pendingWheelZoom??sheetZoom())+(delta<0?10:-10)));
+ if(!wheelZoomFrame)wheelZoomFrame=requestAnimationFrame(()=>{wheelZoomFrame=0;const next=pendingWheelZoom;pendingWheelZoom=null;setSheetZoom(next);});
 }
 function undoBook(redo=false){rowSelection=null;columnSelection=null;rowClipboard=null;cellClipboard=null;const collapsed=document.body.classList.contains('commands-collapsed'),zoom=sheetZoom();book.undo(redo);notesRevision++;book.data.settings.commandsCollapsed=collapsed;book.data.settings.zoomPercent=zoom;render();persist();}
 function initializeCommandPanel(){
@@ -1234,6 +1241,7 @@ function flushRowCellState(row){
 }
 function publishCellChanges(changes){
  financialRowsCache.clear();
+ selectionSumCache.clear();
  const prefix=book.sheet.name+'!';
  for(const key of changes.cells){if(!key.startsWith(prefix))continue;const[r,c]=Contas.coord(key.slice(prefix.length));if(!pendingCellPaint.has(r))pendingCellPaint.set(r,new Set());pendingCellPaint.get(r).add(c);}
  for(const row of pendingCellPaint.keys())if(rowDomCache.peek(row)?.isConnected)flushRowCellState(row);
@@ -1251,12 +1259,13 @@ function prepareRowLayout(row){
 }
 function updateSectionVisibility(changedRow=null){
  const table=$('grid').querySelector('table');if(!table){render();return;}
- const previous=new Set(renderedRows),scroll=[$('grid').scrollTop,$('grid').scrollLeft],detail=table.querySelector('.cell-notes-detail')||retainedViewEditor;
+ const previous=new Set(renderedRows),scroll=[$('grid').scrollTop,$('grid').scrollLeft],viewportHeight=$('grid').clientHeight,detail=table.querySelector('.cell-notes-detail')||retainedViewEditor;
  if(cellNotes&&detail)retainedViewEditor=detail;
  const rows=financialRows(true),visible=new Set(rows),changedViews=book.structure().headers.map(r=>book.cardModel(r)?.view||'').join('|');
  renderedRows=rows;renderedRowNumbers=visible;
  for(const r of previous)if(!visible.has(r)){const node=rowDomCache.peek(r);node?.remove();gridRowHeaders.delete(r);}
  const viewChanged=changedViews!==renderedLayoutViews;renderedLayoutViews=changedViews;
+ if(viewChanged)rowLayoutCache.clear();
  renderedSectionEnds=financialViewSnapshot.ends;
  for(const r of rows){
   if(!rowLayoutCache.has(r)||viewChanged){prepareRowLayout(r);const old=rowDomCache.peek(r);if(old&&old.dataset.cardColumns!==rowLayoutCache.get(r)){old.remove();rowDomCache.delete(r);gridCells.rows.delete(r);gridRowHeaders.delete(r);}}
@@ -1272,12 +1281,11 @@ function updateSectionVisibility(changedRow=null){
  if(!useRowWindow()){
   stopRowWindow();table.querySelectorAll('[data-row-spacer]').forEach(node=>node.remove());let cursor=table.querySelector('.finance-period-head').nextSibling;
   for(const r of rows){const tr=rowDomCache.get(r);if(tr===cursor)cursor=cursor.nextSibling;else table.insertBefore(tr,cursor);if(r===notesRow&&detail){if(detail===cursor)cursor=cursor.nextSibling;else table.insertBefore(detail,cursor);}}
- }else setupRowWindow(table);
+ }else setupRowWindow(table,{top:scroll[0],height:viewportHeight});
  let frozenTop=financialHeaderHeight();const frozen=[];
  for(const r of rows){if(r>book.sheet.freezeRows)break;const tr=rowDomCache.get(r);if(tr?.isConnected){frozen.push([tr,frozenTop]);const height=measuredRowHeights.get(tr)??tr.getBoundingClientRect().height;measuredRowHeights.set(tr,height);frozenTop+=height;}}
  for(const[tr,top]of frozen)for(const td of tr.cells)if(td.style.top!==top+'px')td.style.top=top+'px';
- if($('grid').scrollTop!==scroll[0])$('grid').scrollTop=scroll[0];if($('grid').scrollLeft!==scroll[1])$('grid').scrollLeft=scroll[1];
- if(rowWindow&&(rowWindow.viewportTop!==$('grid').scrollTop||rowWindow.viewportHeight!==$('grid').clientHeight)){rowWindow.first=-1;syncRowWindow();}
+ if(!rowWindow&&$('grid').scrollTop!==scroll[0])$('grid').scrollTop=scroll[0];if($('grid').scrollLeft!==scroll[1])$('grid').scrollLeft=scroll[1];
  clipboardPaintCells=null;mark();updateAreaHighlights();updateSelectionSum();markCellClipboard();
 }
 const rowBindings=new WeakMap();
@@ -1302,7 +1310,7 @@ function mountAllRowNodes(table){
  table.querySelectorAll('[data-row-spacer]').forEach(node=>node.remove());
  let cursor=head.nextSibling;for(const node of desired){if(node===cursor)cursor=cursor.nextSibling;else table.insertBefore(node,cursor);}
 }
-function setupRowWindow(table){
+function setupRowWindow(table,viewport=null){
  const previous=rowWindow,heights=new Map(previous?.entries.filter(entry=>entry.node).map(entry=>[entry.node,entry.height])||[]);
  stopRowWindow();
  if(!useRowWindow()){
@@ -1322,7 +1330,7 @@ function setupRowWindow(table){
  }
  groupMergedRows(entries);
  const spacers=previous?.spacers||rowSpacerPools.get(table)||new Map();rowSpacerPools.set(table,spacers);
- rowWindow={table,head,entries,total:top,spacers,first:-1,last:-1};syncRowWindow();if(rowWindow.first<0)syncRowWindow();
+ rowWindow={table,head,entries,total:top,spacers,first:-1,last:-1};syncRowWindow(viewport);if(rowWindow.first<0)syncRowWindow(viewport);
  if(detail){rowWindowObserver=new ResizeObserver(()=>{
   const state=rowWindow,entry=state?.entries.find(entry=>entry.node===detail);if(!entry)return;
   const delta=detail.getBoundingClientRect().height-entry.height;if(Math.abs(delta)<.5)return;
@@ -1341,12 +1349,13 @@ function groupMergedRows(entries){
   for(let i=first;i<=last;i++){entries[i].blockFirst=first;entries[i].blockLast=last;if(pinned)entries[i].pinned=true;}
  }
 }
-function syncRowWindow(){
+function syncRowWindow(viewport=null){
  const state=rowWindow;if(!state||!state.table.isConnected)return;
  const grid=$('grid');
- state.viewportTop=grid.scrollTop;state.viewportHeight=grid.clientHeight;
- if(state.first>=0&&(state.first===0||grid.scrollTop>=state.entries[state.first].top+60)&&(state.last===state.entries.length-1||grid.scrollTop+grid.clientHeight<=state.entries[state.last].top+state.entries[state.last].height-60))return;
- const min=grid.scrollTop-240,max=grid.scrollTop+grid.clientHeight+240;
+ const viewportHeight=viewport?.height??grid.clientHeight,viewportTop=viewport?Math.max(0,Math.min(viewport.top,state.total-viewportHeight)):grid.scrollTop;
+ state.viewportTop=viewportTop;state.viewportHeight=viewportHeight;
+ if(state.first>=0&&(state.first===0||viewportTop>=state.entries[state.first].top+60)&&(state.last===state.entries.length-1||viewportTop+viewportHeight<=state.entries[state.last].top+state.entries[state.last].height-60))return;
+ const min=viewportTop-240,max=viewportTop+viewportHeight+240;
  let first=state.entries.findIndex(entry=>entry.top+entry.height>=min);if(first<0)first=state.entries.length-1;
  let last=first;while(last+1<state.entries.length&&state.entries[last+1].top<=max)last++;
  first=state.entries[first].blockFirst??first;last=state.entries[last].blockLast??last;
@@ -1365,6 +1374,7 @@ function syncRowWindow(){
  for(const entry of created){const height=entry.node.getBoundingClientRect().height;measuredRowHeights.set(entry.node,height);dirtyRowHeights.delete(entry.node);if(Math.abs(height-entry.height)>.5){entry.height=height;changed=true;}if(!entry.node.classList.contains('finance-card')&&rowHeight(entry.row)===32&&[...entry.node.cells].every(td=>td.style.whiteSpace!=='normal'&&!td.hasAttribute('data-font-size')&&td.rowSpan===1))standard.push(height);}
  if(!defaultRowHeight&&standard.length){defaultRowHeight=Math.min(...standard);for(const entry of state.entries)if(!entry.node){const height=Math.max(defaultRowHeight,rowHeight(entry.row)*sheetZoom()/100);if(height!==entry.height){entry.height=height;changed=true;}}}
  if(changed){let top=state.entries[0]?.top||0;for(const entry of state.entries){entry.top=top;top+=entry.height;}state.total=top;state.first=-1;if(!rowWindowFrame)rowWindowFrame=requestAnimationFrame(()=>{rowWindowFrame=0;syncRowWindow();});}
+ if(viewport){grid.scrollTop=Math.max(0,Math.min(viewport.top,state.total-viewportHeight));state.viewportTop=grid.scrollTop;}
 }
 function ensureRenderedRow(row){
  const state=rowWindow;if(!state)return;const entry=state.entries.find(entry=>entry.row===row);if(!entry||entry.node?.isConnected)return;
@@ -1540,6 +1550,7 @@ function render(reuseRows=false){
  retainedViewEditor=reuseRows&&cellNotes&&retainedEditor?.dataset.noteCell===Contas.ref(cellNotes.r,cellNotes.c)?retainedEditor:null;
  stopRowWindow();
  if(!book)return;
+ selectionSumCache.clear();
  const previousRows=new Set(previousTable?renderedRows:[]);
  if(!previousTable){financialRowsCache.clear();pendingCellPaint=new Map();rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
  clipboardPaintCells=null;
@@ -1912,7 +1923,8 @@ function animateWheel(dx,dy){
 $('grid').addEventListener('pointerdown',stopWheelMotion,true);
 document.addEventListener('keydown',e=>{if(e.key!=='Alt'&&e.key!=='Shift')stopWheelMotion();},true);
 function scrollGridWheel(e,nativeOrigin=false,gainOverride=null){
- if(e.ctrlKey||e.metaKey||document.querySelector('dialog[open]'))return;
+ if(e.metaKey||document.querySelector('dialog[open]'))return;
+ if(e.ctrlKey){e.preventDefault();zoomGridWheel(e.deltaY||e.deltaX);return;}
  const grid=$('grid'),horizontal=e.altKey||wheelAltPressed;
  const scale=e.deltaMode===1?Math.max(25,25*sheetZoom()/100):e.deltaMode===2?(horizontal?grid.clientWidth:grid.clientHeight):1;
  // The native plugin multiplies wheel deltas: one notch was ~400 CSS pixels.
@@ -1925,7 +1937,7 @@ function scrollGridWheel(e,nativeOrigin=false,gainOverride=null){
 // Flutter supplies current coordinates and Windows modifier state. The native
 // wheel is suppressed for these events, so every notch is applied exactly once.
 window.contasWheel=point=>{
- if(!point||point.ctrlKey||point.metaKey)return false;
+ if(!point||point.metaKey)return false;
  const values=['x','y','width','height','deltaX','deltaY'].map(key=>Number(point[key]));
  if(values.some(value=>!Number.isFinite(value))||values[2]<=0||values[3]<=0)return false;
  const [px,py,w,h,deltaX,deltaY]=values,x=px*innerWidth/w,y=py*innerHeight/h;
@@ -1944,7 +1956,7 @@ window.contasWheel=point=>{
   return true;
  }
  if(document.querySelector('dialog[open]')||!$('grid').contains(target))return false;
- scrollGridWheel({deltaX,deltaY,deltaMode:0,altKey:Boolean(point.altKey),shiftKey:Boolean(point.shiftKey),preventDefault(){}},false,1);
+ scrollGridWheel({deltaX,deltaY,deltaMode:0,ctrlKey:Boolean(point.ctrlKey),altKey:Boolean(point.altKey),shiftKey:Boolean(point.shiftKey),preventDefault(){}},false,1);
  return true;
 };
 $('grid').addEventListener('wheel',scrollGridWheel,{passive:false});
@@ -2400,8 +2412,16 @@ function restoredCellBlock(block,text){
  return block;
 }
 let selectionSumPaint=null;
+const selectionSumCache=new Map();
+let selectionSumBook=null,selectionSumRevision=-1,selectionSumGraph=null;
 function updateSelectionSum(){
- if(!book)return;const stats=book.selectionStats(...anchor,...selection,columnSelection?.columns,renderedVisibleRows),output=$('selectionSum');
+ if(!book)return;
+ if(selectionSumBook!==book||selectionSumRevision!==notesRevision||selectionSumGraph!==book.reactive){selectionSumCache.clear();selectionSumBook=book;selectionSumRevision=notesRevision;selectionSumGraph=book.reactive;}
+ const key=JSON.stringify([book.data.active,anchor,selection,columnSelection?.columns,renderedLayoutViews,(book.sheet.collapsed||[]).slice().sort((a,b)=>a-b)]),cached=selectionSumCache.get(key);
+ let stats;
+ if(cached?.visible===renderedVisibleRows)stats=cached.stats;
+ else{stats=book.selectionStats(...anchor,...selection,columnSelection?.columns,renderedVisibleRows);if(selectionSumCache.size>=8)selectionSumCache.delete(selectionSumCache.keys().next().value);selectionSumCache.set(key,{visible:renderedVisibleRows,stats});}
+ const output=$('selectionSum');
  if(selectionSumPaint&&Object.is(stats.sum,selectionSumPaint.sum)&&stats.count===selectionSumPaint.count&&stats.errors===selectionSumPaint.errors)return;
  selectionSumPaint=stats;output.hidden=stats.count===0;applyAmountSign(output,stats.sum);output.textContent='Soma: '+currencyFormatter.format(stats.sum);output.title=stats.count+' '+(stats.count===1?'valor selecionado':'valores selecionados')+(stats.errors?' (células com erro ignoradas)':'');
 }
@@ -2560,7 +2580,9 @@ function initializeFinancialWorkspace(){
  $('toolsButton').onclick=()=>setCommandPanel(!document.body.classList.contains('commands-collapsed'));
  $('inspectorButton').onclick=()=>{const next=!document.body.classList.contains('inspector-open');const run=()=>{document.body.classList.toggle('inspector-open',next);placeAlignmentTools();$('inspectorButton').setAttribute('aria-expanded',String(next));if(next)$('formula').focus();};if(!next&&formulaDraft)settleCellNotes(run);else run();};
  window.runContasToolbarAction=(action,query)=>{
-  if(action==='find'){
+  if(['zoomIn','zoomOut','zoomReset'].includes(action)){
+   if(book&&!document.querySelector('dialog[open]'))setSheetZoom(action==='zoomReset'?100:sheetZoom()+(action==='zoomIn'?10:-10));
+  }else if(action==='find'){
    $('search').value=String(query??'');
    if(book&&$('search').value.trim())actions.find();
   }else if(['statementsButton','inspectorButton','toolsButton','newCardButton','viewMode','editMode','contextButton','toggleWorkspaceActions'].includes(action)){

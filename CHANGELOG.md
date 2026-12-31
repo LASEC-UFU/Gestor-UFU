@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.147 — 2026-12-31 — Recolhimento com seleção grande e zoom nativo
+
+- A soma de uma seleção grande deixa de percorrer e interpretar todas as mesclagens em cada mudança de seção. O índice mensal é reaproveitado e os agregados são invalidados por alterações de dados, seleção, área ou visibilidade.
+- O destino da janela virtual é calculado antes de reconciliar as linhas ao recolher, evitando montar um destino com a posição de rolagem antiga e refazer o trabalho.
+- Layouts de linhas ainda ocultas são invalidados quando muda a área de um card duplo.
+- Ctrl com roda amplia/reduz a planilha; Ctrl com +/− e Ctrl+0 funcionam também quando o foco está na interface Flutter. Alt com roda continua horizontal, e roda sem modificadores continua vertical.
+- Zoom grava apenas a preferência visual local, com eventos de roda agrupados por quadro; não regrava o banco financeiro a cada passo.
+- Diagnóstico nativo ampliado para a página real, compilação release, seleção grande e seções fora do topo. Novo teste verifica 60 mudanças sem recalcular a seleção, invalidação após edição e preservação dos valores.
+
 ## 1.1.146 — 2026-12-31 — Menos trabalho nos ciclos de expansão
 
 - Controles, ícones, contagens e espaçadores são reutilizados ao expandir/recolher, inclusive após atravessar o limite da janela virtual.

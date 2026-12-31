@@ -8,11 +8,16 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart' as hash;
 import 'package:path_provider/path_provider.dart';
+import 'package:provider/provider.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:webview_windows/webview_windows.dart';
 import 'package:gestor_ufu/modules/contas/application/contas_view_state.dart';
 import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
 import 'package:gestor_ufu/data/services/shared_folder/folder_sync_engine.dart';
 import 'package:gestor_ufu/data/services/shared_folder/preferences_snapshot.dart';
+import 'package:gestor_ufu/modules/contas/pages/contas_page.dart';
+import 'package:gestor_ufu/platform/services/key_value_store.dart';
+import 'package:gestor_ufu/presentation/controllers/theme_controller.dart';
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -33,10 +38,9 @@ void main() async {
   );
   await WebviewController.initializeEnvironment(
     userDataPath: '${directory.path}/webview',
-    additionalArguments: '--remote-debugging-port=9236',
+    additionalArguments:
+        '--remote-debugging-port=${Platform.environment['CONTAS_PROFILE_PORT'] ?? '9236'}',
   );
-  final controller = WebviewController();
-  await controller.initialize();
   Object? workbook;
   Map<String, Map<String, Object?>>? groups;
   final preferences = Platform.environment['CONTAS_PROFILE_PREFS'];
@@ -69,6 +73,24 @@ void main() async {
       'synthetic': {'payload': List.filled(16 * 1024, chunk).join()},
     };
   }
+  if (Platform.environment['CONTAS_PROFILE_PAGE'] == '1') {
+    // Exercise the production page, toolbar, focus and persistence handlers.
+    // Both stores remain isolated from the installed app and cloud database.
+    SharedPreferences.setMockInitialValues({
+      if (workbook != null) 'contas.workbook.v1': jsonEncode(workbook),
+    });
+    runApp(
+      ChangeNotifierProvider(
+        create: (_) => ThemeController(isLight: true),
+        child: MaterialApp(
+          home: ContasPage(store: KeyValueStore(), viewStore: views),
+        ),
+      ),
+    );
+    return;
+  }
+  final controller = WebviewController();
+  await controller.initialize();
   Object? state;
   Future<void> writing = Future.value();
   controller.webMessage.listen((message) {
