@@ -33,8 +33,8 @@ O perfil também identificou custo de layout e pintura de linhas fora da tela.
   montada. Os nós completos continuam em memória, preservando seleção,
   clipboard e formatação. Espaçadores mantêm alturas e a barra de rolagem.
 - As alturas reais são medidas; fontes e textos com quebra são respeitados.
-  Alterar formatação mede novamente as linhas. Mesclagens verticais conservam
-  a tabela completa para preservar a geometria do `rowSpan`.
+  Alterar formatação mede novamente as linhas. Mesclagens verticais sobrepostas
+  formam blocos montados por inteiro, preservando a geometria do `rowSpan`.
 - Linhas congeladas e editor aberto ficam montados. Rolar não desconecta o
   campo em edição, não perde foco e não grava rascunhos. Um buffer evita
   remontar linhas a cada pixel; navegação materializa o destino antes de focar.
@@ -53,6 +53,8 @@ Executar a partir da raiz do repositório:
 python test/modules/contas_scroll_performance.py atual
 python test/modules/contas_row_window_ui_check.py
 python test/modules/contas_scroll_ui_check.py
+python test/modules/contas_native_scroll_ui_check.py
+python test/modules/contas_selection_ui_check.py
 python test/modules/contas_cells_ui_check.py
 python test/modules/contas_row_transfer_ui_check.py
 python test/modules/contas_unified_editor_ui_check.py
@@ -89,3 +91,56 @@ máquina. O benchmark `contas_scroll_performance.py redesign` registrou zero
 reconstruções, zero gravações e zero varreduras de colunas durante a rolagem;
 o intervalo mediano entre quadros foi 16,7 ms na execução local. Esses resultados
 são de Edge headless, sem equivaler à medição de um dispositivo Android físico.
+
+## Roda nativa e barra de ações
+
+No Windows, Contas intercepta os eventos de roda do widget WebView e encaminha
+as coordenadas atuais e os modificadores do sistema ao editor. O estado do Alt
+vem do Windows, inclusive quando o foco de teclado está dentro do WebView.
+O evento consumido não segue novamente para a roda nativa. Os demais usos do
+plugin mantêm o comportamento padrão, e Ctrl/Meta continuam no caminho nativo.
+
+O editor aplica o delta uma única vez: roda vertical e Alt na horizontal,
+preservando o sentido e normalizando as coordenadas pelo viewport para DPI.
+Menus e diálogos recebem sua própria rolagem; rolar sobre um campo numérico não
+altera o rascunho. O botão na primeira faixa mostra/recolhe a barra de ações
+atualizando somente o espaço disponível, sem recriar a tabela ou o editor.
+
+Os testes cobrem o encaminhamento Flutter, o consumo único do plugin, o Alt
+que o Flutter não recebeu, sua liberação, os dois eixos, DPI, popups e a
+preservação dos dados e rascunhos. O host manual sintético usa esse mesmo
+caminho para uma conferência física no Windows, sem abrir o banco do Gestor.
+
+## Seleção de células
+
+O clique comum atualiza a seleção uma vez. Sem editor aberto, não chama
+`renderCellEditor`, não remonta a janela de linhas, não procura mesclagens por
+varredura e não força leitura de geometria. Os intervalos mesclados e as linhas
+visíveis são indexados ao apresentar os dados; o cálculo da soma usa essa
+visibilidade já conhecida, mantendo as regras do motor.
+
+O destaque usa uma classe na linha ativa e aplica apenas a diferença entre a
+seleção anterior e a nova. A borda da célula é atualizada antes do inspetor.
+A pintura de clipboard é reutilizada enquanto a origem e os nós não mudam.
+Na Visualização, cliques comuns também dispensam scripts nativos de arraste.
+Rascunhos sujos continuam exigindo Salvar/Não salvar/Cancelar antes de navegar.
+
+Foi removido código obsoleto do menu de três pontos, estado e parâmetros sem
+uso, verificações duplicadas e estilos do subtítulo mensal já retirado.
+
+Comparação sequencial em Edge headless, com 600 contas, 12 meses, anotações
+e mesclagens verticais, na mesma máquina:
+
+| Medida | Antes | Depois |
+| --- | ---: | ---: |
+| Tempo mediano do evento de clique | 38,4 ms | 2,0 ms |
+| Tempo mediano até o próximo quadro | 91,3 ms | 20,2 ms |
+| Células montadas | 15.625 | 728 |
+| Atualizações de seleção em 12 cliques | 35 | 12 |
+| Reconstruções da janela por clique comum | 1 | 0 |
+
+`python test/modules/contas_selection_performance.py atual` registra os tempos
+e o perfil em `build/contas-selection-atual.json`. O segundo argumento opcional
+aceita uma cópia anterior do editor para comparar a mesma massa sintética.
+Os testes funcionais verificam as invariantes sem limites de tempo dependentes
+do hardware. A medição de navegador não equivale a um ensaio físico do WebView.

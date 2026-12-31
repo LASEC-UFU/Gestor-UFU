@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.142 — 2026-12-31 — Rolagem e seleção ágil em Contas pessoais
+
+- Botão no cabeçalho para mostrar ou recolher a barra de ações sem reconstruir a tabela.
+- Roda vertical sem Alt e horizontal com Alt pressionado, usando a posição e os modificadores atuais do Windows.
+- Eventos de roda encaminhados uma única vez, preservando campos, menus, diálogos e rascunhos.
+- Seleção atualizada uma vez por clique, sem remontar a janela de linhas ou forçar leituras de geometria.
+- Mesclagens verticais organizadas em blocos para manter a virtualização ativa.
+- Remoção de caminhos obsoletos, estado sem uso e trabalho duplicado no editor.
+- Novos testes de rolagem nativa, seleção imediata, mesclagens e preservação dos dados.
+
 ## 1.1.141 — 2026-12-31 — Cabeçalho unificado de Contas pessoais
 
 - Uma única faixa reúne carteira, título, subtítulo, modos, busca e ações no Windows.

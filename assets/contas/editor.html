@@ -77,8 +77,7 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
  font-weight:650!important;
 }
 .finance-card-name{white-space:normal}
-.finance-card-menu{float:right;border:0;background:transparent;color:#64728a;padding:0 3px;width:24px;height:22px;border-radius:4px;font-size:17px;line-height:18px}
-.finance-card-menu:hover,.card-toggle:hover{background:#e9edf5}
+.card-toggle:hover{background:#e9edf5}
 .card-toggle{display:inline-grid;place-items:center;width:26px;height:26px;padding:0;border:0;background:transparent;color:#627089}
 .card-toggle::before{content:'';width:6px;height:6px;border-right:1.5px solid currentColor;border-top:1.5px solid currentColor;transform:rotate(45deg);transition:transform .12s}
 .card-toggle[aria-expanded="true"]::before{transform:rotate(135deg)}
@@ -217,8 +216,7 @@ body{font:14px 'Segoe UI',sans-serif;background:var(--canvas);color:var(--ink)}
 #grid tr.finance-row:hover > td[data-amount-sign="zero"]:not([data-text-color]),
 #selectionSum[data-amount-sign="zero"] {color:var(--amount-zero)!important}
 #consultationActions {display:none}
-[data-contas-view] .finance-actions,
-[data-contas-view] .finance-card-menu {display:none}
+[data-contas-view] .finance-actions {display:none}
 [data-contas-view] .finance-navigation {gap:6px;padding:4px 8px 8px}
 [data-contas-view] #workspace {padding-inline:8px}
 [data-contas-view] .month-navigation {flex:1;min-width:0;padding:0 2px}
@@ -279,7 +277,7 @@ button:focus-visible,#grid:focus-visible{outline:2px solid var(--accent);outline
 #grid td[data-move-handle]{cursor:grab}
 body:not(.structure-editing) #tabs button[aria-haspopup="menu"]{cursor:pointer}
 #grid tr.finance-row>td{padding-block:7px;transition:background-color 100ms ease-out}
-#grid tr.finance-row:has(td.selected)>td:not(.user-color){background:#f1f5fc!important}
+#grid tr.finance-row.selection-active>td:not(.user-color){background:#f1f5fc!important}
 #grid td.selected{outline-color:#6480b5;border-radius:0}
 #grid td.inrange{box-shadow:inset 0 0 0 999px #435f9c10}
 .section-count{display:inline-block;margin-left:8px;padding:1px 5px;border-radius:3px;background:#e9edf3;color:#788497;font-size:10px;font-weight:500;vertical-align:middle}
@@ -425,9 +423,8 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
 .month-header-icon{position:relative;display:inline-flex;align-items:center;justify-content:center;width:36px;height:36px;flex:none}
 .month-header-icon>svg{display:block;width:36px;height:36px}
 .month-header-icon .month-index{position:absolute;right:-4px;bottom:-3px;min-width:18px;height:17px;border:2px solid #eef4ff;border-radius:4px;background:#dce9ff;color:#315c9b;font-size:8px;font-weight:700;line-height:1}
-.month-header-copy{display:flex;flex-direction:column;gap:5px;min-width:0}
+.month-header-copy{display:flex;flex-direction:column;min-width:0}
 .month-header-title{font-size:calc(16px * var(--finance-scale,1));font-weight:700;letter-spacing:-.3px;color:#142e59;white-space:nowrap}
-.month-header-subtitle{font-size:calc(10px * var(--finance-scale,1));color:#6680a5;font-weight:400;letter-spacing:0;white-space:nowrap}
 #grid tr.finance-period-head>td{background:#fafcff!important;border-bottom:1px solid #cfdef4;color:#647b9c!important;font-size:calc(11px * var(--finance-scale,1))!important}
 #grid tr.finance-period-head>td[data-finance-period="actual"]{background:#f2f7ff!important;color:#355f98!important}
 .row-context-menu{border:1px solid #cad8ee;border-radius:7px;padding:5px;box-shadow:0 5px 18px #183c7525;background:#fff;min-width:255px}
@@ -437,7 +434,7 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
 .row-context-menu [role="separator"]{background:#dae4f4;margin:5px 7px}
 .row-context-menu .context-more-arrow{margin-left:auto;color:#5977a1;font-size:17px;line-height:1}
 .row-context-menu .context-extra{padding-top:4px;margin-top:4px;border-top:1px solid #dae4f4}
-@media(max-width:650px){#grid tr.finance-month-head>td[data-finance-month]{padding:9px 10px}.month-header-label{gap:9px}.month-header-icon,.month-header-icon>svg{width:30px;height:30px}.month-header-title{font-size:14px}.month-header-subtitle{font-size:9px}.month-header-icon .month-index{min-width:16px;height:15px;font-size:7px}}
+@media(max-width:650px){#grid tr.finance-month-head>td[data-finance-month]{padding:9px 10px}.month-header-label{gap:9px}.month-header-icon,.month-header-icon>svg{width:30px;height:30px}.month-header-title{font-size:14px}.month-header-icon .month-index{min-width:16px;height:15px;font-size:7px}}
 
 </style></head><body>
 <div class="finance-navigation">
@@ -451,6 +448,7 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
     <button id="nextMonth" aria-label="Próximo mês">›</button>
   </div>
   <div class="finance-actions">
+    <button id="toggleWorkspaceActions" class="icon-button" type="button" aria-label="Recolher barra de ações" aria-expanded="true" aria-controls="workspaceControls">⌃</button>
     <button id="statementsButton">Importar extrato</button>
     <button id="inspectorButton" aria-expanded="false" aria-controls="formulaBar">Editar e formatar</button>
     <button id="toolsButton" aria-expanded="false" aria-controls="commandPanel">Arquivo e ajustes</button>
@@ -515,7 +513,7 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
       <button class="icon-button" data-ui="zoomReset" title="Restaurar tamanho padrão (Ctrl+0)" aria-label="Restaurar zoom para 100%"></button>
     </div></section>
   </aside>
-  <main id="sheetArea"><div id="notice" role="alert"></div><div id="selectedNote" class="empty" role="status" aria-live="polite" aria-hidden="true"></div><div id="grid" tabindex="0" aria-label="Planilha; use as setas para navegar e Shift mais roda para rolar horizontalmente"><div id="empty">Importe sua planilha ou crie uma pasta de contas. O arquivo original permanece intacto.</div></div><div id="sheetFooter"><nav id="tabs" aria-label="Abas anuais"></nav><output id="selectionSum" aria-live="polite" hidden></output></div><div id="statusBar"><div id="status" role="status">Pronto</div><output id="zoomIndicator" aria-label="Zoom da planilha" title="Ctrl++ amplia · Ctrl+- reduz · Ctrl+0 restaura">100%</output></div></main>
+  <main id="sheetArea"><div id="notice" role="alert"></div><div id="selectedNote" class="empty" role="status" aria-live="polite" aria-hidden="true"></div><div id="grid" tabindex="0" aria-label="Contas pessoais; roda para rolar verticalmente e Alt mais roda para rolar horizontalmente"><div id="empty">Importe sua planilha ou crie uma pasta de contas. O arquivo original permanece intacto.</div></div><div id="sheetFooter"><nav id="tabs" aria-label="Abas anuais"></nav><output id="selectionSum" aria-live="polite" hidden></output></div><div id="statusBar"><div id="status" role="status">Pronto</div><output id="zoomIndicator" aria-label="Zoom da planilha" title="Ctrl++ amplia · Ctrl+- reduz · Ctrl+0 restaura">100%</output></div></main>
 </div>
 <dialog id="modal"><form id="form"><h2 id="dialogTitle"></h2><div id="fields"></div><p class="error" id="dialogError"></p><footer><button type="button" id="cancel">Cancelar</button><button type="submit" id="submit">Salvar</button></footer></form></dialog>
 <dialog id="consultaNota" aria-labelledby="consultaNotaTitulo">
@@ -531,6 +529,14 @@ let cellNotes=null,notesRevision=0,cellNoteTimer=null,cellNoteTarget=null;
 const $=id=>document.getElementById(id);
 const consultation=document.documentElement.hasAttribute('data-contas-view');
 let structureEditing=false;
+let workspaceActionsVisible=true;
+function setWorkspaceActionsVisible(visible){
+ workspaceActionsVisible=Boolean(visible);$('workspaceControls').hidden=!workspaceActionsVisible;
+ const button=$('toggleWorkspaceActions'),label=workspaceActionsVisible?'Recolher barra de ações':'Mostrar barra de ações';
+ button.setAttribute('aria-expanded',String(workspaceActionsVisible));button.setAttribute('aria-label',label);button.textContent=workspaceActionsVisible?'⌃':'⌄';setTooltip(button,label);
+ if(document.documentElement.hasAttribute('data-contas-native-toolbar'))host('workspaceControls',{visible:workspaceActionsVisible});
+ requestAnimationFrame(()=>{if(rowWindow){rowWindow.first=-1;syncRowWindow();}positionCellEditor();});
+}
 let consultationMonth=0;
 function canOrganize(){return structureEditing&&!consultation;}
 function requireOrganization(){if(canOrganize())return true;status('Ative o modo Edição para organizar a estrutura.');return false;}
@@ -550,6 +556,8 @@ function setStructureMode(edit){
 
 const host=(type,data)=>{if(!consultation)window.chrome?.webview?.postMessage({type,data});};
 let retainedViewEditor=null;
+let selectionActiveRow=null;
+let clipboardPaintBlock=null,clipboardPaintCut=false,clipboardPaintCells=null;
 let rowDomCache=new Map(),gridCells=new Map(),gridRowHeaders=new Map(),gridColumnHeaders=new Map(),selectionPaint=new Set(),rowPaint=new Set(),clipboardPaint=new Set();
 const routineStatus=new Set(['Pronto','Salvando…','Alterações salvas','Pasta carregada','Modo de consulta']);
 let statusTimer;
@@ -650,7 +658,8 @@ function openColorPalette(kind,trigger,{initial=$(kind).value,onChoose}={}){
 }
 document.addEventListener('mousedown',e=>{if(!e.target.closest('#colorPalette,[data-color-menu]'))closeColorPalette();},true);
 for(const button of document.querySelectorAll('[data-color-menu]'))button.onclick=()=>openColorPalette(button.dataset.colorMenu,button);
-function setCommandPanel(collapsed,save=true){
+function setCommandPanel(collapsed){
+ if($('commandPanel').hidden===collapsed&&document.body.classList.contains('commands-collapsed')===collapsed)return;
  document.body.classList.toggle('commands-collapsed',collapsed);$('commandPanel').hidden=collapsed;
  document.body.classList.toggle('finance-tools-open',!collapsed);$('toolsButton').setAttribute('aria-expanded',String(!collapsed));
  for(const button of document.querySelectorAll('[data-ui="toggleCommands"]')){const label=(collapsed?'Mostrar comandos':'Recolher comandos')+' (Ctrl+F1)';button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',label);setTooltip(button,label+'.');}
@@ -684,7 +693,7 @@ function initializeCommandPanel(){
  },true);
 }
 window.saved=()=>status('Alterações salvas');window.saveError=text=>fail(Error('Falha ao salvar: '+text));
-window.loadBook=data=>{stopFormatBrush();closeColorPalette();cellNotes=null;retainedViewEditor=null;rowSelection=null;columnSelection=null;rowClipboard=null;cellClipboard=null;formulaDraft=null;notesRevision++;const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(true,false);render();status('Pasta carregada');if(migrated||book.cardConversionsApplied)persist();if(book.cardConversionErrors.length)fail(Error(book.cardConversionErrors.join(' \u00b7 ')));};
+window.loadBook=data=>{stopFormatBrush();closeColorPalette();cellNotes=null;retainedViewEditor=null;rowSelection=null;columnSelection=null;rowClipboard=null;cellClipboard=null;formulaDraft=null;notesRevision++;const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(true);render();status('Pasta carregada');if(migrated||book.cardConversionsApplied)persist();if(book.cardConversionErrors.length)fail(Error(book.cardConversionErrors.join(' \u00b7 ')));};
 function paintCellStyle(td,r,c,scale=sheetZoom()/100){
  const style=book.style(r,c),cell=book.cell(r,c);
  td.style.background=style.bg||'#ffffff';
@@ -774,10 +783,10 @@ function openCellNotes(r,c){
 }
 let monthlySpans=new Map();
 function displayedColumn(r,c){return monthlySpans.get(r)?.get(c)??c;}
-function moveCellWithNotes(r,c,after){rowSelection=null;c=displayedColumn(r,c);
- for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(r>=a[0]&&r<=b[0]&&c>=a[1]&&c<=b[1]){r=a[0];c=a[1];break;}}
+function moveCellWithNotes(r,c,after,reveal=true){rowSelection=null;c=displayedColumn(r,c);
+ const merged=renderedMergeRanges.get(Contas.ref(r,c));if(merged)[r,c]=merged[0];
  if(cellNotes?.r===r&&cellNotes?.c===c&&cellNotes.sheet===book.sheet.name){select(r,c);$('grid').focus({preventScroll:true});after?.();return;}
- settleCellNotes(()=>{hideCellNoteTooltip();cellNotes=null;select(r,c);renderCellEditor();revealCell(r,c);$('grid').focus({preventScroll:true});after?.();});
+ settleCellNotes(()=>{const hadEditor=Boolean(cellNotes||retainedViewEditor);hideCellNoteTooltip();cellNotes=null;select(r,c);if(hadEditor)renderCellEditor();if(reveal)revealCell(r,c);$('grid').focus({preventScroll:true});after?.();});
 }
 function focusCellEditor(){document.querySelector('.cell-notes-panel [data-note-cell-content],.cell-notes-panel [data-note-cell-override],.cell-notes-panel [data-note-field="value"],.cell-notes-panel textarea')?.focus({preventScroll:true});}
 function editCellInline(mode='current',initial){
@@ -1044,18 +1053,18 @@ function showPanelRowMenu(row,x,y,column=0){
 }
 document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-menu'))closePanelRowMenu();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanelRowMenu();});
-function changeView(action,row=selection[0],column=selection[1]){
+function changeView(action){
  const focused=document.activeElement,editor=$('grid').querySelector('.cell-notes-detail');
  const previousRows=new Set(renderedRows);rowSelection=null;action();render(true);
  if(!matchMedia('(prefers-reduced-motion: reduce)').matches){let animated=0;for(const row of renderedRows)if(!previousRows.has(row)){const tr=rowDomCache.get(row);if(tr?.isConnected&&animated++<32)tr.animate([{opacity:.25},{opacity:1}],{duration:120,easing:'ease-out'});}}
  if(focused?.isConnected&&editor?.contains(focused))focused.focus({preventScroll:true});
  clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(()=>persist(),200);
 }
-function showCardArea(row,area){changeView(()=>book.openCard(row,area),row,3);}
+function showCardArea(row,area){changeView(()=>book.openCard(row,area));}
 function switchCardAt(row,column){const model=book.cardModel(row);if(model?.type!=='dual'||(book.sheet.collapsed||[]).includes(row)||column<5||column>39||(column-5)%3===2)return false;const area=(column-5)%3===0?'planned':'actual';if(model.view!==area)showCardArea(row,area);else select(row,column);return true;}
 function toggleCard(row){
  if((book.sheet.collapsed||[]).includes(row)&&book.cardModel(row)?.type==='dual')showCardArea(row,'planned');
- else changeView(()=>book.toggle(row),row,3);
+ else changeView(()=>book.toggle(row));
 }
 function updateAreaHighlights(){
  const[r]=selection,scopes=book.cardScopes(r),start=book.cardModel(r)?.type==='dual'?r:scopes[scopes.length-1],model=start===undefined?null:book.cardModel(start),area=model?.view||null;
@@ -1065,7 +1074,11 @@ function updateAreaHighlights(){
   td.classList.remove('area-planned','area-actual');if(area)td.classList.add('area-'+area);
  }
 }
-function selectedCells(fn){const cols=columnSelection?.sheet===book.sheet.name?columnSelection.columns:null;for(let r=Math.min(selection[0],anchor[0]);r<=Math.max(selection[0],anchor[0]);r++)for(const c of cols||Array.from({length:Math.abs(selection[1]-anchor[1])+1},(_,i)=>Math.min(selection[1],anchor[1])+i))if(fn(r,c)===false)return;}
+function selectedCells(fn){
+ const columns=columnSelection?.sheet===book.sheet.name?columnSelection.columns:Array.from({length:Math.abs(selection[1]-anchor[1])+1},(_,i)=>Math.min(selection[1],anchor[1])+i);
+ const first=Math.min(selection[0],anchor[0]),last=Math.max(selection[0],anchor[0]);
+ for(let r=first;r<=last;r++)for(const c of columns)if(fn(r,c)===false)return;
+}
 function updateAlignmentButtons(){
  const values=new Set();selectedCells((r,c)=>{const cell=book.cell(r,c);values.add(book.style(r,c).align||(typeof cell.v==='number'||cell.f?'right':'left'));if(values.size>1)return false;});
  for(const[key,value]of [['alignLeft','left'],['alignCenter','center'],['alignRight','right']])document.querySelector(`[data-action="${key}"]`).setAttribute('aria-pressed',String(values.size===1&&values.has(value)));
@@ -1108,14 +1121,39 @@ function applyFormatBrush(r,c){
  select(r,c);
  applyStyle(formatBrush);
 }
-function select(r,c,extend=false,keepRows=false){if(!keepRows){rowSelection=null;columnSelection=null;}c=displayedColumn(r,c);selection=[r,c];if(!extend)anchor=[r,c];$('address').value=book.namedCell(r,c)||Contas.ref(r,c);$('address').title=$('address').value;const cell=book.cell(r,c);refreshFormulaBar(cell,r,c);const note=$('selectedNote');note.classList.toggle('empty',noteLines(cell).length<2);note.setAttribute('aria-hidden',String(noteLines(cell).length<2));note.textContent=noteLines(cell).length>1?`Anotação da célula ${Contas.ref(r,c)}: ${book.notePreview(cell.note)}`:'';$('background').value=book.style(r,c).bg||'#ffffff';$('foreground').value=book.style(r,c).fg||'#172033';updateColorSwatches();document.querySelector('[data-action="bold"]').setAttribute('aria-pressed',String(Boolean(book.style(r,c).bold)));mark();updateAlignmentButtons();updateAreaHighlights();updateSelectionSum();markCellClipboard();}
+function select(r,c,extend=false,keepRows=false){
+ if(!keepRows){rowSelection=null;columnSelection=null;}
+ c=displayedColumn(r,c);selection=[r,c];if(!extend)anchor=[r,c];
+ // Paint the small selection delta before updating the inspector and totals.
+ mark();
+ $('address').value=book.namedCell(r,c)||Contas.ref(r,c);$('address').title=$('address').value;
+ const cell=book.cell(r,c),style=book.style(r,c),lines=noteLines(cell);
+ refreshFormulaBar(cell,r,c,lines);
+ const note=$('selectedNote');note.classList.toggle('empty',lines.length<2);note.setAttribute('aria-hidden',String(lines.length<2));
+ note.textContent=lines.length>1?`Anotação da célula ${Contas.ref(r,c)}: ${book.notePreview(cell.note)}`:'';
+ $('background').value=style.bg||'#ffffff';$('foreground').value=style.fg||'#172033';updateColorSwatches();
+ document.querySelector('[data-action="bold"]').setAttribute('aria-pressed',String(Boolean(style.bold)));
+ updateAlignmentButtons();updateAreaHighlights();updateSelectionSum();markCellClipboard();
+}
 function mark(){
- for(const td of selectionPaint)td.classList.remove('selected','inrange');selectionPaint.clear();for(const td of rowPaint)td.classList.remove('row-band');rowPaint.clear();
  const top=Math.min(selection[0],anchor[0]),bottom=Math.max(selection[0],anchor[0]),left=Math.min(selection[1],anchor[1]),right=Math.max(selection[1],anchor[1]),cols=columnSelection?.sheet===book.sheet.name?new Set(columnSelection.columns):null;
- const columns=cols?[...cols]:renderedColumns.filter(c=>c>=left&&c<=right);
- for(let r=top;r<=bottom;r++)for(const c of columns){const td=gridCells.get(Contas.ref(r,c));if(td){td.classList.add(r===selection[0]&&c===selection[1]?'selected':'inrange');selectionPaint.add(td);}}
- if(rowSelection?.sheet===book.sheet.name)for(const[r,td]of gridRowHeaders)if(r>=rowSelection.first&&r<=rowSelection.last)for(const cell of td.parentElement.cells){cell.classList.add('row-band');rowPaint.add(cell);}
- for(const[c,td]of gridColumnHeaders)td.classList.toggle('column-selected',!!cols?.has(c));
+ const columns=cols?[...cols]:renderedColumns.filter(c=>c>=left&&c<=right),next=new Set();
+ const rows=top===bottom?[top]:renderedRows.filter(row=>row>=top&&row<=bottom);
+ for(const r of rows)for(const c of columns){const td=gridCells.get(Contas.ref(r,c));if(td)next.add(td);}
+ for(const td of selectionPaint)if(!next.has(td))td.classList.remove('selected','inrange');
+ for(const td of next){const active=Number(td.dataset.r)===selection[0]&&Number(td.dataset.c)===selection[1],inRange=!active;
+  if(td.classList.contains('selected')!==active)td.classList.toggle('selected',active);
+  if(td.classList.contains('inrange')!==inRange)td.classList.toggle('inrange',inRange);
+ }
+ selectionPaint=next;
+ const activeRow=gridCells.get(Contas.ref(...selection))?.parentElement||null;
+ if(selectionActiveRow!==activeRow){selectionActiveRow?.classList.remove('selection-active');activeRow?.classList.add('selection-active');selectionActiveRow=activeRow;}
+ const nextRows=new Set();
+ if(rowSelection?.sheet===book.sheet.name)for(const[r,td]of gridRowHeaders)if(r>=rowSelection.first&&r<=rowSelection.last)for(const cell of td.parentElement.cells)nextRows.add(cell);
+ for(const td of rowPaint)if(!nextRows.has(td))td.classList.remove('row-band');
+ for(const td of nextRows)if(!rowPaint.has(td))td.classList.add('row-band');
+ rowPaint=nextRows;
+ for(const[c,td]of gridColumnHeaders){const selected=!!cols?.has(c);if(td.classList.contains('column-selected')!==selected)td.classList.toggle('column-selected',selected);}
 }
 function revealCell(r,c){ensureRenderedRow(r);const grid=$('grid'),cell=gridCells.get(Contas.ref(r,c));if(!cell)return;const area=grid.getBoundingClientRect(),box=cell.getBoundingClientRect(),scale=sheetZoom()/100,s=book.sheet;let leftEdge=area.left+28*scale+renderedColumns.filter(c=>c<=s.freezeCols).reduce((n,c)=>n+width(c),0),topEdge=area.top+financialHeaderHeight(scale)+renderedRows.filter(r=>r<=s.freezeRows).reduce((n,r)=>n+rowHeight(r)*scale,0);if(r>s.freezeRows){if(box.top<topEdge)grid.scrollTop-=topEdge-box.top;else if(box.bottom>area.bottom)grid.scrollTop+=box.bottom-area.bottom;}if(c>s.freezeCols){if(box.left<leftEdge)grid.scrollLeft-=leftEdge-box.left;else if(box.right>area.right)grid.scrollLeft+=box.right-area.right;}}
 const currencyFormatter=new Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}),decimalFormatter=new Intl.NumberFormat('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
@@ -1134,9 +1172,9 @@ function applyAmountSign(element,value){
 }
 const financialHeader=Object.freeze({month:64,period:31});
 function financialHeaderHeight(scale=sheetZoom()/100){return (financialHeader.month+financialHeader.period)*scale;}
-let renderedColumns=[],renderedRows=[];
+let renderedColumns=[],renderedRows=[],renderedVisibleRows=new Set(),renderedMergeRanges=new Map(),renderedVerticalMerges=[];
 // Keep complete row nodes for editing/copying, but mount only a viewport window.
-// Tall/wrapped rows are measured; vertical merges use the complete table.
+// Tall/wrapped rows are measured; intersecting vertical merges mount as complete blocks.
 let rowWindow=null,rowWindowFrame=0,rowWindowObserver=null;
 const measuredRowHeights=new WeakMap();
 function stopRowWindow(){cancelAnimationFrame(rowWindowFrame);rowWindowFrame=0;rowWindowObserver?.disconnect();rowWindowObserver=null;rowWindow=null;}
@@ -1150,7 +1188,7 @@ function setupRowWindow(table,measureAll=false){
  const previous=rowWindow,heights=new Map(previous?.entries.map(entry=>[entry.node,entry.height])||[]);
  stopRowWindow();
  if(measureAll&&previous)mountAllRowNodes(table);
- if(renderedRows.length<120||book.sheet.merges.some(text=>{const[a,b]=Contas.range(text);return b[0]>a[0];})){
+ if(renderedRows.length<120){
   if(previous)mountAllRowNodes(table);
   return;
  }
@@ -1163,12 +1201,25 @@ function setupRowWindow(table,measureAll=false){
   entries.push({node,row,height,top,pinned:row<=book.sheet.freezeRows||!!cellNotes&&row===inlineNotesRow()});top+=height;
   if(detail&&row===inlineNotesRow()){const height=detail.getBoundingClientRect().height;entries.push({node:detail,row,height,top,pinned:true});top+=height;}
  }
+ groupMergedRows(entries);
  rowWindow={table,head,entries,total:top,spacers:new Map(),first:-1,last:-1};syncRowWindow();
  if(detail){rowWindowObserver=new ResizeObserver(()=>{
   const state=rowWindow,entry=state?.entries.find(entry=>entry.node===detail);if(!entry)return;
   const delta=detail.getBoundingClientRect().height-entry.height;if(Math.abs(delta)<.5)return;
   entry.height+=delta;let top=state.entries[0]?.top||0;for(const item of state.entries){item.top=top;top+=item.height;}state.total=top;state.first=-1;syncRowWindow();
  });rowWindowObserver.observe(detail);}
+}
+function groupMergedRows(entries){
+ const ranges=renderedVerticalMerges.map(([a,b])=>[a[0],b[0]]).sort((a,b)=>a[0]-b[0]),groups=[];
+ for(const [first,last]of ranges){const previous=groups.at(-1);if(previous&&first<=previous[1])previous[1]=Math.max(previous[1],last);else groups.push([first,last]);}
+ let cursor=0;
+ for(const [start,end]of groups){
+  while(cursor<entries.length&&entries[cursor].row<start)cursor++;
+  const first=cursor;while(cursor<entries.length&&entries[cursor].row<=end)cursor++;
+  const last=cursor-1;if(first>last)continue;
+  let pinned=false;for(let i=first;i<=last;i++)pinned||=entries[i].pinned;
+  for(let i=first;i<=last;i++){entries[i].blockFirst=first;entries[i].blockLast=last;if(pinned)entries[i].pinned=true;}
+ }
 }
 function syncRowWindow(){
  const state=rowWindow;if(!state||!state.table.isConnected)return;
@@ -1177,6 +1228,7 @@ function syncRowWindow(){
  const min=grid.scrollTop-240,max=grid.scrollTop+grid.clientHeight+240;
  let first=state.entries.findIndex(entry=>entry.top+entry.height>=min);if(first<0)first=state.entries.length-1;
  let last=first;while(last+1<state.entries.length&&state.entries[last+1].top<=max)last++;
+ first=state.entries[first].blockFirst??first;last=state.entries[last].blockLast??last;
  if(state.first===first&&state.last===last)return;state.first=first;state.last=last;
  const desired=[];let gap=0,gapStart=0;
  const flush=()=>{if(!gap)return;const key=gapStart+':'+gap;let spacer=state.spacers.get(key);if(!spacer){spacer=document.createElement('tr');spacer.dataset.rowSpacer='true';spacer.setAttribute('aria-hidden','true');const cell=document.createElement('td');cell.colSpan=renderedColumns.length+1;cell.style.cssText='padding:0;border:0;min-height:0;height:'+gap+'px';spacer.style.height=gap+'px';spacer.append(cell);state.spacers.set(key,spacer);}desired.push(spacer);gap=0;};
@@ -1193,7 +1245,7 @@ function ensureRenderedRow(row){
 $('grid').addEventListener('scroll',()=>{if(rowWindow&&!rowWindowFrame)rowWindowFrame=requestAnimationFrame(()=>{rowWindowFrame=0;syncRowWindow();});},{passive:true});
 window.addEventListener('resize',()=>{if(rowWindow){rowWindow.first=-1;syncRowWindow();}});
 function financialColumns(allMonths=false){const s=book.sheet,max=Math.max(39,Contas.range(s.dimension)[1][1]),cols=[2,3],extra=new Set();if(max>39)for(const[key,cell]of Object.entries(s.cells))if(cell.f||cell.note||cell.v!==''&&cell.v!=null){const c=Contas.coord(key)[1];if(c>39)extra.add(c);}for(let c=5;c<=max;c++)if(!s.cols?.[c]?.hidden&&(c<=39?(c-5)%3!==2:extra.has(c)))cols.push(c);return consultation&&!allMonths?cols.filter(c=>c<5||c>39||c===5+consultationMonth*3||c===6+consultationMonth*3):cols;}
-function financialRows(){const empty=new Set(book.sheet.panelEmptyRows||[]),cols=financialColumns(true);return book.visibleRows().filter(r=>r>3&&(String(book.cell(r,3).v||'').trim()||empty.has(r)||cols.some(c=>{const cell=book.cell(r,c);return cell.note||cell.f&&cell.f!=='0'||cell.v!==''&&cell.v!=null&&cell.v!==0;})));}
+function financialRows(){const empty=new Set(book.sheet.panelEmptyRows||[]),cols=financialColumns(true),visible=book.visibleRows();renderedVisibleRows=new Set(visible);return visible.filter(r=>r>3&&(String(book.cell(r,3).v||'').trim()||empty.has(r)||cols.some(c=>{const cell=book.cell(r,c);return cell.note||cell.f&&cell.f!=='0'||cell.v!==''&&cell.v!=null&&cell.v!==0;})));}
 function financialKind(row){
  const s=book.sheet,cell=book.cell(row,2),explicit=cell.presentationKind;if(financeKinds[explicit])return explicit;
  const name=String(book.cell(row,3).v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -1320,7 +1372,7 @@ function appendFinancialHead(table,cols,lefts,scale){
  for(const c of cols.filter(c=>c>39)){const td=add(first,'Detalhes',c,1,2);td.dataset.colIndex=c;gridColumnHeaders.set(c,td);}
  table.append(first,second);return first;
 }
-let monthJump=null,headerScrollFrame=0,lastHeaderScrollLeft=-1;
+let headerScrollFrame=0,lastHeaderScrollLeft=-1;
 function refreshFinancialHeader(){
  if(!book||!consultation)return;
  $('monthNavigator').value=String(consultationMonth);
@@ -1347,11 +1399,11 @@ function render(reuseRows=false){
  retainedViewEditor=reuseRows&&cellNotes&&retainedEditor?.dataset.noteCell===Contas.ref(cellNotes.r,cellNotes.c)?retainedEditor:null;
  stopRowWindow();
  if(!reuseRows)rowDomCache=new Map();
- if(!book)return;hideCellNoteTooltip();gridCells=new Map();gridRowHeaders=new Map();gridColumnHeaders=new Map();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows(),maxCol=Math.max(39,Contas.range(s.dimension)[1][1]);
+ if(!book)return;hideCellNoteTooltip();gridCells=new Map();gridRowHeaders=new Map();gridColumnHeaders=new Map();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows();
  const cols=financialColumns();renderedColumns=cols;renderedRows=rows;
  const frozenRows=rows.filter(r=>r<=s.freezeRows);let top=financialHeaderHeight(scale);const tops={};for(const r of frozenRows){tops[r]=top;top+=rowHeight(r)*scale;}
  const lefts={};let left=28*scale;for(const c of cols){if(c<=s.freezeCols){lefts[c]=left;left+=width(c);}}
- const mergeStarts=new Map(),covered=new Set();for(const text of s.merges||[]){const[a,b]=Contas.range(text);mergeStarts.set(Contas.ref(...a),[a,b]);for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++)if(r!==a[0]||c!==a[1])covered.add(Contas.ref(r,c));}
+ const mergeStarts=new Map(),covered=new Set();renderedMergeRanges=new Map();renderedVerticalMerges=[];for(const text of s.merges||[]){const bounds=Contas.range(text),[a,b]=bounds;if(b[0]>a[0])renderedVerticalMerges.push(bounds);mergeStarts.set(Contas.ref(...a),bounds);for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++){const key=Contas.ref(r,c);renderedMergeRanges.set(key,bounds);if(r!==a[0]||c!==a[1])covered.add(key);}}
  monthlySpans=new Map();
  const monthStarts=cols.filter(c=>c>=5&&c<=38&&(c-5)%3===0&&cols.includes(c+1));
  for(const r of rows){
@@ -1367,7 +1419,7 @@ function render(reuseRows=false){
   monthlySpans.set(r,spans);
  }
  const table=document.createElement('table'),cg=document.createElement('colgroup');table.style.width=(28*scale+cols.reduce((n,c)=>n+width(c),0))+'px';table.style.fontSize=(12*scale)+'px';table.style.setProperty('--finance-scale',scale);table.style.setProperty('--month-heading-height',financialHeader.month*scale+'px');table.style.setProperty('--cell-height',(25*scale)+'px');table.style.setProperty('--cell-padding-y',(3*scale)+'px');table.style.setProperty('--cell-padding-x',(5*scale)+'px');$('zoomIndicator').textContent=sheetZoom()+'%';cg.appendChild(Object.assign(document.createElement('col'),{width:String(28*scale)}));for(const c of cols){const el=document.createElement('col');el.style.width=width(c)+'px';cg.appendChild(el);}table.appendChild(cg);
- const head=appendFinancialHead(table,cols,lefts,scale),desiredRows=[];
+ appendFinancialHead(table,cols,lefts,scale);const desiredRows=[];
  const appendRow=(tr,r)=>{desiredRows.push(tr);if(cellNotes&&inlineNotesRow()===r){if(retainedViewEditor)desiredRows.push(retainedViewEditor);else{appendCellNotes(table,cols,r);const detail=table.querySelector('.cell-notes-detail');if(detail)desiredRows.push(detail);}}};
  for(const r of rows){const layout=book.cardColumns(r)||'';if(reuseRows&&rowDomCache.get(r)?.dataset.cardColumns===layout){
   const tr=rowDomCache.get(r),headerModel=book.cardModel(r),card=tr.classList.contains('finance-card');
@@ -1416,7 +1468,7 @@ function render(reuseRows=false){
  if(previousTable){
   const keep=new Set(desiredRows),head=previousTable.querySelector('.finance-period-head');
   for(let node=head.nextSibling;node;){const next=node.nextSibling;if(!keep.has(node))node.remove();node=next;}
-  const windowed=rows.length>=120&&!book.sheet.merges.some(text=>{const[a,b]=Contas.range(text);return b[0]>a[0];});
+  const windowed=rows.length>=120;
   if(windowed){
    // Let the window mount only the visible destination, instead of laying out every row first.
    const detail=desiredRows.find(node=>node.classList.contains('cell-notes-detail'));
@@ -1654,7 +1706,7 @@ $('grid').addEventListener('mousedown',e=>{
  if(c===2&&['+','-'].includes(book.cell(r,c).v)){e.preventDefault();e.stopImmediatePropagation();suppressClick=true;toggleCard(r);return;}
  if(book.cardModel(r)?.type==='dual'&&!(book.sheet.collapsed||[]).includes(r)&&c>=5&&c<=39&&(c-5)%3!==2){e.preventDefault();e.stopImmediatePropagation();suppressClick=true;noteNavigationClick=true;switchCardAt(r,c);return;}
  if(cellNotes&&r===cellNotes.r&&c===cellNotes.c&&cellNotes.sheet===book.sheet.name)return;
- e.preventDefault();e.stopImmediatePropagation();dragging=false;rowDragging=null;suppressClick=true;noteNavigationClick=true;const canDrag=!cellNotes?.dirty&&!formulaDraft,toggle=c===2&&['+','-'].includes(book.cell(r,c).v);const after=()=>{if(toggle)toggleCard(r);else if(canDrag){dragging=true;dragMoved=false;dragOrigin={x:e.clientX,y:e.clientY};}};moveCellWithNotes(r,c,after);
+ e.preventDefault();e.stopImmediatePropagation();dragging=false;rowDragging=null;suppressClick=true;noteNavigationClick=true;const canDrag=!cellNotes?.dirty&&!formulaDraft,toggle=c===2&&['+','-'].includes(book.cell(r,c).v);const after=()=>{if(toggle)toggleCard(r);else if(canDrag){dragging=true;dragMoved=false;dragOrigin={x:e.clientX,y:e.clientY};}};moveCellWithNotes(r,c,after,false);
 },{capture:true});
 $('grid').addEventListener('mousedown',e=>{
  const rowHeader=e.target.closest('[data-row-index]');
@@ -1704,17 +1756,42 @@ function animateWheel(dx,dy){
 }
 $('grid').addEventListener('pointerdown',stopWheelMotion,true);
 document.addEventListener('keydown',e=>{if(e.key!=='Alt'&&e.key!=='Shift')stopWheelMotion();},true);
-function scrollGridWheel(e,nativeOrigin=false){
+function scrollGridWheel(e,nativeOrigin=false,gainOverride=null){
  if(e.ctrlKey||e.metaKey||document.querySelector('dialog[open]'))return;
- const grid=$('grid'),horizontal=e.altKey||wheelAltPressed||e.shiftKey;
+ const grid=$('grid'),horizontal=e.altKey||wheelAltPressed;
  const scale=e.deltaMode===1?Math.max(25,25*sheetZoom()/100):e.deltaMode===2?(horizontal?grid.clientWidth:grid.clientHeight):1;
  // The native plugin multiplies wheel deltas: one notch was ~400 CSS pixels.
- const gain=e.deltaMode===0?(nativeOrigin||window.contasNativePointerBridge?0.18:0.6):1;
+ const gain=e.deltaMode===0?(gainOverride??(nativeOrigin||window.contasNativePointerBridge?0.18:0.6)):1;
  const dx=e.deltaX*scale*gain,dy=e.deltaY*scale*gain;if(!dx&&!dy)return;
  e.preventDefault();
  if(horizontal)animateWheel(dy||dx,0);
  else animateWheel(dx,dy);
 }
+// Flutter supplies current coordinates and Windows modifier state. The native
+// wheel is suppressed for these events, so every notch is applied exactly once.
+window.contasWheel=point=>{
+ if(!point||point.ctrlKey||point.metaKey)return false;
+ const values=['x','y','width','height','deltaX','deltaY'].map(key=>Number(point[key]));
+ if(values.some(value=>!Number.isFinite(value))||values[2]<=0||values[3]<=0)return false;
+ const [px,py,w,h,deltaX,deltaY]=values,x=px*innerWidth/w,y=py*innerHeight/h;
+ if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+ const target=document.elementFromPoint(x,y);if(!target)return false;
+ wheelAltPressed=Boolean(point.altKey);
+ const popup=target.closest('.row-context-menu,#commandPanel,#colorPalette,dialog[open],#cellNoteTooltip');
+ if(popup){
+  stopWheelMotion();const horizontal=point.altKey,dx=horizontal?(deltaY||deltaX):deltaX,dy=horizontal?0:deltaY;
+  for(let node=target;node;node=node.parentElement){
+   const style=getComputedStyle(node),oldX=node.scrollLeft,oldY=node.scrollTop;
+   if(/auto|scroll/.test(style.overflowX))node.scrollLeft+=dx;
+   if(/auto|scroll/.test(style.overflowY))node.scrollTop+=dy;
+   if(node.scrollLeft!==oldX||node.scrollTop!==oldY||node===popup)break;
+  }
+  return true;
+ }
+ if(document.querySelector('dialog[open]')||!$('grid').contains(target))return false;
+ scrollGridWheel({deltaX,deltaY,deltaMode:0,altKey:Boolean(point.altKey),shiftKey:Boolean(point.shiftKey),preventDefault(){}},false,1);
+ return true;
+};
 $('grid').addEventListener('wheel',scrollGridWheel,{passive:false});
 // webview_windows 0.4.0 sends native wheel input at POINT{0,0} instead of
 // last_cursor_pos_. Recover the hit target from actual pointer movement.
@@ -1749,7 +1826,7 @@ $('grid').addEventListener('click',e=>{
    settleCellNotes(()=>selectPanelRows(row,row));
   return;
  }
- const td=e.target.closest('[data-r]');if(!td||!book)return;const r=+td.dataset.r,c=+td.dataset.c;if(c===2&&['+','-'].includes(book.cell(r,c).v)){toggleCard(r);return;}select(r,c,e.shiftKey);
+ const td=e.target.closest('[data-r]');if(!td||!book)return;const r=+td.dataset.r,c=+td.dataset.c;if(c===2&&['+','-'].includes(book.cell(r,c).v)){toggleCard(r);return;}if(!rowSelection&&!columnSelection&&r===selection[0]&&c===selection[1]&&(e.shiftKey||r===anchor[0]&&c===anchor[1]))return;select(r,c,e.shiftKey);
 });
 $('grid').addEventListener('contextmenu',e=>{
  const td=e.target.closest('[data-r],[data-row-index]');if(!td||!book)return;
@@ -1758,7 +1835,7 @@ $('grid').addEventListener('contextmenu',e=>{
  const inSelection=column&&row>=Math.min(anchor[0],selection[0])&&row<=Math.max(anchor[0],selection[0])&&column>=Math.min(anchor[1],selection[1])&&column<=Math.max(anchor[1],selection[1]);
  if(inSelection){showPanelRowMenu(selection[0],e.clientX,e.clientY,selection[1]);return;}
  const openMenu=()=>showPanelRowMenu(row,e.clientX,e.clientY,column);
- if(column&&(!cellNotes||row!==cellNotes.r||column!==cellNotes.c||cellNotes.sheet!==book.sheet.name)){moveCellWithNotes(row,column,openMenu);return;}
+ if(column&&(!cellNotes||row!==cellNotes.r||column!==cellNotes.c||cellNotes.sheet!==book.sheet.name)){moveCellWithNotes(row,column,openMenu,false);return;}
  if(!column){settleCellNotes(()=>{if(!rowSelection||row<rowSelection.first||row>rowSelection.last)selectPanelRows(row,row);openMenu();});return;}
  select(row,column);openMenu();
 });
@@ -1808,8 +1885,8 @@ window.openContasCellEditorAt=point=>{
 $('grid').addEventListener('dblclick',e=>{if(!window.contasNativePointerBridge)openCellFromDoubleClick(e.target.closest('[data-r]'));});
 function parseValue(v){if(v.startsWith('='))return v;if(/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(v))return Contas.money(v)/100;if(/^[+-]?\d+(?:[.,]\d+)?$/.test(v))return Number(v.replace(',','.'));return v;}
 function noteLines(cell){return String(cell.note||'').split(/\r?\n/).filter(line=>line.trim());}
-function refreshFormulaBar(cell,r,c){
- const lines=noteLines(cell),input=$('formula');input.readOnly=lines.length>1||!!cellNotes||!!rowSelection||!!columnSelection||!book.cellEditable(r,c);
+function refreshFormulaBar(cell,r,c,lines=noteLines(cell)){
+ const input=$('formula');input.readOnly=lines.length>1||!!cellNotes||!!rowSelection||!!columnSelection||!book.cellEditable(r,c);
  input.value=formulaDraft?.r===r&&formulaDraft?.c===c&&formulaDraft?.sheet===book.sheet.name?formulaDraft.value:cell.f?namedExpression(cell.f):cell.v;
  input.setAttribute('aria-label',input.readOnly?'Valor ou fórmula (consulta)':'Valor ou fórmula');
  setTooltip(input,input.readOnly?'Duplo clique na célula para editar os itens.':'Use =serviços.janeiro.previsto em fórmulas. Enter salva. Esc cancela.');
@@ -2145,7 +2222,6 @@ document.querySelectorAll('[data-action]').forEach(button=>button.onclick=()=>{t
 document.querySelectorAll('[data-host]').forEach(button=>button.onclick=()=>host(button.dataset.host,book?.data));
 document.addEventListener('keydown',e=>{
  if(!book||document.querySelector('dialog[open]'))return;
- if(document.querySelector('dialog[open]'))return;
  if(e.key==='Escape'&&cellNotes){e.preventDefault();closeCellNotes();return;}
  if(e.target.matches('input,textarea,select')||e.target.closest('.cell-notes-panel,#colorPalette,.row-context-menu')||e.target.matches('.card-toggle,.card-view-toggle')&&['Enter',' '].includes(e.key))return;
  if((e.ctrlKey||e.metaKey)&&rowSelection&&canOrganize()&&['c','x'].includes(e.key.toLowerCase())){e.preventDefault();captureRowClipboard(e.key.toLowerCase()==='x'?'cut':'copy');return;}
@@ -2169,9 +2245,11 @@ function restoredCellBlock(block,text){
  return block;
 }
 function updateSelectionSum(){
- if(!book)return;const stats=book.selectionStats(...anchor,...selection,columnSelection?.columns),output=$('selectionSum');output.hidden=stats.count===0;applyAmountSign(output,stats.sum);output.textContent='Soma: '+currencyFormatter.format(stats.sum);output.title=stats.count+' '+(stats.count===1?'valor selecionado':'valores selecionados')+(stats.errors?' (células com erro ignoradas)':'');
+ if(!book)return;const stats=book.selectionStats(...anchor,...selection,columnSelection?.columns,renderedVisibleRows),output=$('selectionSum');output.hidden=stats.count===0;applyAmountSign(output,stats.sum);output.textContent='Soma: '+currencyFormatter.format(stats.sum);output.title=stats.count+' '+(stats.count===1?'valor selecionado':'valores selecionados')+(stats.errors?' (células com erro ignoradas)':'');
 }
 function markCellClipboard(){
+ if(clipboardPaintBlock===cellClipboard?.block&&clipboardPaintCut===Boolean(cellClipboard?.cut)&&clipboardPaintCells===gridCells)return;
+ clipboardPaintBlock=cellClipboard?.block;clipboardPaintCut=Boolean(cellClipboard?.cut);clipboardPaintCells=gridCells;
  for(const td of clipboardPaint)td.classList.remove('cell-copy','cell-cut');clipboardPaint.clear();
  if(cellClipboard?.block.sheet===book?.sheet.name)for(const entry of cellClipboard.block.entries){const td=gridCells.get(Contas.ref(entry.r,entry.c));if(td){td.classList.add('cell-copy');if(cellClipboard.cut)td.classList.add('cell-cut');clipboardPaint.add(td);}}
 }
@@ -2284,6 +2362,7 @@ function openSelectionContext(){
  showPanelRowMenu(selection[0],Math.max(8,Math.min(rect.left,innerWidth-260)),Math.max(8,Math.min(rect.bottom,innerHeight-80)),selection[1]);
 }
 function initializeWorkspaceModes(){
+ $('toggleWorkspaceActions').onclick=()=>setWorkspaceActionsVisible(!workspaceActionsVisible);
  if(!consultation){
   document.querySelector('.finance-heading').after(document.querySelector('.mode-switch'));
  }
@@ -2305,6 +2384,7 @@ function initializeWorkspaceModes(){
  document.addEventListener('keydown',e=>{if(e.target.closest('.row-context-menu')&&!['Escape','Tab'].includes(e.key))e.stopPropagation();});
  for(const [id,action] of [['expandConsultation','expand'],['collapseConsultation','collapse']])if(!consultation){$(id).append(commandIcon(action));$(id).onclick=()=>{if(book)actions[action]();};}
  setStructureMode(false);
+ if(!consultation)setWorkspaceActionsVisible(true);
 }
 initializeCommandPanel();
 function initializeFinancialWorkspace(){
@@ -2318,7 +2398,7 @@ function initializeFinancialWorkspace(){
   if(action==='find'){
    $('search').value=String(query??'');
    if(book&&$('search').value.trim())actions.find();
-  }else if(['statementsButton','inspectorButton','toolsButton','newCardButton','viewMode','editMode','contextButton'].includes(action)){
+  }else if(['statementsButton','inspectorButton','toolsButton','newCardButton','viewMode','editMode','contextButton','toggleWorkspaceActions'].includes(action)){
    $(action).click();
    if(action==='toolsButton'&&!$('commandPanel').hidden)$('commandPanel').querySelector('button')?.focus();
   }
@@ -2326,13 +2406,13 @@ function initializeFinancialWorkspace(){
  for(let i=0;i<12;i++){const option=document.createElement('option');option.value=i;option.textContent=financeMonths[i];$('monthNavigator').appendChild(option);}
  $('monthNavigator').onchange=()=>goToFinancialMonth(Number($('monthNavigator').value));$('previousMonth').onclick=()=>stepFinancialMonth(-1);$('nextMonth').onclick=()=>stepFinancialMonth(1);
  $('search').onkeydown=e=>{if(e.key==='Enter'&&book&&$('search').value.trim()){e.preventDefault();actions.find();}};
- $('grid').setAttribute('aria-label','Painel financeiro: meses na horizontal, contas na vertical. Setas para selecionar; duplo clique para editar.');
+ $('grid').setAttribute('aria-label','Painel financeiro: roda na vertical; Alt mais roda na horizontal. Setas para selecionar; duplo clique para editar.');
  $('empty').textContent='Organize suas contas por categorias. Importe uma pasta existente ou crie uma nova em Arquivo e ajustes.';
- document.addEventListener('mousedown',e=>{const menu=e.target.closest('[data-card-menu]');if(menu){e.preventDefault();e.stopImmediatePropagation();resetGridPointerState();const row=Number(menu.dataset.cardMenu),box=menu.getBoundingClientRect();settleCellNotes(()=>{cellNotes=null;select(row,3);showPanelRowMenu(row,Math.min(box.left,innerWidth-240),box.bottom+5);});return;}if(!e.target.closest('#commandPanel,#toolsButton,#colorPalette'))setCommandPanel(true,false);},true);
- document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('commandPanel').hidden){e.preventDefault();e.stopImmediatePropagation();setCommandPanel(true,false);$('toolsButton').focus();}},true);
- for(const button of document.querySelectorAll('#commandPanel button'))button.addEventListener('click',()=>setCommandPanel(true,false));
+ document.addEventListener('mousedown',e=>{if(!e.target.closest('#commandPanel,#toolsButton,#colorPalette'))setCommandPanel(true);},true);
+ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('commandPanel').hidden){e.preventDefault();e.stopImmediatePropagation();setCommandPanel(true);$('toolsButton').focus();}},true);
+ for(const button of document.querySelectorAll('#commandPanel button'))button.addEventListener('click',()=>setCommandPanel(true));
  let lastViewportWidth=innerWidth;window.addEventListener('resize',()=>{const previous=lastViewportWidth;lastViewportWidth=innerWidth;if(!book||previous===innerWidth||!consultation&&(innerWidth<650)===(previous<650))return;const fields=[...document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')],active=document.activeElement,index=fields.indexOf(active),span=index>=0?[active.selectionStart,active.selectionEnd]:null;render();if(index>=0){const field=document.querySelectorAll('.cell-notes-panel input,.cell-notes-panel textarea')[index];field?.focus({preventScroll:true});if(field&&span&&field.type!=='number')field.setSelectionRange(...span);}});
- setCommandPanel(true,false);
+ setCommandPanel(true);
 }
 initializeFinancialWorkspace();
 initializeWorkspaceModes();

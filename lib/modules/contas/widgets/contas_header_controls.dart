@@ -1,5 +1,26 @@
 import 'package:flutter/material.dart';
 
+class ContasActionsToggle extends StatelessWidget {
+  const ContasActionsToggle({
+    required this.visible,
+    required this.onPressed,
+    super.key,
+  });
+
+  final bool visible;
+  final VoidCallback? onPressed;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    toggled: visible,
+    child: IconButton(
+      tooltip: visible ? 'Recolher barra de ações' : 'Mostrar barra de ações',
+      onPressed: onPressed,
+      icon: Icon(visible ? Icons.expand_less : Icons.expand_more),
+    ),
+  );
+}
+
 class ContasHeaderModes extends StatelessWidget {
   const ContasHeaderModes({
     required this.editing,
