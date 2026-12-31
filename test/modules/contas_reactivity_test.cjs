@@ -10,6 +10,23 @@ function fixture(){
   return {b,counts};
 }
 
+test('monthly merge visibility index follows layouts, merge edits and reset',()=>{
+  const {b}=fixture();b.sheet.cells.B4.presentationColumns='planned';
+  b.sheet.merges=['E5:F5','H5:I6'];b.reset();
+  assert.equal(b.cellValueVisible(5,6),true);
+  assert.equal(b.cellValueVisible(6,9),true);
+  assert.equal(b.cellValueVisible(6,6),false);
+  const index=b.mergeVisibilityCache.get(b.sheet);
+  for(let i=0;i<100;i++)assert.equal(b.cellValueVisible(5,6),true);
+  assert.equal(b.mergeVisibilityCache.get(b.sheet),index);
+  b.sheet.merges=[];
+  assert.equal(b.cellValueVisible(5,6),false);
+  b.sheet.merges.push('E5:F5');
+  assert.equal(b.cellValueVisible(5,6),true);
+  b.sheet.merges[0]='H5:I5';b.reset();
+  assert.equal(b.cellValueVisible(5,6),false);
+});
+
 test('recalculates only dependents, stops when an intermediate result is unchanged',()=>{
   const {b,counts}=fixture();assert.equal(b.value(5,9),1);assert.equal(b.value(5,11),101);
   counts.clear();b.edit(5,5,2.1);

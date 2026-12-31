@@ -87,8 +87,6 @@ with sync_playwright() as p:
     assert wheel(deltaY=100)
     assert position() == [60, 120], position()
     page.keyboard.up('Alt')
-    assert not wheel(deltaY=100, ctrlKey=True)
-    assert position() == [60, 120], position()
     assert page.evaluate('JSON.stringify(book.data)') == original
     assert page.locator('[data-note-field=value]').input_value() == '123,45'
     # Reproduce the embedded plugin's native POINT{0,0}, outside the grid.
@@ -135,6 +133,11 @@ with sync_playwright() as p:
     stopped = position()
     page.wait_for_timeout(200)
     assert position() == stopped
+    assert wheel(deltaY=-120,ctrlKey=True)
+    page.wait_for_function('()=>sheetZoom()===110')
+    assert wheel(deltaY=120,ctrlKey=True)
+    page.wait_for_function('()=>sheetZoom()===100')
+    assert page.locator('[data-note-field=value]').input_value() == '123,45'
     assert not errors, errors
     browser.close()
     print('PASS: roda vertical, Alt horizontal, reverso, Shift, trackpad, linhas/paginas, campos e rascunho preservados.')

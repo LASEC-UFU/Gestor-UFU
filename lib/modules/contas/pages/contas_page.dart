@@ -21,8 +21,9 @@ import '../widgets/contas_pointer_bridge.dart';
 import '../widgets/contas_header_controls.dart';
 
 class ContasPage extends StatefulWidget {
-  const ContasPage({super.key, required this.store});
+  const ContasPage({super.key, required this.store, this.viewStore});
   final KeyValueStore store;
+  final ContasViewStore? viewStore;
   @override
   State<ContasPage> createState() => _ContasPageState();
 }
@@ -33,7 +34,7 @@ class _ContasPageState extends State<ContasPage> {
   Future<void> writing = Future.value();
   Future<void> clipboardAccess = Future.value();
   Object? savedViews;
-  final viewStore = ContasViewStore();
+  late final viewStore = widget.viewStore ?? ContasViewStore();
   bool initialized = false;
   bool structureEditing = false;
   bool workspaceActionsVisible = true;
@@ -44,7 +45,18 @@ class _ContasPageState extends State<ContasPage> {
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_handleZoomKey);
     unawaited(_initialize());
+  }
+
+  bool _handleZoomKey(KeyEvent event) {
+    if (!initialized || !mounted || ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    final action = ContasPointerBridge.zoomAction(event);
+    if (action == null) return false;
+    _toolbarAction(action);
+    return true;
   }
 
   Future<void> _initialize() async {
@@ -131,7 +143,7 @@ class _ContasPageState extends State<ContasPage> {
   bool _sendWheel(PointerScrollEvent event, Size viewport) {
     if (!viewport.isFinite || viewport.isEmpty) return false;
     final payload = ContasPointerBridge.wheelPayload(event, viewport);
-    if (payload['ctrlKey'] == true || payload['metaKey'] == true) return false;
+    if (payload['metaKey'] == true) return false;
     unawaited(
       _script(
         'window.contasWheel?.(${jsonEncode(payload)})',
@@ -336,6 +348,7 @@ class _ContasPageState extends State<ContasPage> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_handleZoomKey);
     _cancelPendingCardMove();
     unawaited(messages?.cancel());
     unawaited(controller.dispose());

@@ -388,3 +388,58 @@ python test/modules/contas_long_session_performance.py atual
 python test/modules/contas_idle_work_ui_check.py
 python test/manual/contas_expansion_native_profile.py --pid PID --cycles 100 --warm --label atual
 ```
+
+## Seleção grande, destino de recolhimento e release real (1.1.147)
+
+A instalação conferida era a v1.1.146, com o mesmo HTML do repositório. O
+diagnóstico anterior manteve uma seleção pequena; isso deixava um caminho caro
+sem cobertura: a soma de um intervalo grande chamava `cellValueVisible` para
+cada coordenada e reinterpretava todas as mesclagens repetidamente. O resultado
+da soma evitava escritas iguais no DOM, mas o cálculo inteiro já havia ocorrido.
+
+O motor agora interpreta os limites das mesclagens uma vez e guarda uma máscara
+mensal por linha. Troca da lista, alteração de tamanho e reset invalidam esse
+índice. A seleção resolve o layout uma vez por linha. A interface guarda até
+oito agregados, associados à seleção, aba, área, visibilidade e revisão dos
+dados. Edição e reset descartam os resultados. O teste de regressão exige zero
+novas avaliações da seleção/valores em 60 mudanças aquecidas, confere o total
+após uma edição e verifica valores reapresentados na parte inferior da grade.
+
+No diagnóstico em memória com 76 mudanças e seleção abrangendo a aba, o tempo
+acumulado em `updateSelectionSum` caiu de 17.493 ms para 222 ms. Esse é o custo
+medido da função no ensaio, não o tempo de apresentação de um clique.
+
+Ao recolher, o destino da janela virtual é calculado com o novo comprimento
+lógico, antes de reconciliar os nós. A viewport original é capturada antes de
+remover linhas, evitando uma primeira montagem baseada na rolagem já limitada
+pelo DOM intermediário e uma segunda montagem para restaurá-la. O teste também
+confere que a posição e o intervalo montado estabilizam após recolher no fim da
+grade. A troca de área invalida layouts ainda ocultos para que a próxima
+materialização use a coluna correta.
+
+O host manual aceita `CONTAS_PROFILE_PAGE=1` para executar `ContasPage`, com
+cabeçalho e manipuladores reais. `KeyValueStore` usa preferências simuladas e o
+arquivo visual continua numa pasta temporária. `CONTAS_PROFILE_PORT` permite
+isolar o endpoint de depuração. O profiler aceita `--full-page`, `--port` e
+`--select-all`, abre os ancestrais necessários da seção testada e recarrega o
+documento entre ensaios para não empilhar wrappers de instrumentação.
+
+Na página real compilada em release, 40 ciclos nativos na seção de Moradia,
+fora do topo e com seleção grande, tiveram mediana de 114 ms, percentil 95 de
+149 ms e máximo de 226 ms até o marcador de apresentação. O handler teve
+mediana de 11 ms e máximo de 22 ms. O marcador acompanha a atualização, mas
+não substitui uma medição de todos os pixels da seção. O host não inicializa
+todos os serviços da janela principal; não é uma garantia de latência da
+instalação completa.
+
+Ctrl com roda passa pelo mesmo zoom da planilha, agrupando eventos por quadro.
+Ctrl +/− e Ctrl+0 também são tratados quando o foco está no Flutter. A entrada
+nativa do Windows verificou 100% → 110% → 100%, tanto com teclas quanto com roda,
+mantendo a largura CSS do documento e a escala de dispositivo. Zoom usa
+`saveView`, sem regravar o arquivo financeiro. Anotações em edição são mantidas.
+
+A investigação das células vazias foi somente de leitura: no arquivo local,
+as linhas de Moradia estavam vazias na aba 2026 e continham lançamentos na aba
+2027. Não foram criados valores nem transferidos lançamentos entre anos para
+preencher a tela. O ensaio comparou valores numéricos do motor com o texto dos
+nós das duas abas, sem divergências nesse caminho.

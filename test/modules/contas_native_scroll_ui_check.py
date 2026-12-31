@@ -63,7 +63,6 @@ with sync_playwright() as p:
     assert position()==[0,210]
     assert wheel(dx=100,dy=0)
     assert position()==[100,210]
-    assert not wheel(ctrl=True)
     assert not wheel(meta=True)
     assert position()==[100,210]
     reset()
@@ -116,6 +115,23 @@ with sync_playwright() as p:
     assert position()[1]>0
     assert field.input_value()=='-123,45'
     assert page.evaluate('JSON.stringify(book.data)')==original
+    page.evaluate('messages=[]')
+    assert wheel(ctrl=True,dy=-120)
+    page.wait_for_function('()=>sheetZoom()===110')
+    assert wheel(ctrl=True,dy=120)
+    page.wait_for_function('()=>sheetZoom()===100')
+    assert field.input_value()=='-123,45'
+    page.wait_for_timeout(250)
+    assert page.evaluate('messages.length>0&&messages.every(m=>m.type==="saveView")')
+    # Keyboard from the native toolbar and DOM focus share one sheet zoom.
+    page.evaluate('runContasToolbarAction("zoomIn")')
+    assert page.evaluate('sheetZoom()')==110
+    page.evaluate('runContasToolbarAction("zoomOut")')
+    assert page.evaluate('sheetZoom()')==100
+    page.keyboard.press('Control+=')
+    assert page.evaluate('sheetZoom()')==110
+    page.keyboard.press('Control+-')
+    assert page.evaluate('sheetZoom()')==100
     assert not errors, errors
     browser.close()
     print('PASS: native vertical/Alt wheel, stale Alt release, both directions, DPI, action row, popups and drafts')

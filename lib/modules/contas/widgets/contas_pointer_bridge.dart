@@ -3,7 +3,7 @@ import 'dart:ffi' hide Size;
 import 'package:ffi/ffi.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HardwareKeyboard;
+import 'package:flutter/services.dart';
 import 'package:win32/win32.dart'
     show
         GetDoubleClickTime,
@@ -49,6 +49,30 @@ class ContasPointerBridge extends StatefulWidget {
 
   static Duration get systemDoubleClickInterval =>
       Duration(milliseconds: Platform.isWindows ? GetDoubleClickTime() : 500);
+
+  static String? zoomAction(KeyEvent event) {
+    final keys = HardwareKeyboard.instance;
+    if (event is KeyUpEvent ||
+        !keys.isControlPressed ||
+        keys.isAltPressed ||
+        keys.isMetaPressed) {
+      return null;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.equal ||
+        key == LogicalKeyboardKey.add ||
+        key == LogicalKeyboardKey.numpadAdd) {
+      return 'zoomIn';
+    }
+    if (key == LogicalKeyboardKey.minus ||
+        key == LogicalKeyboardKey.numpadSubtract) {
+      return 'zoomOut';
+    }
+    if (key == LogicalKeyboardKey.digit0 || key == LogicalKeyboardKey.numpad0) {
+      return 'zoomReset';
+    }
+    return null;
+  }
 
   static Map<String, Object> wheelPayload(
     PointerScrollEvent event,
