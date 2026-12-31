@@ -72,6 +72,16 @@ IDI_APP_ICON            ICON                    "resources\\app_icon.ico"
 #define VERSION_AS_STRING "1.0.0"
 #endif
 
+// Older automatic updaters parse ProductVersion as a dotted numeric version.
+// Keep build metadata in FileVersion and the numeric VERSIONINFO fields.
+#define VERSION_STRINGIFY_INNER(value) #value
+#define VERSION_STRINGIFY(value) VERSION_STRINGIFY_INNER(value)
+#if defined(FLUTTER_VERSION_MAJOR) && defined(FLUTTER_VERSION_MINOR) && defined(FLUTTER_VERSION_PATCH)
+#define PRODUCT_VERSION_AS_STRING VERSION_STRINGIFY(FLUTTER_VERSION_MAJOR) "." VERSION_STRINGIFY(FLUTTER_VERSION_MINOR) "." VERSION_STRINGIFY(FLUTTER_VERSION_PATCH)
+#else
+#define PRODUCT_VERSION_AS_STRING VERSION_AS_STRING
+#endif
+
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION VERSION_AS_NUMBER
  PRODUCTVERSION VERSION_AS_NUMBER
@@ -96,7 +106,7 @@ BEGIN
             VALUE "LegalCopyright", "Copyright (C) 2026 LASEC-UFU All rights reserved." "\0"
             VALUE "OriginalFilename", "GestorUFU.exe" "\0"
             VALUE "ProductName", "Gestor UFU" "\0"
-            VALUE "ProductVersion", VERSION_AS_STRING "\0"
+            VALUE "ProductVersion", PRODUCT_VERSION_AS_STRING "\0"
         END
     END
     BLOCK "VarFileInfo"

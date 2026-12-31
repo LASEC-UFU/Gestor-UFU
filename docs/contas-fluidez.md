@@ -443,3 +443,58 @@ as linhas de Moradia estavam vazias na aba 2026 e continham lançamentos na aba
 2027. Não foram criados valores nem transferidos lançamentos entre anos para
 preencher a tela. O ensaio comparou valores numéricos do motor com o texto dos
 nós das duas abas, sem divergências nesse caminho.
+
+## Apresentação nativa e tamanho da captura (1.1.148)
+
+A validação passou a observar pixels da própria seção, sem acrescentar um
+marcador de apresentação entre o clique e a mudança observada. A ponte C++
+notifica a textura e o widget Dart quando chega um quadro capturado. O widget
+invalida somente sua RepaintBoundary e solicita um quadro ao Flutter, sem
+reconstruir a página ou manter um temporizador de animação.
+
+O tamanho é enviado após o layout concluído e usa o DPI da View do widget.
+Pedidos iguais são ignorados e mudanças no mesmo quadro são agrupadas.
+Dimensões fracionárias são preservadas até o arredondamento em pixels físicos.
+Superfície, limites do WebView2 e recriação do pool de captura usam as mesmas
+dimensões; a recriação não consulta o tamanho antigo do CaptureItem. O callback
+de tamanho não depende da assinatura do canal de eventos. A troca de controlador
+cancela as assinaturas antigas e envia o tamanho à nova superfície. O descarte
+interrompe a captura antes de remover a textura.
+
+O ensaio local com dados sintéticos na página real em um host Debug isolado
+confirmou a mudança de pixels em 40/40 cliques, com uma única alternância por
+clique: mediana 115,5 ms, percentil 95 por posto 188,9 ms e máximo 311,2 ms.
+A mediana dos primeiros dez ciclos foi 152,9 ms e dos últimos dez foi 86,1 ms.
+Oito mudanças de tamanho preservaram uma barra de 100 px CSS em 125 pixels
+físicos, no monitor com escala de 125%. O teste mede uma amostra de pixels da
+seção; não é uma garantia de latência de todos os serviços da instalação.
+
+O modo `--synthetic` cria somente dados em memória. Para a página real, o host
+também precisa de `LOCALAPPDATA` apontando para uma pasta temporária própria,
+pois o bootstrap de Contas procura uma carga pendente nesse diretório. Não use
+o diretório de dados da instalação no ensaio. O profiler falha se um clique não
+alternar uma vez, os pixels não mudarem ou o tamanho físico não estabilizar.
+
+```text
+python test/manual/contas_capture_native_profile.py --pid PID --port PORTA --cycles 40 --synthetic --resize-probe --label verificacao
+```
+
+A release Windows usa explicitamente `--target lib/main.dart`. Antes de montar
+o MSI, o script `tool/write_windows_release_manifest.ps1` recusa um target de
+diagnóstico, compara a versão e os assets empacotados com o fonte e registra
+commit, tamanho e SHA-256 dos principais arquivos em `release-build.json`.
+
+Na investigação da diferença entre instalação e compilação local, o MSI
+v1.1.147 foi baixado e teve o SHA-256 conferido com o digest da release. Os seis
+arquivos comparados (executável, plugin WebView, motor Flutter, `app.so`, HTML e
+JavaScript de Contas) eram idênticos aos instalados, e o log MSI registrava a
+remoção e nova cópia desses arquivos. Essa comparação não encontrou resíduos
+da atualização nesses componentes.
+
+O plugin publicado usa linker 14.52; o plugin reconstruído localmente do mesmo
+commit `f40213d` usa linker 14.29. No mesmo host e com o mesmo conjunto sintético,
+ambos responderam aos 20 cliques. A captura com a DLL publicada teve mudanças
+de tamanho que levaram 2,6 e 4,6 segundos na amostragem; a reconstrução local
+ficou entre 0,2 e 0,5 segundo nas oito mudanças. Isso reproduz uma diferença
+na estabilização da captura, mas não atribui toda diferença de interação ao
+compilador. A validação da correção precisa também do binário produzido no CI.

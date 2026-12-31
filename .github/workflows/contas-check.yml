@@ -65,7 +65,13 @@ jobs:
           python test/modules/contas_large_selection_ui_check.py
           python test/modules/contas_cells_ui_check.py
       - name: Compilar Windows
-        run: flutter build windows --release --no-pub
+        run: flutter build windows --release --no-pub --target lib/main.dart
+      - name: Conferir origem e arquivos do pacote Windows
+        shell: powershell
+        run: |
+          $versionLine = (Select-String -LiteralPath 'pubspec.yaml' -Pattern '^version:\s*').Line
+          $version = (($versionLine -replace '^version:\s*', '').Trim() -split '\+')[0]
+          ./tool/write_windows_release_manifest.ps1 -Version $version -Commit '${{ github.sha }}'
       - uses: actions/upload-artifact@v4
         with:
           name: GestorUFU-contas-windows

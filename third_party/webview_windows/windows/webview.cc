@@ -1,4 +1,5 @@
 #include "webview.h"
+#include <cmath>
 
 #include <wrl.h>
 
@@ -373,15 +374,18 @@ void Webview::RegisterEventHandlers() {
       &event_registrations_.contains_fullscreen_element_changed_token_);
 }
 
-void Webview::SetSurfaceSize(size_t width, size_t height, float scale_factor) {
+void Webview::SetSurfaceSize(double width, double height, float scale_factor) {
   if (!IsValid()) {
     return;
   }
 
   if (surface_ && width > 0 && height > 0) {
     scale_factor_ = scale_factor;
-    auto scaled_width = width * scale_factor;
-    auto scaled_height = height * scale_factor;
+    const auto scaled_width = std::lround(width * scale_factor);
+    const auto scaled_height = std::lround(height * scale_factor);
+    if (scaled_width <= 0 || scaled_height <= 0) {
+      return;
+    }
 
     RECT bounds;
     bounds.left = 0;
@@ -389,14 +393,15 @@ void Webview::SetSurfaceSize(size_t width, size_t height, float scale_factor) {
     bounds.right = static_cast<LONG>(scaled_width);
     bounds.bottom = static_cast<LONG>(scaled_height);
 
-    surface_->put_Size({scaled_width, scaled_height});
+    surface_->put_Size({static_cast<float>(scaled_width),
+                        static_cast<float>(scaled_height)});
     webview_controller_->put_RasterizationScale(scale_factor);
     if (webview_controller_->put_Bounds(bounds) != S_OK) {
       std::cerr << "Setting webview bounds failed." << std::endl;
     }
 
     if (surface_size_changed_callback_) {
-      surface_size_changed_callback_(width, height);
+      surface_size_changed_callback_(scaled_width, scaled_height);
     }
   }
 }

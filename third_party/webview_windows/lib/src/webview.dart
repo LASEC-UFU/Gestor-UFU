@@ -102,6 +102,10 @@ class WebviewController extends ValueNotifier<WebviewValue> {
   late MethodChannel _methodChannel;
   late EventChannel _eventChannel;
   StreamSubscription? _eventStreamSubscription;
+  final _frameAvailable = StreamController<void>.broadcast();
+
+  /// Emitted when a captured native frame is ready to be painted.
+  Stream<void> get frameAvailable => _frameAvailable.stream;
 
   final StreamController<String> _urlStreamController =
       StreamController<String>();
@@ -178,6 +182,9 @@ class WebviewController extends ValueNotifier<WebviewValue> {
           _eventChannel.receiveBroadcastStream().listen((event) {
         final map = event as Map<dynamic, dynamic>;
         switch (map['type']) {
+          case 'frameAvailable':
+            _frameAvailable.add(null);
+            break;
           case 'urlChanged':
             _urlStreamController.add(map['value']);
             break;
@@ -268,6 +275,7 @@ class WebviewController extends ValueNotifier<WebviewValue> {
     if (!_isDisposed) {
       _isDisposed = true;
       await _eventStreamSubscription?.cancel();
+      await _frameAvailable.close();
       await _pluginChannel.invokeMethod('dispose', _textureId);
     }
     super.dispose();
@@ -565,6 +573,7 @@ class WebviewController extends ValueNotifier<WebviewValue> {
 
 class Webview extends StatefulWidget {
   final WebviewController controller;
+
   /// Return true to handle a wheel event outside the native wheel pipeline.
   /// Returning false preserves the default WebView behavior.
   final bool Function(PointerScrollEvent event)? onPointerScroll;
@@ -596,8 +605,9 @@ class Webview extends StatefulWidget {
   _WebviewState createState() => _WebviewState();
 }
 
-class _WebviewState extends State<Webview> {
+class _WebviewState extends State<Webview> with WidgetsBindingObserver {
   final GlobalKey _key = GlobalKey();
+  final GlobalKey _textureKey = GlobalKey();
   final _downButtons = <int, PointerButton>{};
 
   PointerDeviceKind _pointerKind = PointerDeviceKind.unknown;
@@ -607,17 +617,31 @@ class _WebviewState extends State<Webview> {
   WebviewController get _controller => widget.controller;
 
   StreamSubscription? _cursorSubscription;
+  StreamSubscription<void>? _frameSubscription;
+  bool _surfaceReportScheduled = false;
+  Size? _reportedSurfaceSize;
+  double? _reportedScaleFactor;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
 
     // TODO: Refactor callback and event handling and
     // remove this line
     _controller._permissionRequested = widget.permissionRequested;
 
     // Report initial surface size
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reportSurfaceSize());
+    _scheduleSurfaceSize();
+    _subscribeToController();
+  }
+
+  void _subscribeToController() {
+    _frameSubscription = _controller.frameAvailable.listen((_) {
+      if (!mounted) return;
+      _textureKey.currentContext?.findRenderObject()?.markNeedsPaint();
+      WidgetsBinding.instance.ensureVisualUpdate();
+    });
 
     _cursorSubscription = _controller._cursor.listen((cursor) {
       if (!mounted || cursor == _cursor) return;
@@ -625,6 +649,33 @@ class _WebviewState extends State<Webview> {
         _cursor = cursor;
       });
     });
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _scheduleSurfaceSize();
+  }
+
+  @override
+  void didChangeMetrics() => _scheduleSurfaceSize();
+
+  @override
+  void didUpdateWidget(covariant Webview oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      _cursorSubscription?.cancel();
+      _frameSubscription?.cancel();
+      oldWidget.controller._permissionRequested = null;
+      _reportedSurfaceSize = null;
+      _reportedScaleFactor = null;
+      _cursor = SystemMouseCursors.basic;
+      _downButtons.clear();
+      _subscribeToController();
+      _scheduleSurfaceSize();
+    }
+    _controller._permissionRequested = widget.permissionRequested;
+    if (oldWidget.scaleFactor != widget.scaleFactor) _scheduleSurfaceSize();
   }
 
   @override
@@ -641,7 +692,7 @@ class _WebviewState extends State<Webview> {
   Widget _buildInner() {
     return NotificationListener<SizeChangedLayoutNotification>(
         onNotification: (notification) {
-          _reportSurfaceSize();
+          _scheduleSurfaceSize();
           return true;
         },
         child: SizeChangedLayoutNotifier(
@@ -727,26 +778,45 @@ class _WebviewState extends State<Webview> {
                     },
                     child: MouseRegion(
                         cursor: _cursor,
-                        child: Texture(
-                          textureId: _controller._textureId,
-                          filterQuality: widget.filterQuality,
-                        )),
+                        child: RepaintBoundary(
+                            key: _textureKey,
+                            child: Texture(
+                              textureId: _controller._textureId,
+                              filterQuality: widget.filterQuality,
+                            ))),
                   )
                 : const SizedBox()));
   }
 
-  void _reportSurfaceSize() async {
+  void _scheduleSurfaceSize() {
+    if (_surfaceReportScheduled) return;
+    _surfaceReportScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _surfaceReportScheduled = false;
+      if (mounted) unawaited(_reportSurfaceSize());
+    });
+  }
+
+  Future<void> _reportSurfaceSize() async {
+    final controller = _controller;
+    await controller.ready;
+    if (!mounted || controller != _controller) return;
     final box = _key.currentContext?.findRenderObject() as RenderBox?;
-    if (box != null) {
-      await _controller.ready;
-      unawaited(_controller._setSize(
-          box.size, widget.scaleFactor ?? window.devicePixelRatio));
-    }
+    if (box == null || !box.hasSize || box.size.isEmpty) return;
+    final size = box.size;
+    final scale = widget.scaleFactor ?? View.of(context).devicePixelRatio;
+    if (size == _reportedSurfaceSize && scale == _reportedScaleFactor) return;
+    _reportedSurfaceSize = size;
+    _reportedScaleFactor = scale;
+    await controller._setSize(size, scale);
   }
 
   @override
   void dispose() {
-    super.dispose();
+    WidgetsBinding.instance.removeObserver(this);
     _cursorSubscription?.cancel();
+    _frameSubscription?.cancel();
+    _controller._permissionRequested = null;
+    super.dispose();
   }
 }

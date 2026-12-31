@@ -125,7 +125,7 @@ class Webview {
 
   bool IsValid() { return is_valid_; }
 
-  void SetSurfaceSize(size_t width, size_t height, float scale_factor);
+  void SetSurfaceSize(double width, double height, float scale_factor);
   void SetCursorPos(double x, double y);
   void SetPointerUpdate(int32_t pointer, WebviewPointerEventKind eventKind,
                         double x, double y, double size, double pressure);

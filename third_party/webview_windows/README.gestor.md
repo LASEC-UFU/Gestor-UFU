@@ -20,3 +20,24 @@ sem rolagem duplicada. Ctrl/Meta continuam no caminho nativo. A implementação
 padrão envia a posição do próprio evento antes do delta, inclusive sem hover.
 O caminho C++ usa `last_cursor_pos_` para atingir o controle sob o cursor.
 O teste do plugin cobre consumo único e a ordem posição/delta no fallback.
+
+Superfície e captura: o widget envia o tamanho após o layout e agrupa pedidos
+no mesmo quadro. Usa o DPI da própria View, acompanha mudanças de escala e
+ignora tamanhos repetidos. A ponte nativa preserva as dimensões fracionárias
+até arredondar para pixels físicos e usa essas mesmas dimensões na superfície,
+nos limites do WebView2 e na recriação do pool de captura. O callback de tamanho
+é registrado independentemente da assinatura do canal de eventos Dart.
+
+Cada quadro capturado notifica o registrador de texturas e o widget Dart. O
+widget invalida somente a pintura da RepaintBoundary da textura e solicita um
+quadro ao Flutter, sem reconstruir a página nem usar um temporizador. Ao trocar
+o controlador, cancela as assinaturas antigas e envia o tamanho para a nova
+superfície. O descarte cancela as assinaturas e a ponte nativa interrompe a
+captura antes de remover a textura.
+
+Os testes de widget cobrem layout, DPI, dimensões fracionárias, supressão de
+redimensionamentos repetidos, pintura sem reconstrução da página e troca e
+descarte do controlador. O ensaio manual
+`test/manual/contas_capture_native_profile.py` observa pixels da seção após
+entrada nativa; `--resize-probe` verifica a largura física de uma barra CSS
+durante oito mudanças de tamanho. Deve ser usado com o host isolado de teste.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.148 — 2026-12-31 — Apresentação nativa da WebView de Contas
+
+- Novos quadros capturados invalidam somente a pintura da textura da WebView, sem reconstruir a página nem manter uma animação periódica.
+- Redimensionamento e DPI usam o layout concluído e as mesmas dimensões físicas na superfície, no WebView2 e no pool de captura, evitando capturas no tamanho anterior.
+- Pedidos de tamanho repetidos são agrupados; troca e descarte do controlador cancelam as assinaturas antigas e atualizam a nova superfície.
+- O pacote Windows é compilado explicitamente com `lib/main.dart` e conferido antes de gerar o MSI: versão do executável, assets de Contas e manifesto com hashes dos binários e identificação do commit.
+- Testes verificam layout, DPI, pintura sem reconstrução, troca de controlador, descarte e entrada de ponteiro. O ensaio nativo com dados sintéticos confirmou 40 cliques e oito redimensionamentos.
+
 ## 1.1.147 — 2026-12-31 — Recolhimento com seleção grande e zoom nativo
 
 - A soma de uma seleção grande deixa de percorrer e interpretar todas as mesclagens em cada mudança de seção. O índice mensal é reaproveitado e os agregados são invalidados por alterações de dados, seleção, área ou visibilidade.
