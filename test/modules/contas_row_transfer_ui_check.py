@@ -11,6 +11,7 @@ with sync_playwright() as p:
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content(html)
     click_action(page, 'new')
+    page.locator('#editMode').click()
     page.evaluate("""()=>{
       book.addPanel('Rendimentos UFU',['Rubrica 1','Rubrica 2'],'#fff','#172033');
       book.addPanel('Receita do Mês',['Remuneração','Outros'],'#fff','#172033');

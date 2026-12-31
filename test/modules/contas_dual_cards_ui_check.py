@@ -9,6 +9,7 @@ with sync_playwright() as p:
     page=browser.new_page(viewport={'width':1500,'height':1000})
     errors=[];page.on('pageerror',lambda e:errors.append(str(e)))
     page.set_content(html);click_action(page, 'new')
+    page.locator('#editMode').click()
     header=page.evaluate("""()=>{window.h=book.addPanel('Despesas do Mês',['Crédito','Débito'],'#000000','#ffffff');book.edit(h+1,5,-30);book.edit(h+2,5,-40);render();return h;}""")
     def cell(r,c):return page.locator(f'#grid [data-r="{r}"][data-c="{c}"]')
     def menu():cell(header,3).click(button='right')

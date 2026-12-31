@@ -70,6 +70,7 @@ with sync_playwright() as p:
     assert page.evaluate('rowWindow===null')
     page.evaluate('book.toggle(4);render(true)')
     assert page.evaluate('rowWindow!==null')
+    page.locator('#editMode').click()
     # Drag a mounted row far down the sheet, then undo the complete transfer.
     page.evaluate('revealCell(220,3)')
     before_drag = page.evaluate('JSON.stringify(book.data.sheets)')

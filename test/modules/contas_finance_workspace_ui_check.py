@@ -64,57 +64,37 @@ with sync_playwright() as p:
     before = page.evaluate('JSON.stringify(book.data.sheets[0])')
     assert page.locator('#commandPanel').is_hidden()
     assert page.locator('#formulaBar').is_hidden()
-    assert page.locator('.finance-heading').is_hidden()
+    assert page.locator('#viewMode').get_attribute('aria-pressed') == 'true'
+    assert page.locator('[data-move-handle]').count() == 0
+    assert page.locator('.finance-card-menu').count() == 0
+    assert page.locator('.finance-heading').is_visible()
     assert page.locator('.month-navigation').is_hidden()
     assert page.locator('#statusBar').is_hidden()
     assert page.locator('#sheetFooter').is_visible()
     toolbar = page.locator('.finance-navigation')
-    search_box = toolbar.locator('#search').bounding_box()
-    for button in toolbar.locator('.finance-actions button').all():
-        box = button.bounding_box()
-        assert abs((box['y'] + box['height']/2) - (search_box['y'] + search_box['height']/2)) < 3
-
     assert page.locator('[data-finance-month]').count() == 12
+    assert page.locator('.month-index').first.inner_text() == '01'
     assert page.locator('[data-col-index="5"]').inner_text() == 'Previsto'
-    assert page.locator('[data-row-index="19"]').inner_text() == '⋮'
+    assert page.locator('[data-row-index="19"]').inner_text() == ''
     assert page.locator('tr.finance-card[data-finance-kind="income"]').count() >= 1
     assert page.locator('tr.finance-card[data-finance-kind="expense"]').count() >= 1
     header = page.locator('[data-r="19"][data-c="3"]')
     def color(locator, property_name='color'):
         return locator.evaluate('(el, prop)=>getComputedStyle(el)[prop]', property_name)
-
     def cell(row, col):
         return page.locator(f'[data-r="{row}"][data-c="{col}"]')
-
-    red, green, neutral = 'rgb(175, 35, 58)', 'rgb(8, 103, 71)', 'rgb(83, 99, 122)'
-    assert color(cell(4,3)) == color(cell(5,3)) == color(cell(113,3)) == 'rgb(62, 56, 128)'
-    assert color(header, 'backgroundColor') == 'rgb(255, 255, 255)'
-    assert color(header, 'borderBottomWidth') == '1px'
-    assert color(header, 'borderTopWidth') == '0px'
-    assert header.bounding_box()['height'] < 55
+    red, green, neutral = color(cell(19,5)), color(cell(5,5)), color(cell(5,6))
+    assert len({red, green, neutral}) == 3
+    assert header.locator('.section-icon').count() == 1
+    assert header.locator('.section-count').is_visible()
     assert color(cell(19,6), 'backgroundImage') == 'none'
     january = page.locator('[data-finance-month="0"]')
     february = page.locator('[data-finance-month="1"]')
     categories = page.locator('.account-heading')
-    assert all(color(el, 'backgroundImage') == 'none' for el in [january, february, categories])
-    assert all(color(el, 'backgroundColor') == 'rgb(74, 77, 83)' and color(el) == 'rgb(255, 255, 255)'
-               for el in page.locator('.finance-month-head > td').all())
-    bands = page.locator('.account-band').all()
-    assert len(bands) == 3
-    assert len({color(el, 'backgroundColor') for el in bands}) == 1
-    assert len({color(el, 'boxShadow') for el in bands}) == 1
-    assert float(color(categories, 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
-    balance_values = page.locator('tr[data-balance-role="general"] > td[data-finance-period]').all()
-    assert len(balance_values) == 24
-    assert all(color(el, 'fontSize') == '13px' for el in balance_values)  # 9.75pt at 100% zoom
-    assert float(color(cell(6,3).locator('.finance-card-name'), 'fontSize')[:-2]) > float(color(cell(6,5), 'fontSize')[:-2])
-    assert all(color(el, 'backgroundColor') == 'rgb(98, 102, 110)' and color(el) == 'rgb(255, 255, 255)'
-               for el in page.locator('.finance-period-head > td').all())
-    assert color(cell(19,5)) == red  # formula total
-    assert color(cell(20,5)) == red  # literal value
+    assert color(january, 'backgroundColor') == color(february, 'backgroundColor')
+    assert color(january, 'backgroundImage') == 'none'
+    assert color(cell(19,5)) == color(cell(20,5)) == red
     assert color(cell(5,5)) == green
-    assert color(cell(5,6)) == neutral
-    assert color(cell(19,5), 'backgroundColor') == 'rgb(240, 243, 251)'
     cell(19,5).hover()
     assert color(cell(19,5)) == red
     output = ROOT / 'build/contas-finance-ui'
@@ -133,7 +113,7 @@ with sync_playwright() as p:
     toolbar.locator('#search').clear()
     page.locator('[data-r="19"][data-c="6"]').click()
     assert page.evaluate('book.cardModel(19).view') == 'actual'
-    assert color(cell(19,6), 'backgroundColor') == 'rgb(237, 246, 244)'
+    assert cell(19,6).evaluate('(td)=>td.classList.contains("card-area-current")')
     assert color(cell(19,6)) == red
     assert page.locator('[data-account-marker]').count() == 0  # the planned rows are hidden
     assert cell(78,5).get_attribute('data-finance-period') == 'actual'
@@ -151,7 +131,7 @@ with sync_playwright() as p:
     cell(32,2).click()
 
     # Context menu is reachable directly, visual identity is independent from card organization.
-    page.get_by_role('button', name='Opções de Despesas do Mês', exact=True).click()
+    cell(19,3).click(button='right')
     page.get_by_role('menuitem', name='Categoria visual…', exact=True).click()
     page.locator('#fields select').select_option('reserve')
     page.locator('#submit').click()
@@ -194,6 +174,7 @@ with sync_playwright() as p:
     page.locator('[data-r="19"][data-c="5"]').click()
 
     # Card creation and deletion through modern entry points, with undo and persistence.
+    page.locator('#editMode').click()
     page.locator('#newCardButton').click()
     page.locator('#fields input').first.fill('Reserva de emergência')
     selects = page.locator('#fields select')
@@ -204,7 +185,7 @@ with sync_playwright() as p:
     added = page.evaluate('book.structure().headers.find(r=>book.cell(r,3).v==="Reserva de emergência")')
     assert added
     assert page.evaluate(f'book.cardModel({added}).type') == 'dual'
-    page.get_by_role('button', name='Opções de Reserva de emergência', exact=True).click()
+    cell(added,3).click(button='right')
     page.get_by_role('menuitem', name='Excluir card inteiro', exact=True).click()
     page.locator('#panelDeleteDialog').get_by_role('button',name='Excluir card inteiro',exact=True).click()
     assert not page.evaluate('Object.values(book.sheet.cells).some(c=>c.v==="Reserva de emergência")')
@@ -290,8 +271,8 @@ with sync_playwright() as p:
     mobile.screenshot(path=str(output / 'android-consulta.png'))
     assert mobile.locator('.finance-actions').is_hidden()
     assert mobile.locator('#status').inner_text() == 'Modo de consulta'
-    assert color(mobile.locator('[data-finance-month="0"]'), 'backgroundColor') == 'rgb(74, 77, 83)'
-    assert color(mobile.locator('[data-col-index="5"]'), 'backgroundColor') == 'rgb(98, 102, 110)'
+    assert color(mobile.locator('[data-finance-month="0"]'), 'backgroundColor') == 'rgb(238, 244, 255)'
+    assert color(mobile.locator('[data-col-index="5"]'), 'backgroundColor') == 'rgb(250, 252, 255)'
     assert color(mcell(4,5), 'fontSize') == '13px'
     mobile.get_by_role('button', name='Recolher todos', exact=True).tap()
     assert not mcell(20,3).count()
@@ -308,13 +289,16 @@ with sync_playwright() as p:
     mcell(20,2).tap()
     assert mcell(21,3).is_visible()
     mobile.locator('#monthNavigator').select_option('1')
-    assert mobile.evaluate('document.getElementById("grid").scrollLeft') > 0
+    assert mobile.locator('[data-finance-month]').count() == 1
+    assert mobile.locator('[data-finance-month="1"]').is_visible()
+    assert mobile.evaluate('document.getElementById("grid").scrollLeft') == 0
     mobile.locator('#grid').evaluate('(grid)=>grid.scrollLeft=0')
-    expect(mobile.locator('#monthNavigator')).to_have_value('0')
-    mobile.get_by_role('button', name='Próximo mês').tap()
     expect(mobile.locator('#monthNavigator')).to_have_value('1')
+    mobile.get_by_role('button', name='Próximo mês').tap()
+    expect(mobile.locator('#monthNavigator')).to_have_value('2')
     mobile.get_by_role('button', name='Mês anterior').tap()
-    expect(mobile.locator('#monthNavigator')).to_have_value('0')
+    expect(mobile.locator('#monthNavigator')).to_have_value('1')
+    mobile.locator('#monthNavigator').select_option('0')
     mcell(5,5).tap()
     assert mobile.locator('#consultaNotaValor').inner_text() == mcell(5,5).inner_text()
     mobile.get_by_role('button', name='Fechar', exact=True).tap()

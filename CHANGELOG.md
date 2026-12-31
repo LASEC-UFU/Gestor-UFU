@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.140 — 2026-12-31 — Interface de Contas pessoais
+
+- Cards com cabeçalhos azuis, símbolos de categoria e contagem de itens.
+- Cabeçalho financeiro integrado ao Gestor e identificação visual de cada mês.
+- Modos Visualização e Edição separam os dados da organização estrutural.
+- Menus de contexto com ícones, F2, acesso por teclado e alternativa para toque.
+- Expansão reutiliza a tabela e as linhas, preservando rascunhos de edição.
+- Desktop mantém os meses lado a lado; consulta Android mostra um mês por vez.
+- Novos testes de interface, modos, cabeçalhos, clipboard e preservação da hierarquia.
+
 ## 1.1.139 — 2026-12-26 — Acesso e navegação no Android
 
 - Login local por senha, com impressão digital opcional e bloqueio ao sair do app.
