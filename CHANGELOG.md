@@ -6,6 +6,7 @@
 - Redimensionamento e DPI usam o layout concluído e as mesmas dimensões físicas na superfície, no WebView2 e no pool de captura, evitando capturas no tamanho anterior.
 - Pedidos de tamanho repetidos são agrupados; troca e descarte do controlador cancelam as assinaturas antigas e atualizam a nova superfície.
 - O pacote Windows é compilado explicitamente com `lib/main.dart` e conferido antes de gerar o MSI: versão do executável, assets de Contas e manifesto com hashes dos binários e identificação do commit.
+- `ProductVersion` mantém o formato numérico aceito pelo atualizador anterior; o número de compilação fica em `FileVersion`, nos campos numéricos e no manifesto.
 - Testes verificam layout, DPI, pintura sem reconstrução, troca de controlador, descarte e entrada de ponteiro. O ensaio nativo com dados sintéticos confirmou 40 cliques e oito redimensionamentos.
 
 ## 1.1.147 — 2026-12-31 — Recolhimento com seleção grande e zoom nativo

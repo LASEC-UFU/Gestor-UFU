@@ -469,10 +469,11 @@ Oito mudanças de tamanho preservaram uma barra de 100 px CSS em 125 pixels
 físicos, no monitor com escala de 125%. O teste mede uma amostra de pixels da
 seção; não é uma garantia de latência de todos os serviços da instalação.
 
-O modo `--synthetic` cria somente dados em memória. Para a página real, o host
-também precisa de `LOCALAPPDATA` apontando para uma pasta temporária própria,
-pois o bootstrap de Contas procura uma carga pendente nesse diretório. Não use
-o diretório de dados da instalação no ensaio. O profiler falha se um clique não
+O modo `--synthetic` cria somente dados em memória. O host aponta o bootstrap
+e o arquivo visual para uma pasta temporária própria, usando preferências
+simuladas. `LOCALAPPDATA` também deve apontar para uma pasta temporária quando
+o ensaio exercitar outros serviços da janela principal. Não use o diretório
+de dados da instalação no ensaio. O profiler falha se um clique não
 alternar uma vez, os pixels não mudarem ou o tamanho físico não estabilizar.
 
 ```text
@@ -498,3 +499,27 @@ de tamanho que levaram 2,6 e 4,6 segundos na amostragem; a reconstrução local
 ficou entre 0,2 e 0,5 segundo nas oito mudanças. Isso reproduz uma diferença
 na estabilização da captura, mas não atribui toda diferença de interação ao
 compilador. A validação da correção precisa também do binário produzido no CI.
+
+O host Release corrigido foi compilado pelo GitHub, baixado e conferido pelos
+hashes do artefato e de seus arquivos. Usando a cópia em memória da planilha
+real, 40/40 cliques alternaram a seção e mudaram os pixels observados: mediana
+120,9 ms e máximo 201 ms. Os oito redimensionamentos estabilizaram a largura
+física esperada. O pacote de produção do mesmo CI também foi baixado e teve
+todos os arquivos do manifesto conferidos. Tanto a DLL quanto o `app.so`
+incluíam o novo evento de quadro; a trava de instância única estava presente
+no executável de produção e ausente somente no host de diagnóstico.
+
+Controles posteriores com a DLL antiga também responderam rapidamente.
+Um ensaio adicional iniciou os módulos da janela principal com dados em
+memória, caminhos temporários e sincronização externa desativada. O código
+Dart original da WebView da v1.1.147 e a DLL publicada foram executados em
+Release, sem depurador do navegador, por 100 alternâncias. A pausa longa
+relatada não foi reproduzida nesse cenário. Os atrasos intermitentes vistos
+ao redimensionar não demonstram uma causa única para lentidão ao expandir e
+recolher. A condição específica da instalação ainda precisa ser reproduzida.
+
+O `ProductVersion` do executável permanece numérico (`1.1.148`), pois o
+auxiliar das versões anteriores usa o parser de versões do Windows. O
+`FileVersion` conserva `1.1.148+149`, e os campos numéricos e o manifesto
+registram a compilação 149. Essa separação evita falha na conferência feita
+pelo atualizador já instalado.
