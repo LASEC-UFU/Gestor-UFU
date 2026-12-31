@@ -29,11 +29,15 @@ O perfil também identificou custo de layout e pintura de linhas fora da tela.
   endereços; não percorre toda a grade para selecionar uma célula.
 - O editor se desloca horizontalmente por transformação, sem mudar sua margem
   em cada quadro. Rolagem vertical não recalcula suas colunas ou largura.
-- A partir de 120 linhas visíveis, somente a janela próxima ao viewport fica
-  montada. Os nós completos continuam em memória, preservando seleção,
-  clipboard e formatação. Espaçadores mantêm alturas e a barra de rolagem.
-- As alturas reais são medidas; fontes e textos com quebra são respeitados.
-  Alterar formatação mede novamente as linhas. Mesclagens verticais sobrepostas
+- A partir de 120 linhas visíveis ou 1.000 células, somente a janela próxima
+  ao viewport fica montada. As linhas são criadas sob demanda e os nós já
+  visitados são reutilizados, preservando seleção, clipboard e formatação.
+  Espaçadores representam as linhas que estão fora da tela.
+- As alturas reais são medidas ao materializar as linhas. As demais usam a
+  altura configurada e a altura padrão medida na janela. Fontes e textos com
+  quebra são respeitados; linhas especiais ainda não visitadas podem ajustar
+  a altura total quando forem medidas. Alterar formatação invalida somente
+  as alturas afetadas, sem montar a planilha inteira. Mesclagens verticais sobrepostas
   formam blocos montados por inteiro, preservando a geometria do `rowSpan`.
 - Linhas congeladas e editor aberto ficam montados. Rolar não desconecta o
   campo em edição, não perde foco e não grava rascunhos. Um buffer evita
@@ -55,6 +59,7 @@ python test/modules/contas_row_window_ui_check.py
 python test/modules/contas_scroll_ui_check.py
 python test/modules/contas_native_scroll_ui_check.py
 python test/modules/contas_selection_ui_check.py
+python test/modules/contas_expansion_ui_check.py
 python test/modules/contas_cells_ui_check.py
 python test/modules/contas_row_transfer_ui_check.py
 python test/modules/contas_unified_editor_ui_check.py
@@ -144,3 +149,49 @@ e o perfil em `build/contas-selection-atual.json`. O segundo argumento opcional
 aceita uma cópia anterior do editor para comparar a mesma massa sintética.
 Os testes funcionais verificam as invariantes sem limites de tempo dependentes
 do hardware. A medição de navegador não equivale a um ensaio físico do WebView.
+
+## Expansão e recolhimento das seções
+
+O perfil identificou trabalho desnecessário em `render(true)`: reconstrução
+do cabeçalho e dos índices de mesclagens, leitura das células de todas as
+linhas reutilizadas e criação das linhas fora da tela na primeira expansão.
+As animações de opacidade em várias linhas também aumentavam o trabalho de
+pintura durante a abertura.
+
+Mudanças de visibilidade agora preservam o cabeçalho, a tabela, os índices
+por linha e as mesclagens. O layout mensal tem cache separado dos nós, para
+não recalcular os spans de contas ainda não materializadas. Trocar a área
+de um card duplo invalida esse cache; alterações de dados e estrutura refazem
+os índices. A pintura de seleção e clipboard consulta os nós existentes e
+acompanha a materialização ao rolar. Linhas ocultas continuam inacessíveis
+pelo índice visível.
+
+A navegação pelas setas usa as linhas, colunas e mesclagens já indexadas.
+O posicionamento das anotações consulta somente mesclagens verticais, sem
+analisar novamente todas as mesclagens horizontais de cada conta. Formatar
+um intervalo atualiza os nós existentes e mede as alturas afetadas conforme
+necessário, sem criar todas as linhas da planilha.
+
+Comparação sequencial em Edge headless, na mesma máquina, com 12 meses,
+fórmulas, anotações e mesclagens. Primeira abertura medida uma vez por caso;
+expansão e recolhimento seguintes mostram a mediana de quatro operações:
+
+| Contas | Primeira abertura antes → depois | Expandir antes → depois | Recolher antes → depois |
+| ---: | ---: | ---: | ---: |
+| 80 | 227 → 86 ms | 74 → 5 ms | 11 → 4 ms |
+| 600 | 1.121 → 112 ms | 92 → 8 ms | 19 → 6 ms |
+| 2.000 | 1.483 → 129 ms | 188 → 15 ms | 24 → 7 ms |
+
+O tempo mediano até o próximo quadro, incluindo o trabalho síncrono da
+operação, caiu de 108 para 51 ms no caso de 600 contas e de 152 para 39 ms
+no caso de 2.000. Esses resultados não representam uma garantia de 60 fps
+nem uma medição física do WebView do aplicativo.
+
+`python test/modules/contas_expansion_performance.py atual` grava tempos e
+amostras de CPU em `build/contas-expansion-atual.json`. Um segundo argumento
+aceita uma cópia anterior do editor. O teste funcional de expansão verifica
+limites de criação de nós, reaproveitamento dos cabeçalhos e índices,
+seleção/cópia de intervalos grandes, carregamento do destino de rolagem,
+formatação sem materializar toda a planilha e preservação de rascunhos.
+Os testes de janela, modos e cards duplos cobrem subseções, áreas, mesclagens,
+congelamento, arraste/desfazer e consulta mensal no Android.

@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.143 — 2026-12-31 — Expansão ágil de Contas pessoais
+
+- Expansão e recolhimento reutilizam a tabela, os cabeçalhos e os índices das células e mesclagens.
+- Linhas fora da tela são criadas sob demanda, reduzindo o custo da primeira abertura de seções grandes.
+- Layout mensal e spans são reaproveitados, incluindo contas ainda não materializadas.
+- Seleção, clipboard e formatação de intervalos grandes preservam o carregamento sob demanda.
+- Navegação pelas setas e posicionamento das anotações usam os índices existentes.
+- Medição de alturas atualiza somente as linhas necessárias, preservando rascunhos, congelamento e mesclagens.
+- Novos testes de expansão e benchmark sintético reproduzível, com validação funcional incluída no CI.
+
 ## 1.1.142 — 2026-12-31 — Rolagem e seleção ágil em Contas pessoais
 
 - Botão no cabeçalho para mostrar ou recolher a barra de ações sem reconstruir a tabela.

@@ -28,7 +28,7 @@ with sync_playwright() as p:
     page.evaluate("""()=>{window.saveCount=0;window.chrome={webview:{postMessage(m){if(m.type==='save')saveCount++;}}};window.topHeight=document.getElementById('grid').scrollHeight;}""")
     # Scrollbar jump renders the destination without changing the overall height.
     page.evaluate("const g=document.getElementById('grid');g.scrollTop=g.scrollHeight")
-    page.wait_for_function("()=>gridRowHeaders.get(240).isConnected")
+    page.wait_for_function("()=>gridRowHeaders.get(240)?.isConnected")
     assert page.evaluate("document.getElementById('grid').scrollHeight===topHeight")
     assert page.locator('#grid td[data-r]').count() < 2000
     assert page.evaluate('gridRowHeaders.get(4).isConnected')  # Frozen row stays mounted.
@@ -47,7 +47,7 @@ with sync_playwright() as p:
     field = page.locator('[data-note-field=value]').first
     field.fill('-123,45')
     page.evaluate("window.draftInput=document.activeElement;window.saveCount=0;document.getElementById('grid').scrollTop=6000")
-    page.wait_for_function('()=>gridRowHeaders.get(180).isConnected')
+    page.wait_for_function('()=>gridRowHeaders.get(180)?.isConnected')
     assert field.input_value() == '-123,45'
     assert page.evaluate('document.activeElement===draftInput && draftInput.isConnected')
     assert page.evaluate('saveCount') == 0
@@ -100,7 +100,7 @@ with sync_playwright() as p:
     snapshot = mobile.evaluate('JSON.stringify(book.data)')
     assert mobile.evaluate('rowWindow!==null')
     mobile.evaluate("const g=document.getElementById('grid');g.scrollTop=g.scrollHeight")
-    mobile.wait_for_function('()=>gridRowHeaders.get(240).isConnected')
+    mobile.wait_for_function('()=>gridRowHeaders.get(240)?.isConnected')
     mobile.locator('#monthNavigator').select_option('11')
     assert mobile.locator('#monthNavigator').input_value() == '11'
     assert mobile.evaluate('JSON.stringify(book.data)') == snapshot
