@@ -164,7 +164,7 @@ with sync_playwright() as p:
     panel.get_by_role('button',name='Cor do texto',exact=True).click()
     page.locator('#colorPalette [data-color="#0070c0"]').click()
     alignment.get_by_role('radio',name='Centralizado').locator('..').click()
-    assert field.evaluate('(node)=>getComputedStyle(node).textAlign')=='center'
+    assert field.evaluate('(node)=>getComputedStyle(node).textAlign')=='left'
     assert field.evaluate('(node)=>getComputedStyle(node).color')=='rgb(0, 112, 192)'
     assert panel.locator('[data-note-field=raw]').evaluate('(node)=>getComputedStyle(node).color')=='rgb(0, 112, 192)'
     assert balance.evaluate('(node)=>getComputedStyle(node).color')=='rgb(62, 56, 128)'

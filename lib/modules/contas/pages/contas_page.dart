@@ -5,6 +5,7 @@ import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
+import 'package:package_info_plus/package_info_plus.dart';
 import 'package:webview_windows/webview_windows.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
 import 'package:gestor_ufu/platform/shell/module_scaffold.dart';
@@ -15,6 +16,7 @@ import '../data/contas_bootstrap.dart';
 import '../application/contas_commands.dart';
 import '../application/contas_panel_document.dart';
 import '../application/contas_cell_clipboard.dart';
+import '../application/contas_view_state.dart';
 import '../widgets/contas_pointer_bridge.dart';
 import '../widgets/contas_header_controls.dart';
 
@@ -30,6 +32,8 @@ class _ContasPageState extends State<ContasPage> {
   StreamSubscription<dynamic>? messages;
   Future<void> writing = Future.value();
   Future<void> clipboardAccess = Future.value();
+  Object? savedViews;
+  final viewStore = ContasViewStore();
   bool initialized = false;
   bool structureEditing = false;
   bool workspaceActionsVisible = true;
@@ -167,6 +171,10 @@ class _ContasPageState extends State<ContasPage> {
             setState(() => structureEditing = editing);
           }
         case 'ready':
+          final info = await PackageInfo.fromPlatform();
+          await _script(
+            'window.setContasAppVersion?.(${jsonEncode(info.version)},${jsonEncode(info.buildNumber)})',
+          );
           await _script(
             'window.contasNativePointerBridge = true; window.contasNativeClipboardBridge = true',
           );
@@ -175,6 +183,8 @@ class _ContasPageState extends State<ContasPage> {
             read: () => widget.store.readJson(contasStorageKey),
             save: (data) => widget.store.writeJson(contasStorageKey, data),
           );
+          savedViews = await viewStore.read();
+          ContasViewState.apply(saved, savedViews);
           if (saved != null) await _script('loadBook(${jsonEncode(saved)})');
         case 'clipboardWrite':
           final text = (event['data'] as Map?)?['text'];
@@ -200,13 +210,23 @@ class _ContasPageState extends State<ContasPage> {
             );
           });
           await clipboardAccess;
+        case 'saveView':
+          final change = event['data'];
+          writing = writing.catchError((Object _) {}).then((_) async {
+            final next = ContasViewState.update(savedViews, change);
+            await viewStore.write(next);
+            savedViews = next;
+          });
+          await writing;
         case 'save':
           // Each WebView message is already an isolated decoded snapshot.
           // Avoid encoding and decoding the whole workbook again on the UI thread.
           final data = event['data'];
-          writing = writing
-              .catchError((Object _) {})
-              .then((_) => widget.store.writeJson(contasStorageKey, data));
+          writing = writing.catchError((Object _) {}).then((_) async {
+            await widget.store.writeJson(contasStorageKey, data);
+            await viewStore.clear();
+            savedViews = null;
+          });
           await writing;
           await _script('window.saved()');
         case 'import':
@@ -240,6 +260,8 @@ class _ContasPageState extends State<ContasPage> {
           final data = await ContasImport.read(path);
           await writing.catchError((Object _) {});
           await widget.store.writeJson(contasStorageKey, data);
+          await viewStore.clear();
+          savedViews = null;
           await _script('loadBook(${jsonEncode(data)})');
         case 'export':
           if (event['data'] == null) {

@@ -195,3 +195,44 @@ seleção/cópia de intervalos grandes, carregamento do destino de rolagem,
 formatação sem materializar toda a planilha e preservação de rascunhos.
 Os testes de janela, modos e cards duplos cobrem subseções, áreas, mesclagens,
 congelamento, arraste/desfazer e consulta mensal no Android.
+
+## Pausas após ciclos repetidos e salvamento nativo
+
+A comparação anterior de expansão media principalmente `render(true)` em
+navegador, sem reproduzir o custo do salvamento posterior no Windows. Isso
+deixou um gargalo relevante fora da medição: 200 ms após cada mudança de
+visualização, o editor enviava **toda a pasta** pela ponte WebView.
+
+Com quatro abas anuais, 300 contas por aba e 30 itens de anotação por célula,
+o payload sintético tinha aproximadamente 19 MB. Codificar e decodificar
+essa mensagem no teste levou de 110 a 177 ms por ciclo. Além disso, a versão
+local de `shared_preferences_windows` regrava seu arquivo completo com
+`writeAsStringSync`, mesmo quando apenas uma chave pequena muda.
+
+Expandir/recolher e alternar a área de um card agora enviam `saveView`: nome
+da aba, identificação dos cabeçalhos, linhas recolhidas e área dos cards
+duplos. A mesma massa produz mensagens de aproximadamente 100 bytes,
+medidas entre 0 e 0,2 ms na serialização do teste. O armazenamento usa
+`contas-view.json` na pasta local de suporte do aplicativo, com escrita
+assíncrona em arquivo temporário e substituição do destino. Não passa pelo
+arquivo de preferências financeiras do Windows.
+
+As preferências locais são restauradas somente quando as posições, os nomes
+e os IDs dos cabeçalhos correspondem ao arquivo carregado. Não contêm valores,
+fórmulas ou anotações. Um salvamento de dados incorpora a visualização atual
+na pasta financeira e remove esse estado separado. A consulta usa a mesma
+restauração, sem regravar o cadastro. As mudanças ficam na fila de gravação
+existente, preservando a ordem entre edições e preferências.
+
+`python test/modules/contas_cumulative_performance.py atual` reproduz pausas
+entre os cliques para incluir o timer de salvamento e registra cada mensagem.
+O teste `contas_view_state_ui_check.py` executa 13 cliques reais com espera
+posterior e exige mensagens pequenas de visualização. Os testes Dart verificam
+12 gravações sucessivas do arquivo separado, preservação do arquivo financeiro,
+restauração, rejeição de preferências antigas e consulta sem escrita. O teste
+de serialização não substitui uma medição física de quadros no Windows.
+
+Os controles de alinhamento usam os mesmos botões na barra de ações ou no
+inspetor, conforme o painel aberto. O alinhamento afeta a célula; a prévia e
+os campos de anotações permanecem à esquerda. O rodapé do editor nativo mostra
+a versão e o número de compilação fornecidos pelo aplicativo em execução.

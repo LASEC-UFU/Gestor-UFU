@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.1.144 — 2026-12-31 — Salvamento leve de visualização e alinhamento
+
+- Expandir/recolher e alternar áreas de cards enviam apenas o estado visual, sem serializar a pasta financeira inteira.
+- Preferências de visualização ficam em um arquivo local pequeno com gravação assíncrona, evitando a regravação síncrona das preferências financeiras do Windows.
+- Cabeçalhos alterados ou reordenados invalidam preferências antigas; valores, fórmulas, estilos e anotações não são alterados pela restauração visual.
+- Botões de alinhamento esquerda/centro/direita acessíveis na barra de ações e no inspetor.
+- Anotações e campos de anotações alinhados à esquerda, independentemente do alinhamento da célula.
+- Versão e número de compilação visíveis no rodapé de Contas pessoais.
+- Testes de ciclos repetidos incluindo salvamento, armazenamento separado, consulta e alinhamentos.
+
 ## 1.1.143 — 2026-12-31 — Expansão ágil de Contas pessoais
 
 - Expansão e recolhimento reutilizam a tabela, os cabeçalhos e os índices das células e mesclagens.
