@@ -558,7 +558,18 @@ const host=(type,data)=>{if(!consultation)window.chrome?.webview?.postMessage({t
 let retainedViewEditor=null;
 let selectionActiveRow=null;
 let clipboardPaintBlock=null,clipboardPaintCut=false,clipboardPaintCells=null;
-let rowDomCache=new Map(),gridCells=new Map(),gridRowHeaders=new Map(),gridColumnHeaders=new Map(),selectionPaint=new Set(),rowPaint=new Set(),clipboardPaint=new Set();
+// Visibility changes replace row indexes, never copy every cell in a section.
+class RowDomCache extends Map {
+ get(row){let node=super.get(row);if(!node&&this.create&&renderedRowNumbers.has(row)){node=this.create(row);super.set(row,node);}return node;}
+ peek(row){return super.get(row);}
+}
+class GridCellIndex {
+ constructor(){this.rows=new Map();}
+ peek(address){const row=Number(address.match(/\d+$/)?.[0]);return renderedVisibleRows.has(row)?this.rows.get(row)?.get(address):undefined;}
+ get(address){const row=Number(address.match(/\d+$/)?.[0]);if(!renderedVisibleRows.has(row))return undefined;if(!this.rows.has(row))rowDomCache.get(row);return this.rows.get(row)?.get(address);}
+ has(address){return this.get(address)!==undefined;}
+}
+let rowDomCache=new RowDomCache(),gridCells=new GridCellIndex(),gridRowHeaders=new Map(),gridColumnHeaders=new Map(),selectionPaint=new Set(),rowPaint=new Set(),clipboardPaint=new Set();
 const routineStatus=new Set(['Pronto','Salvando…','Alterações salvas','Pasta carregada','Modo de consulta']);
 let statusTimer;
 function status(text){
@@ -714,7 +725,7 @@ function paintCellStyle(td,r,c,scale=sheetZoom()/100){
  td.style.setProperty('--cell-text-color',style.fg||'');
  if(c===3)td.style.setProperty('--finance-align',cell.custom?.align||'left');
 }
-function mutate(action,formatOnly=false,throwOnError=false){try{book.checkpoint();const changed=action();notesRevision++;if(formatOnly){const rows=new Set();for(const key of changed){const[r,c]=Contas.coord(key);rows.add(r);const td=gridCells.get(key);if(td)paintCellStyle(td,r,c);}for(const r of rows){rowDomCache.delete(r);const tr=gridRowHeaders.get(r)?.parentElement;if(tr)rowDomCache.set(r,tr);}select(...selection,true,true);if(rowWindow)setupRowWindow(rowWindow.table,true);}else{book.reset();render();}persist();return true;}catch(e){book.undo();render();if(throwOnError)throw e;fail(e);return false;}}
+function mutate(action,formatOnly=false,throwOnError=false){try{book.checkpoint();const changed=action();notesRevision++;if(formatOnly){const rows=new Set();for(const key of changed){const[r,c]=Contas.coord(key);rows.add(r);const td=gridCells.peek(key);if(td)paintCellStyle(td,r,c);}for(const r of rows){const tr=rowDomCache.peek(r);if(tr){measuredRowHeights.delete(tr);dirtyRowHeights.add(tr);}}select(...selection,true,true);if(rowWindow)setupRowWindow(rowWindow.table);}else{book.reset();render();}persist();return true;}catch(e){book.undo();render();if(throwOnError)throw e;fail(e);return false;}}
 // Cell detail rows are only a view: no physical spreadsheet rows are inserted.
 function draftFingerprint(state){return JSON.stringify([state.content,state.override,state.textStyle,state.lines.map(line=>[line.structured,line.raw,line.value,line.description,line.installment,line.total])]);}
 const minCellFontSize=6,maxCellFontSize=72;
@@ -758,7 +769,7 @@ function settleCellNotes(next){
  };footer.appendChild(button);}
  modal.append(title,text,footer);modal.showModal();
 }
-function inlineNotesRow(){let after=cellNotes?.r,previous;do{previous=after;for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(a[0]<=after&&b[0]>after)after=b[0];}}while(previous!==after);return after;}
+function inlineNotesRow(){let after=cellNotes?.r,previous;do{previous=after;for(const[a,b]of renderedVerticalMerges)if(a[0]<=after&&b[0]>after)after=b[0];}while(previous!==after);return after;}
 function renderCellEditor(){
  if(cellNotes)ensureRenderedRow(inlineNotesRow());
  retainedViewEditor=null;
@@ -1055,8 +1066,7 @@ document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-men
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanelRowMenu();});
 function changeView(action){
  const focused=document.activeElement,editor=$('grid').querySelector('.cell-notes-detail');
- const previousRows=new Set(renderedRows);rowSelection=null;action();render(true);
- if(!matchMedia('(prefers-reduced-motion: reduce)').matches){let animated=0;for(const row of renderedRows)if(!previousRows.has(row)){const tr=rowDomCache.get(row);if(tr?.isConnected&&animated++<32)tr.animate([{opacity:.25},{opacity:1}],{duration:120,easing:'ease-out'});}}
+ rowSelection=null;action();render(true);
  if(focused?.isConnected&&editor?.contains(focused))focused.focus({preventScroll:true});
  clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(()=>persist(),200);
 }
@@ -1139,14 +1149,14 @@ function mark(){
  const top=Math.min(selection[0],anchor[0]),bottom=Math.max(selection[0],anchor[0]),left=Math.min(selection[1],anchor[1]),right=Math.max(selection[1],anchor[1]),cols=columnSelection?.sheet===book.sheet.name?new Set(columnSelection.columns):null;
  const columns=cols?[...cols]:renderedColumns.filter(c=>c>=left&&c<=right),next=new Set();
  const rows=top===bottom?[top]:renderedRows.filter(row=>row>=top&&row<=bottom);
- for(const r of rows)for(const c of columns){const td=gridCells.get(Contas.ref(r,c));if(td)next.add(td);}
+ for(const r of rows)for(const c of columns){const td=gridCells.peek(Contas.ref(r,c));if(td)next.add(td);}
  for(const td of selectionPaint)if(!next.has(td))td.classList.remove('selected','inrange');
  for(const td of next){const active=Number(td.dataset.r)===selection[0]&&Number(td.dataset.c)===selection[1],inRange=!active;
   if(td.classList.contains('selected')!==active)td.classList.toggle('selected',active);
   if(td.classList.contains('inrange')!==inRange)td.classList.toggle('inrange',inRange);
  }
  selectionPaint=next;
- const activeRow=gridCells.get(Contas.ref(...selection))?.parentElement||null;
+ const activeRow=gridCells.peek(Contas.ref(...selection))?.parentElement||null;
  if(selectionActiveRow!==activeRow){selectionActiveRow?.classList.remove('selection-active');activeRow?.classList.add('selection-active');selectionActiveRow=activeRow;}
  const nextRows=new Set();
  if(rowSelection?.sheet===book.sheet.name)for(const[r,td]of gridRowHeaders)if(r>=rowSelection.first&&r<=rowSelection.last)for(const cell of td.parentElement.cells)nextRows.add(cell);
@@ -1172,11 +1182,25 @@ function applyAmountSign(element,value){
 }
 const financialHeader=Object.freeze({month:64,period:31});
 function financialHeaderHeight(scale=sheetZoom()/100){return (financialHeader.month+financialHeader.period)*scale;}
-let renderedColumns=[],renderedRows=[],renderedVisibleRows=new Set(),renderedMergeRanges=new Map(),renderedVerticalMerges=[];
-// Keep complete row nodes for editing/copying, but mount only a viewport window.
+let renderedColumns=[],renderedRows=[],renderedRowNumbers=new Set(),renderedVisibleRows=new Set(),renderedMergeRanges=new Map(),renderedVerticalMerges=[];
+let mergeStarts=new Map(),coveredCells=new Set();
+let renderedLayoutViews='';
+let rowLayoutCache=new Map();
+let monthlySpanLayouts=new Map();
+const rowBindings=new WeakMap();
+function indexRow(tr,row,visible){
+ if(!visible){gridRowHeaders.delete(row);return;}
+ let bindings=rowBindings.get(tr);
+ if(!bindings){bindings=new Map([...tr.cells].filter(td=>td.dataset.c).map(td=>[Contas.ref(row,Number(td.dataset.c)),td]));rowBindings.set(tr,bindings);}
+ gridCells.rows.set(row,bindings);gridRowHeaders.set(row,tr.cells[0]);
+}
+function useRowWindow(){return renderedRows.length>=120||renderedRows.length*renderedColumns.length>=1000;}
+// Create row nodes on demand and retain them for subsequent editing/navigation.
 // Tall/wrapped rows are measured; intersecting vertical merges mount as complete blocks.
 let rowWindow=null,rowWindowFrame=0,rowWindowObserver=null;
+let defaultRowHeight=0;
 const measuredRowHeights=new WeakMap();
+const dirtyRowHeights=new WeakSet();
 function stopRowWindow(){cancelAnimationFrame(rowWindowFrame);rowWindowFrame=0;rowWindowObserver?.disconnect();rowWindowObserver=null;rowWindow=null;}
 function mountAllRowNodes(table){
  const head=table.querySelector('.finance-period-head'),detail=table.querySelector('.cell-notes-detail'),desired=[];
@@ -1184,25 +1208,25 @@ function mountAllRowNodes(table){
  table.querySelectorAll('[data-row-spacer]').forEach(node=>node.remove());
  let cursor=head.nextSibling;for(const node of desired){if(node===cursor)cursor=cursor.nextSibling;else table.insertBefore(node,cursor);}
 }
-function setupRowWindow(table,measureAll=false){
- const previous=rowWindow,heights=new Map(previous?.entries.map(entry=>[entry.node,entry.height])||[]);
+function setupRowWindow(table){
+ const previous=rowWindow,heights=new Map(previous?.entries.filter(entry=>entry.node).map(entry=>[entry.node,entry.height])||[]);
  stopRowWindow();
- if(measureAll&&previous)mountAllRowNodes(table);
- if(renderedRows.length<120){
+ if(!useRowWindow()){
   if(previous)mountAllRowNodes(table);
   return;
  }
  const head=table.querySelector('.finance-period-head'),detail=table.querySelector('.cell-notes-detail'),entries=[];
  let top=table.querySelector('.finance-month-head').getBoundingClientRect().height+head.getBoundingClientRect().height;
  for(const row of renderedRows){
-  const node=rowDomCache.get(row);if(!node)continue;
-  const height=node.isConnected?node.getBoundingClientRect().height:heights.get(node)||measuredRowHeights.get(node)||rowHeight(row)*sheetZoom()/100;
-  measuredRowHeights.set(node,height);
+  const node=rowDomCache.peek(row);
+  const estimate=Math.max(defaultRowHeight,rowHeight(row)*sheetZoom()/100),dirty=node&&dirtyRowHeights.has(node);
+  const height=node?.isConnected?node.getBoundingClientRect().height:dirty?estimate:heights.get(node)||node&&measuredRowHeights.get(node)||estimate;
+  if(node?.isConnected){measuredRowHeights.set(node,height);dirtyRowHeights.delete(node);}
   entries.push({node,row,height,top,pinned:row<=book.sheet.freezeRows||!!cellNotes&&row===inlineNotesRow()});top+=height;
   if(detail&&row===inlineNotesRow()){const height=detail.getBoundingClientRect().height;entries.push({node:detail,row,height,top,pinned:true});top+=height;}
  }
  groupMergedRows(entries);
- rowWindow={table,head,entries,total:top,spacers:new Map(),first:-1,last:-1};syncRowWindow();
+ rowWindow={table,head,entries,total:top,spacers:new Map(),first:-1,last:-1};syncRowWindow();if(rowWindow.first<0)syncRowWindow();
  if(detail){rowWindowObserver=new ResizeObserver(()=>{
   const state=rowWindow,entry=state?.entries.find(entry=>entry.node===detail);if(!entry)return;
   const delta=detail.getBoundingClientRect().height-entry.height;if(Math.abs(delta)<.5)return;
@@ -1232,14 +1256,21 @@ function syncRowWindow(){
  if(state.first===first&&state.last===last)return;state.first=first;state.last=last;
  const desired=[];let gap=0,gapStart=0;
  const flush=()=>{if(!gap)return;const key=gapStart+':'+gap;let spacer=state.spacers.get(key);if(!spacer){spacer=document.createElement('tr');spacer.dataset.rowSpacer='true';spacer.setAttribute('aria-hidden','true');const cell=document.createElement('td');cell.colSpan=renderedColumns.length+1;cell.style.cssText='padding:0;border:0;min-height:0;height:'+gap+'px';spacer.style.height=gap+'px';spacer.append(cell);state.spacers.set(key,spacer);}desired.push(spacer);gap=0;};
- for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();desired.push(entry.node);}else{if(!gap)gapStart=i;gap+=entry.height;}}flush();
+ const created=[];
+ for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();if(!entry.node){entry.node=rowDomCache.get(entry.row);created.push(entry);}else if(dirtyRowHeights.has(entry.node)||!measuredRowHeights.has(entry.node))created.push(entry);desired.push(entry.node);}else{if(!gap)gapStart=i;gap+=entry.height;}}flush();
  const keep=new Set(desired);for(let node=state.head.nextSibling;node;){const next=node.nextSibling;if(!keep.has(node))node.remove();node=next;}
  let cursor=state.head.nextSibling;for(const node of desired){if(node===cursor)cursor=cursor.nextSibling;else state.table.insertBefore(node,cursor);}
  // Drop old spacer nodes rather than accumulating them throughout long sessions.
  for(const[key,node]of state.spacers)if(!keep.has(node))state.spacers.delete(key);
+ if(created.length){mark();clipboardPaintCells=null;markCellClipboard();}
+ // Measure newly materialized rows together, after mounting the whole window.
+ let changed=false;const standard=[];
+ for(const entry of created){const height=entry.node.getBoundingClientRect().height;measuredRowHeights.set(entry.node,height);dirtyRowHeights.delete(entry.node);if(Math.abs(height-entry.height)>.5){entry.height=height;changed=true;}if(!entry.node.classList.contains('finance-card')&&rowHeight(entry.row)===32&&[...entry.node.cells].every(td=>td.style.whiteSpace!=='normal'&&!td.hasAttribute('data-font-size')&&td.rowSpan===1))standard.push(height);}
+ if(!defaultRowHeight&&standard.length){defaultRowHeight=Math.min(...standard);for(const entry of state.entries)if(!entry.node){const height=Math.max(defaultRowHeight,rowHeight(entry.row)*sheetZoom()/100);if(height!==entry.height){entry.height=height;changed=true;}}}
+ if(changed){let top=state.entries[0]?.top||0;for(const entry of state.entries){entry.top=top;top+=entry.height;}state.total=top;state.first=-1;if(!rowWindowFrame)rowWindowFrame=requestAnimationFrame(()=>{rowWindowFrame=0;syncRowWindow();});}
 }
 function ensureRenderedRow(row){
- const state=rowWindow;if(!state)return;const entry=state.entries.find(entry=>entry.row===row);if(!entry||entry.node.isConnected)return;
+ const state=rowWindow;if(!state)return;const entry=state.entries.find(entry=>entry.row===row);if(!entry||entry.node?.isConnected)return;
  $('grid').scrollTop=Math.max(0,entry.top-financialHeaderHeight());syncRowWindow();
 }
 $('grid').addEventListener('scroll',()=>{if(rowWindow&&!rowWindowFrame)rowWindowFrame=requestAnimationFrame(()=>{rowWindowFrame=0;syncRowWindow();});},{passive:true});
@@ -1398,36 +1429,68 @@ function render(reuseRows=false){
  const previousTable=reuseRows?$('grid').querySelector('table'):null,retainedEditor=previousTable?.querySelector('.cell-notes-detail')||retainedViewEditor;
  retainedViewEditor=reuseRows&&cellNotes&&retainedEditor?.dataset.noteCell===Contas.ref(cellNotes.r,cellNotes.c)?retainedEditor:null;
  stopRowWindow();
- if(!reuseRows)rowDomCache=new Map();
- if(!book)return;hideCellNoteTooltip();gridCells=new Map();gridRowHeaders=new Map();gridColumnHeaders=new Map();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows();
- const cols=financialColumns();renderedColumns=cols;renderedRows=rows;
+ if(!book)return;
+ const previousRows=new Set(previousTable?renderedRows:[]);
+ if(!previousTable){rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
+ clipboardPaintCells=null;
+ hideCellNoteTooltip();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows(),visibleRows=new Set(rows);
+ for(const r of previousRows)if(!visibleRows.has(r)){const tr=rowDomCache.peek(r);if(tr)indexRow(tr,r,false);}
+ const cols=financialColumns();renderedColumns=cols;renderedRows=rows;renderedRowNumbers=visibleRows;
  const frozenRows=rows.filter(r=>r<=s.freezeRows);let top=financialHeaderHeight(scale);const tops={};for(const r of frozenRows){tops[r]=top;top+=rowHeight(r)*scale;}
  const lefts={};let left=28*scale;for(const c of cols){if(c<=s.freezeCols){lefts[c]=left;left+=width(c);}}
- const mergeStarts=new Map(),covered=new Set();renderedMergeRanges=new Map();renderedVerticalMerges=[];for(const text of s.merges||[]){const bounds=Contas.range(text),[a,b]=bounds;if(b[0]>a[0])renderedVerticalMerges.push(bounds);mergeStarts.set(Contas.ref(...a),bounds);for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++){const key=Contas.ref(r,c);renderedMergeRanges.set(key,bounds);if(r!==a[0]||c!==a[1])covered.add(key);}}
- monthlySpans=new Map();
+ // View changes only alter visibility/active area. Data and formatting rebuild these indexes.
+ if(!previousTable){mergeStarts=new Map();coveredCells=new Set();renderedMergeRanges=new Map();renderedVerticalMerges=[];for(const text of s.merges||[]){const bounds=Contas.range(text),[a,b]=bounds;if(b[0]>a[0])renderedVerticalMerges.push(bounds);mergeStarts.set(Contas.ref(...a),bounds);for(let r=a[0];r<=b[0];r++)for(let c=a[1];c<=b[1];c++){const key=Contas.ref(r,c);renderedMergeRanges.set(key,bounds);if(r!==a[0]||c!==a[1])coveredCells.add(key);}}}
  const monthStarts=cols.filter(c=>c>=5&&c<=38&&(c-5)%3===0&&cols.includes(c+1));
+ const layoutViews=book.structure().headers.map(r=>book.cardModel(r)?.view||'').join('|'),layoutViewsChanged=!previousTable||layoutViews!==renderedLayoutViews;
+ if(layoutViewsChanged)rowLayoutCache.clear();
+ renderedLayoutViews=layoutViews;
+ const layouts=new Map();
  for(const r of rows){
-  const layout=book.cardColumns(r);
+  if(!rowLayoutCache.has(r))rowLayoutCache.set(r,book.cardColumns(r)||'');
+  const layout=rowLayoutCache.get(r);layouts.set(r,layout);
+  if(previousTable&&monthlySpanLayouts.get(r)===layout)continue;
+  monthlySpanLayouts.set(r,layout);
+  monthlySpans.delete(r);
   if(layout!=='planned'&&layout!=='actual')continue;
   const spans=new Map();
   for(const first of monthStarts){
    const pair=[first,first+1];
-   if(pair.some(c=>covered.has(Contas.ref(r,c))||mergeStarts.has(Contas.ref(r,c))))continue;
+   if(pair.some(c=>coveredCells.has(Contas.ref(r,c))||mergeStarts.has(Contas.ref(r,c))))continue;
    const shown=first+(layout==='actual'?1:0);
    for(const c of pair)spans.set(c,shown);
   }
   monthlySpans.set(r,spans);
  }
- const table=document.createElement('table'),cg=document.createElement('colgroup');table.style.width=(28*scale+cols.reduce((n,c)=>n+width(c),0))+'px';table.style.fontSize=(12*scale)+'px';table.style.setProperty('--finance-scale',scale);table.style.setProperty('--month-heading-height',financialHeader.month*scale+'px');table.style.setProperty('--cell-height',(25*scale)+'px');table.style.setProperty('--cell-padding-y',(3*scale)+'px');table.style.setProperty('--cell-padding-x',(5*scale)+'px');$('zoomIndicator').textContent=sheetZoom()+'%';cg.appendChild(Object.assign(document.createElement('col'),{width:String(28*scale)}));for(const c of cols){const el=document.createElement('col');el.style.width=width(c)+'px';cg.appendChild(el);}table.appendChild(cg);
- appendFinancialHead(table,cols,lefts,scale);const desiredRows=[];
+ const table=previousTable||document.createElement('table');
+ if(!previousTable){const cg=document.createElement('colgroup');table.style.width=(28*scale+cols.reduce((n,c)=>n+width(c),0))+'px';table.style.fontSize=(12*scale)+'px';table.style.setProperty('--finance-scale',scale);table.style.setProperty('--month-heading-height',financialHeader.month*scale+'px');table.style.setProperty('--cell-height',(25*scale)+'px');table.style.setProperty('--cell-padding-y',(3*scale)+'px');table.style.setProperty('--cell-padding-x',(5*scale)+'px');$('zoomIndicator').textContent=sheetZoom()+'%';cg.appendChild(Object.assign(document.createElement('col'),{width:String(28*scale)}));for(const c of cols){const el=document.createElement('col');el.style.width=width(c)+'px';cg.appendChild(el);}table.appendChild(cg);appendFinancialHead(table,cols,lefts,scale);}
+ const desiredRows=[];
  const appendRow=(tr,r)=>{desiredRows.push(tr);if(cellNotes&&inlineNotesRow()===r){if(retainedViewEditor)desiredRows.push(retainedViewEditor);else{appendCellNotes(table,cols,r);const detail=table.querySelector('.cell-notes-detail');if(detail)desiredRows.push(detail);}}};
- for(const r of rows){const layout=book.cardColumns(r)||'';if(reuseRows&&rowDomCache.get(r)?.dataset.cardColumns===layout){
-  const tr=rowDomCache.get(r),headerModel=book.cardModel(r),card=tr.classList.contains('finance-card');
-  for(const td of tr.cells){
+ const sectionEnds=new Set(rows.filter((r,i)=>!rows[i+1]||['+','-'].includes(book.cell(rows[i+1],2).v)&&book.panelLevel(rows[i+1])===0));
+ rowDomCache.create=r=>{const layout=layouts.get(r);const tr=document.createElement('tr');tr.dataset.cardColumns=layout;tr.style.height=(rowHeight(r)*scale)+'px';
+  for(const c of [0,...cols]){
+   const addr=c?Contas.ref(r,c):'',span=monthlySpans.get(r)?.get(c);
+   if(coveredCells.has(addr)||(span!==undefined&&span!==c))continue;
+   const td=document.createElement('td'),frozen=r<=s.freezeRows,fc=c<=s.freezeCols;
+   if(span!==undefined){td.colSpan=2;td.dataset.monthSpan='true';}
+   if(frozen||fc){td.style.position='sticky';td.style.zIndex=frozen&&fc?'10':frozen?'8':'7';if(frozen)td.style.top=tops[r]+'px';if(fc)td.style.left=(c?lefts[c]:0)+'px';}
+   if(c<3)td.style.setProperty('--control-layer',String(Number(td.style.zIndex||0)+1));
+   if(!c){td.textContent=r;td.className='index';td.dataset.rowIndex=r;td.classList.add('row-selectable');td.dataset.tooltip='Selecionar a linha inteira deste card; arraste pelos números para selecionar várias linhas.';td.setAttribute('aria-label',`Selecionar linha ${r} deste card`);}else{const cell=book.cell(r,c),style=book.style(r,c);td.dataset.r=r;td.dataset.c=c;
+    try{const value=book.value(r,c);if(c!==2)applyAmountSign(td,value);td.textContent=c>=5&&c<=39&&typeof value==='number'?currencyFormatter.format(value):numericText(value,cell,style);}catch(e){td.textContent='#ERRO';td.title=e.message;}
+    if(c===2&&(cell.v==='+'||cell.v==='-')){paintCardToggle(td,r);}
+    paintCellStyle(td,r,c,scale);
+    const merge=mergeStarts.get(addr);if(merge)td.colSpan=cols.filter(v=>v>=merge[0][1]&&v<=merge[1][1]).length;
+    const kind=c>=5&&c<=39&&(c-5)%3!==2?((c-5)%3===0?'planned':'actual'):null;
+    const model=book.cardModel(r);if(model?.type==='dual'&&kind&&!(s.collapsed||[]).includes(r)){td.classList.toggle('card-area-current',model.view===kind);td.style.cursor='pointer';td.dataset.tooltip='Abrir '+(kind==='actual'?'Realizado':'Previsto');td.setAttribute('role','button');td.setAttribute('aria-pressed',String(model.view===kind));}
+    if(noteLines(cell).length>1&&!td.hasAttribute('aria-disabled')){td.classList.add('note');td.dataset.note=cell.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}
+   }tr.appendChild(td);
+ }decorateFinancialRow(tr,r);indexRow(tr,r,true);tr.classList.toggle('card-section-end',sectionEnds.has(r));return tr;
+ };
+ for(const r of rows){const layout=layouts.get(r);if(previousTable&&rowDomCache.peek(r)?.dataset.cardColumns===layout){
+  const tr=rowDomCache.peek(r),headerModel=book.cardModel(r),card=tr.classList.contains('finance-card');
+  if(!previousRows.has(r))indexRow(tr,r,true);
+  if(card)for(const td of tr.cells){
    const c=Number(td.dataset.c);
-   if(td.dataset.rowIndex)gridRowHeaders.set(r,td);
    if(!c)continue;
-   gridCells.set(Contas.ref(r,c),td);
    if(c===2&&card)paintCardToggle(td,r);
    if(card&&headerModel?.type==='dual'&&c>=5&&c<=39&&(c-5)%3!==2){
     const expanded=!(s.collapsed||[]).includes(r),kind=(c-5)%3===0?'planned':'actual';
@@ -1435,40 +1498,22 @@ function render(reuseRows=false){
     if(expanded){td.setAttribute('aria-pressed',String(headerModel.view===kind));td.setAttribute('role','button');}
     else{td.removeAttribute('aria-pressed');td.removeAttribute('role');}
    }
-   const merge=mergeStarts.get(Contas.ref(r,c));
-   if(merge)td.rowSpan=rows.filter(v=>v>=merge[0][0]&&v<=merge[1][0]).length;
   }
-  if(card)decorateFinancialRow(tr,r);
+  if(card&&headerModel?.type==='dual')decorateFinancialRow(tr,r);
   appendRow(tr,r);continue;
- }const tr=document.createElement('tr');tr.dataset.cardColumns=layout;tr.style.height=(rowHeight(r)*scale)+'px';
-  for(const c of [0,...cols]){
-   const addr=c?Contas.ref(r,c):'',span=monthlySpans.get(r)?.get(c);
-   if(covered.has(addr)||(span!==undefined&&span!==c))continue;
-   const td=document.createElement('td'),frozen=r<=s.freezeRows,fc=c<=s.freezeCols;
-   if(span!==undefined){td.colSpan=2;td.dataset.monthSpan='true';}
-   if(frozen||fc){td.style.position='sticky';td.style.zIndex=frozen&&fc?'10':frozen?'8':'7';if(frozen)td.style.top=tops[r]+'px';if(fc)td.style.left=(c?lefts[c]:0)+'px';}
-   if(c<3)td.style.setProperty('--control-layer',String(Number(td.style.zIndex||0)+1));
-   if(!c){td.textContent=r;td.className='index';td.dataset.rowIndex=r;gridRowHeaders.set(r,td);if(true){td.classList.add('row-selectable');td.dataset.tooltip='Selecionar a linha inteira deste card; arraste pelos números para selecionar várias linhas.';td.setAttribute('aria-label',`Selecionar linha ${r} deste card`);}}else{const cell=book.cell(r,c),style=book.style(r,c);td.dataset.r=r;td.dataset.c=c;gridCells.set(addr,td);
-    try{const value=book.value(r,c);if(c!==2)applyAmountSign(td,value);td.textContent=c>=5&&c<=39&&typeof value==='number'?currencyFormatter.format(value):numericText(value,cell,style);}catch(e){td.textContent='#ERRO';td.title=e.message;}
-    if(c===2&&(cell.v==='+'||cell.v==='-')){paintCardToggle(td,r);}
-    paintCellStyle(td,r,c,scale);
-    const merge=mergeStarts.get(addr);if(merge){td.colSpan=cols.filter(v=>v>=merge[0][1]&&v<=merge[1][1]).length;td.rowSpan=rows.filter(v=>v>=merge[0][0]&&v<=merge[1][0]).length;}
-    const kind=c>=5&&c<=39&&(c-5)%3!==2?((c-5)%3===0?'planned':'actual'):null;
-    const model=book.cardModel(r);if(model?.type==='dual'&&kind&&!(s.collapsed||[]).includes(r)){td.classList.toggle('card-area-current',model.view===kind);td.style.cursor='pointer';td.dataset.tooltip='Abrir '+(kind==='actual'?'Realizado':'Previsto');td.setAttribute('role','button');td.setAttribute('aria-pressed',String(model.view===kind));}
-    if(noteLines(cell).length>1&&!td.hasAttribute('aria-disabled')){td.classList.add('note');td.dataset.note=cell.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}
-   }tr.appendChild(td);
-  }decorateFinancialRow(tr,r);rowDomCache.set(r,tr);appendRow(tr,r);
+
+ }const old=rowDomCache.peek(r);if(old){indexRow(old,r,false);rowDomCache.delete(r);gridCells.rows.delete(r);}
+ if(!useRowWindow()||['+','-'].includes(book.cell(r,2).v)||r<=s.freezeRows||cellNotes&&inlineNotesRow()===r)appendRow(rowDomCache.get(r),r);
  }
- const dataRows=desiredRows.filter(node=>node.classList.contains('finance-row'));
- for(let i=0;i<dataRows.length;i++){
-  const node=dataRows[i],next=dataRows[i+1];
-  node.classList.toggle('card-section-end',!next||next.classList.contains('finance-card')&&next.dataset.hierarchyDepth==='0');
- }
+
+ // Only vertical origins depend on the number of currently visible rows.
+ for(const[a,b]of renderedVerticalMerges){const td=gridCells.get(Contas.ref(...a));if(td){const count=rows.filter(r=>r>=a[0]&&r<=b[0]).length;if(td.rowSpan!==count)td.rowSpan=count;}}
+ for(const node of desiredRows)if(node.classList.contains('finance-row'))node.classList.toggle('card-section-end',sectionEnds.has(Number(node.querySelector('[data-r]')?.dataset.r)));
  let mountedTable=table;
  if(previousTable){
   const keep=new Set(desiredRows),head=previousTable.querySelector('.finance-period-head');
   for(let node=head.nextSibling;node;){const next=node.nextSibling;if(!keep.has(node))node.remove();node=next;}
-  const windowed=rows.length>=120;
+  const windowed=useRowWindow();
   if(windowed){
    // Let the window mount only the visible destination, instead of laying out every row first.
    const detail=desiredRows.find(node=>node.classList.contains('cell-notes-detail'));
@@ -1478,7 +1523,6 @@ function render(reuseRows=false){
    for(const node of desiredRows){if(node===cursor)cursor=cursor.nextSibling;else previousTable.insertBefore(node,cursor);}
   }
   mountedTable=previousTable;
-  for(const [c,td] of gridColumnHeaders){const existing=previousTable.querySelector('[data-col-index="'+c+'"]');if(existing)gridColumnHeaders.set(c,existing);}
  }else{table.append(...desiredRows);grid.replaceChildren(table);}
  let stickyTop=financialHeaderHeight(scale);const stickyRows=[];for(const tr of [...mountedTable.rows].slice(2)){const row=Number(tr.querySelector('[data-r]')?.dataset.r);if(row&&row<=s.freezeRows){stickyRows.push([tr,stickyTop]);stickyTop+=tr.getBoundingClientRect().height;}}for(const[tr,top]of stickyRows)for(const td of tr.cells)td.style.top=top+'px';grid.scrollTop=scroll[0];grid.scrollLeft=scroll[1];setupRowWindow(mountedTable);if(!reuseRows)renderSheetTabs();$('pendingCount').textContent=book.data.pending.length;refreshFinancialHeader();select(...selection,true,true);
 }
@@ -1536,9 +1580,9 @@ function cardDropAt(state){
  const td=hit?.closest('#grid td[data-r],#grid td[data-row-index]');
  if(!td){
   if(state.isCard||hit!==$('grid'))return null;
-  const last=[...gridRowHeaders].at(-1),marker=last?.[1].closest('tr');
+  const last=renderedRows.at(-1),marker=gridRowHeaders.get(last)?.closest('tr');
   if(!marker||state.y<marker.getBoundingClientRect().bottom)return null;
-  let destination=last[0];
+  let destination=last;
   for(let parent=book.panelBounds(destination);parent;parent=book.panelBounds(destination))destination=parent.start;
   if(destination<4||destination===state.row)return null;
   return {destination,position:'after',marker,outside:true};
@@ -1555,7 +1599,7 @@ function cardDropAt(state){
  else if(row===destination&&fraction>0.75){
   position='after';
   const end=book.panelRange(destination).end;
-  for(const [r,handle] of gridRowHeaders)if(r>destination&&r<end&&handle.isConnected)marker=handle.closest('tr');
+  for(const r of renderedRows){const handle=gridRowHeaders.get(r);if(r>destination&&r<end&&handle?.isConnected)marker=handle.closest('tr');}
  }
  return {destination,position,marker};
 }
@@ -2233,7 +2277,7 @@ document.addEventListener('keydown',e=>{
  if(e.key==='Delete'){e.preventDefault();actions.clearSelected();return;}
  if(e.key==='Enter'||e.key==='F2'){e.preventDefault();actions.edit();return;}
  const delta={ArrowUp:[-1,0],ArrowDown:[1,0],ArrowLeft:[0,-1],ArrowRight:[0,1],Tab:[0,e.shiftKey?-1:1]}[e.key];
- if(delta){e.preventDefault();let r=selection[0]+delta[0],c=selection[1]+delta[1];for(const text of book.sheet.merges||[]){const[a,b]=Contas.range(text);if(selection[0]>=a[0]&&selection[0]<=b[0]&&selection[1]>=a[1]&&selection[1]<=b[1]){if(delta[0])r=delta[0]>0?b[0]+1:a[0]-1;if(delta[1])c=delta[1]>0?b[1]+1:a[1]-1;break;}}const visible=financialRows();r=delta[0]<0?([...visible].reverse().find(n=>n<=r)??selection[0]):(visible.find(n=>n>=r)??selection[0]);const columns=financialColumns();c=delta[1]<0?([...columns].reverse().find(n=>n<=c)??selection[1]):(columns.find(n=>n>=c)??selection[1]);if(delta[1]&&c!==selection[1]&&displayedColumn(r,c)===selection[1])c=columns[columns.indexOf(c)+delta[1]]??selection[1];r=Math.max(1,r);c=Math.max(1,c);if(e.shiftKey&&e.key!=='Tab'){select(r,c,true);revealCell(r,c);}else moveCellWithNotes(r,c);return;}
+ if(delta){e.preventDefault();let r=selection[0]+delta[0],c=selection[1]+delta[1];const merged=renderedMergeRanges.get(Contas.ref(...selection));if(merged){const[a,b]=merged;if(delta[0])r=delta[0]>0?b[0]+1:a[0]-1;if(delta[1])c=delta[1]>0?b[1]+1:a[1]-1;}const visible=renderedRows;r=delta[0]<0?([...visible].reverse().find(n=>n<=r)??selection[0]):(visible.find(n=>n>=r)??selection[0]);const columns=renderedColumns;c=delta[1]<0?([...columns].reverse().find(n=>n<=c)??selection[1]):(columns.find(n=>n>=c)??selection[1]);if(delta[1]&&c!==selection[1]&&displayedColumn(r,c)===selection[1])c=columns[columns.indexOf(c)+delta[1]]??selection[1];r=Math.max(1,r);c=Math.max(1,c);if(e.shiftKey&&e.key!=='Tab'){select(r,c,true);revealCell(r,c);}else moveCellWithNotes(r,c);return;}
  if(!e.ctrlKey&&!e.metaKey&&!e.altKey&&e.key.length===1){e.preventDefault();editCellInline('blank',e.key);}
 });
 
@@ -2251,7 +2295,7 @@ function markCellClipboard(){
  if(clipboardPaintBlock===cellClipboard?.block&&clipboardPaintCut===Boolean(cellClipboard?.cut)&&clipboardPaintCells===gridCells)return;
  clipboardPaintBlock=cellClipboard?.block;clipboardPaintCut=Boolean(cellClipboard?.cut);clipboardPaintCells=gridCells;
  for(const td of clipboardPaint)td.classList.remove('cell-copy','cell-cut');clipboardPaint.clear();
- if(cellClipboard?.block.sheet===book?.sheet.name)for(const entry of cellClipboard.block.entries){const td=gridCells.get(Contas.ref(entry.r,entry.c));if(td){td.classList.add('cell-copy');if(cellClipboard.cut)td.classList.add('cell-cut');clipboardPaint.add(td);}}
+ if(cellClipboard?.block.sheet===book?.sheet.name)for(const entry of cellClipboard.block.entries){const td=gridCells.peek(Contas.ref(entry.r,entry.c));if(td){td.classList.add('cell-copy');if(cellClipboard.cut)td.classList.add('cell-cut');clipboardPaint.add(td);}}
 }
 function captureCellClipboard(cut=false){
  if(!book)return false;try{if(columnSelection&&columnSelection.columns.length!==columnSelection.columns.at(-1)-columnSelection.columns[0]+1)throw Error('Para copiar use um intervalo de colunas contíguas.');const block=book.cellBlock(...anchor,...selection,cut);cellClipboard={block,cut};rowClipboard=null;markCellClipboard();status((cut?'Recorte preparado':'Células copiadas')+'. Selecione o destino e use Ctrl+V.');return true;}catch(error){cellClipboard=null;markCellClipboard();fail(error);return false;}

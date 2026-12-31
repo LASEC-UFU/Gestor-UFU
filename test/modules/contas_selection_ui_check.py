@@ -65,7 +65,7 @@ with sync_playwright() as p:
     field=page.locator('[data-note-field=value]').first
     field.fill('-25')
     page.evaluate('window.keptField=document.activeElement;$("grid").scrollTop=$("grid").scrollHeight')
-    page.wait_for_function('()=>gridRowHeaders.get(244).isConnected')
+    page.wait_for_function('()=>gridRowHeaders.get(244)?.isConnected')
     assert page.evaluate('keptField.isConnected&&document.activeElement===keptField')
     assert page.evaluate('[40,41,42,43,44,45,46].every(r=>gridRowHeaders.get(r).isConnected)')
     assert field.input_value()=='-25'
