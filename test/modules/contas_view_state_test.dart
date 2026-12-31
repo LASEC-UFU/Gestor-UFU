@@ -127,7 +127,13 @@ void main() {
     () async {
       final dir = await Directory.systemTemp.createTemp('contas-view-store-');
       addTearDown(() => dir.delete(recursive: true));
-      final store = ContasViewStore(directory: () async => dir);
+      var directoryCalls = 0;
+      final store = ContasViewStore(
+        directory: () async {
+          directoryCalls++;
+          return dir;
+        },
+      );
       final financial = File('${dir.path}/shared_preferences.json');
       await financial.writeAsString('unchanged financial contents');
       final original = await financial.stat();
@@ -151,6 +157,23 @@ void main() {
       expect(await store.read(), isNull);
       await File('${dir.path}/contas-view.json').writeAsString('broken');
       expect(await store.read(), isNull);
+      expect(directoryCalls, 1);
     },
   );
+  test('failed directory resolution can be retried', () async {
+    final dir = await Directory.systemTemp.createTemp('contas-view-retry-');
+    addTearDown(() => dir.delete(recursive: true));
+    var calls = 0;
+    final store = ContasViewStore(
+      directory: () async {
+        if (calls++ == 0) {
+          throw const FileSystemException('temporarily unavailable');
+        }
+        return dir;
+      },
+    );
+    await expectLater(store.read(), throwsA(isA<FileSystemException>()));
+    expect(await store.read(), isNull);
+    expect(calls, 2);
+  });
 }

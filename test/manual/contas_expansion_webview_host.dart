@@ -7,6 +7,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:crypto/crypto.dart' as hash;
+import 'package:path_provider/path_provider.dart';
 import 'package:webview_windows/webview_windows.dart';
 import 'package:gestor_ufu/modules/contas/application/contas_view_state.dart';
 import 'package:gestor_ufu/modules/contas/widgets/contas_pointer_bridge.dart';
@@ -18,7 +19,18 @@ void main() async {
   final directory = await Directory.systemTemp.createTemp(
     'contas-native-profile-',
   );
-  final views = ContasViewStore(directory: () async => directory);
+  var directoryCalls = 0;
+  final views = ContasViewStore(
+    directory: () async {
+      directoryCalls++;
+      if (Platform.environment['CONTAS_PROFILE_RESOLVE_PATH'] == '1') {
+        // Resolve the actual platform path to include VERSIONINFO/native work,
+        // but keep all writes confined to the isolated temporary directory.
+        await getApplicationSupportDirectory();
+      }
+      return directory;
+    },
+  );
   await WebviewController.initializeEnvironment(
     userDataPath: '${directory.path}/webview',
     additionalArguments: '--remote-debugging-port=9236',
@@ -75,6 +87,9 @@ void main() async {
       writing = writing.then((_) async {
         state = ContasViewState.update(state, change);
         await views.write(state!);
+        await controller.executeScript(
+          'window.viewDirectoryCalls=$directoryCalls',
+        );
       });
     }
   });

@@ -547,7 +547,8 @@ let consultationMonth=0;
 function canOrganize(){return structureEditing&&!consultation;}
 function requireOrganization(){if(canOrganize())return true;status('Ative o modo Edição para organizar a estrutura.');return false;}
 function setStructureMode(edit){
- structureEditing=Boolean(edit)&&!consultation;
+ const next=Boolean(edit)&&!consultation;if(book&&next===structureEditing)return;
+ structureEditing=next;
  resetGridPointerState();
  if(sheetDrag){clearSheetDragPreview(sheetDrag);sheetDrag=null;}
  closePanelRowMenu();
@@ -556,7 +557,7 @@ function setStructureMode(edit){
  $('editMode').setAttribute('aria-pressed',String(structureEditing));
  $('modeHint').textContent=structureEditing?'Organize cards e linhas. Os valores continuam editáveis.':'Edite os valores. Use o contexto para mais ações.';
  document.querySelectorAll('[data-structure]').forEach(el=>el.hidden=!structureEditing);
- if(book){for(const [row,tr] of rowDomCache){const handle=tr.querySelector('[data-row-index]');if(handle)paintRowHandle(handle,row,tr.classList.contains('finance-card'));for(const control of tr.querySelectorAll('[data-structure]'))control.hidden=!structureEditing;}renderSheetTabs();}
+ if(book){for(const [row,tr] of rowDomCache){const handle=tr.querySelector('[data-row-index]');if(handle)paintRowHandle(handle,row,tr.classList.contains('finance-card'));for(const control of tr.querySelectorAll('[data-structure]'))control.hidden=!structureEditing;dirtyRowHeights.add(tr);}renderSheetTabs();if(rowWindow)setupRowWindow(rowWindow.table);}
  if(document.documentElement.hasAttribute('data-contas-native-toolbar'))host('structureMode',{editing:structureEditing});
 }
 
@@ -596,7 +597,7 @@ function persistView(){
  const headers=book.structure().headers.filter(row=>row>=4),rows=new Set(headers);
  host('saveView',{sheet:book.sheet.name,
   structure:headers.map(row=>[row,String(book.cell(row,3).v??''),String(book.cardModel(row)?.id??'')]),
-  collapsed:(book.sheet.collapsed||[]).filter(row=>rows.has(row)),
+  collapsed:(book.sheet.collapsed||[]).filter(row=>rows.has(row)).sort((a,b)=>a-b),
   views:headers.filter(row=>book.cardModel(row)?.type==='dual').map(row=>[row,book.cardModel(row).view||'planned'])});
 }
 window.setContasAppVersion=(version,build)=>{const label=$('contasAppVersion');label.textContent='v'+version+' ('+build+')';label.hidden=false;};
@@ -1081,17 +1082,28 @@ function showPanelRowMenu(row,x,y,column=0){
 }
 document.addEventListener('mousedown',e=>{if(!e.target.closest('.row-context-menu'))closePanelRowMenu();});
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closePanelRowMenu();});
-function changeView(action){
+function changeView(action,row=null){
  const focused=document.activeElement,editor=$('grid').querySelector('.cell-notes-detail');
- rowSelection=null;action();updateSectionVisibility();
- if(focused?.isConnected&&editor?.contains(focused))focused.focus({preventScroll:true});
+ stopWheelMotion();
+ rowSelection=null;action();updateSectionVisibility(row);
+ if(focused?.isConnected&&document.activeElement!==focused&&editor?.contains(focused))focused.focus({preventScroll:true});
  clearTimeout(viewSaveTimer);viewSaveTimer=setTimeout(persistView,200);
 }
-function showCardArea(row,area){changeView(()=>book.openCard(row,area));}
+function showCardArea(row,area){if(!(book.sheet.collapsed||[]).includes(row)&&book.cardModel(row)?.view===area)return;changeView(()=>book.openCard(row,area),row);}
 function switchCardAt(row,column){const model=book.cardModel(row);if(model?.type!=='dual'||(book.sheet.collapsed||[]).includes(row)||column<5||column>39||(column-5)%3===2)return false;const area=(column-5)%3===0?'planned':'actual';if(model.view!==area)showCardArea(row,area);else select(row,column);return true;}
 function toggleCard(row){
  if((book.sheet.collapsed||[]).includes(row)&&book.cardModel(row)?.type==='dual')showCardArea(row,'planned');
- else changeView(()=>book.toggle(row));
+ else changeView(()=>book.toggle(row),row);
+}
+function setAllCardsExpanded(expanded){
+ const headers=book.structure().headers,collapsed=new Set(book.sheet.collapsed||[]);
+ if(expanded){
+  if(!collapsed.size&&headers.every(row=>book.cardModel(row)?.type!=='dual'||book.cardModel(row).view==='planned'))return;
+  changeView(()=>{book.sheet.collapsed=[];for(const row of headers){const model=book.cardModel(row);if(model?.type==='dual')model.view='planned';}});
+ }else{
+  if(headers.every(row=>collapsed.has(row)))return;
+  changeView(()=>{book.sheet.collapsed=headers.slice();});
+ }
 }
 function updateAreaHighlights(){
  const[r]=selection,scopes=book.cardScopes(r),start=book.cardModel(r)?.type==='dual'?r:scopes[scopes.length-1],model=start===undefined?null:book.cardModel(start),area=model?.view||null;
@@ -1211,7 +1223,7 @@ function refreshCellState(td,r,c){
  const cell=book.cell(r,c),style=book.style(r,c);let value,text,error;
  try{value=book.value(r,c);text=c>=5&&c<=39&&typeof value==='number'?currencyFormatter.format(value):numericText(value,cell,style);}catch(e){text='#ERRO';error=e.message;}
  const before=cellPaintStates.get(td),state={text,style:JSON.stringify(style),note:String(cell.note||''),error};
- if(!before||before.text!==text||before.error!==error){if(c!==2)applyAmountSign(td,value);if(!td.querySelector('.card-toggle,.finance-card-name'))td.textContent=text;if(error)td.title=error;else td.removeAttribute('title');}
+ if(!before||before.text!==text||before.error!==error){if(c!==2)applyAmountSign(td,value);if(!td.querySelector('.card-toggle,.finance-card-name'))td.textContent=text;if(error)td.title=error;else td.removeAttribute('title');dirtyRowHeights.add(td.parentElement);}
  if(!before||before.style!==state.style){paintCellStyle(td,r,c);dirtyRowHeights.add(td.parentElement);}
  if(!before||before.note!==state.note){const noted=noteLines(cell).length>1;td.classList.toggle('note',noted);if(noted){td.dataset.note=state.note;td.setAttribute('aria-label',Contas.ref(r,c)+' · contém anotação');}else{delete td.dataset.note;td.removeAttribute('aria-label');}}
  cellPaintStates.set(td,state);
@@ -1221,6 +1233,7 @@ function flushRowCellState(row){
  for(const c of cells){const td=gridCells.peek(Contas.ref(row,c));if(td)refreshCellState(td,row,c);}
 }
 function publishCellChanges(changes){
+ financialRowsCache.clear();
  const prefix=book.sheet.name+'!';
  for(const key of changes.cells){if(!key.startsWith(prefix))continue;const[r,c]=Contas.coord(key.slice(prefix.length));if(!pendingCellPaint.has(r))pendingCellPaint.set(r,new Set());pendingCellPaint.get(r).add(c);}
  for(const row of pendingCellPaint.keys())if(rowDomCache.peek(row)?.isConnected)flushRowCellState(row);
@@ -1236,21 +1249,21 @@ function prepareRowLayout(row){
  const spans=new Map();for(const first of renderedColumns){if(first<5||first>38||(first-5)%3!==0||!renderedColumns.includes(first+1))continue;const pair=[first,first+1];if(pair.some(c=>coveredCells.has(Contas.ref(row,c))||mergeStarts.has(Contas.ref(row,c))))continue;const shown=first+(layout==='actual'?1:0);for(const c of pair)spans.set(c,shown);}
  monthlySpans.set(row,spans);
 }
-function updateSectionVisibility(){
+function updateSectionVisibility(changedRow=null){
  const table=$('grid').querySelector('table');if(!table){render();return;}
  const previous=new Set(renderedRows),scroll=[$('grid').scrollTop,$('grid').scrollLeft],detail=table.querySelector('.cell-notes-detail')||retainedViewEditor;
  if(cellNotes&&detail)retainedViewEditor=detail;
- const rows=financialRows(),visible=new Set(rows),changedViews=book.structure().headers.map(r=>book.cardModel(r)?.view||'').join('|');
+ const rows=financialRows(true),visible=new Set(rows),changedViews=book.structure().headers.map(r=>book.cardModel(r)?.view||'').join('|');
  renderedRows=rows;renderedRowNumbers=visible;
  for(const r of previous)if(!visible.has(r)){const node=rowDomCache.peek(r);node?.remove();gridRowHeaders.delete(r);}
  const viewChanged=changedViews!==renderedLayoutViews;renderedLayoutViews=changedViews;
- renderedSectionEnds=new Set(rows.filter((r,i)=>!rows[i+1]||book.cardOwner(rows[i+1])===rows[i+1]&&book.panelLevel(rows[i+1])===0));
+ renderedSectionEnds=financialViewSnapshot.ends;
  for(const r of rows){
   if(!rowLayoutCache.has(r)||viewChanged){prepareRowLayout(r);const old=rowDomCache.peek(r);if(old&&old.dataset.cardColumns!==rowLayoutCache.get(r)){old.remove();rowDomCache.delete(r);gridCells.rows.delete(r);gridRowHeaders.delete(r);}}
   const tr=rowDomCache.peek(r);
-  if(tr){if(!previous.has(r))indexRow(tr,r,true);if(tr.classList.contains('card-section-end')!==renderedSectionEnds.has(r))tr.classList.toggle('card-section-end',renderedSectionEnds.has(r));if(tr.classList.contains('finance-card')){
+  if(tr){if(!previous.has(r))indexRow(tr,r,true);if(tr.classList.contains('card-section-end')!==renderedSectionEnds.has(r))tr.classList.toggle('card-section-end',renderedSectionEnds.has(r));if((changedRow===null||r===changedRow||!previous.has(r))&&tr.classList.contains('finance-card')){
     const stamp=String((book.sheet.collapsed||[]).includes(r))+':'+(book.cardModel(r)?.view||'');
-    if(tr.dataset.viewState!==stamp){tr.dataset.viewState=stamp;paintCardToggle(tr.querySelector('[data-c="2"]'),r);if(book.cardModel(r)?.type==='dual'){for(const td of tr.cells){const c=Number(td.dataset.c);if(c<5||c>39||(c-5)%3===2)continue;const expanded=!(book.sheet.collapsed||[]).includes(r),active=book.cardModel(r).view===((c-5)%3===0?'planned':'actual');td.classList.toggle('card-area-current',expanded&&active);td.style.cursor=expanded?'pointer':'';if(expanded){td.setAttribute('role','button');td.setAttribute('aria-pressed',String(active));}else{td.removeAttribute('role');td.removeAttribute('aria-pressed');}}decorateFinancialRow(tr,r);}}
+    if(tr.dataset.viewState!==stamp){tr.dataset.viewState=stamp;paintCardToggle(tr.querySelector('[data-c="2"]'),r);if(book.cardModel(r)?.type==='dual'){for(const td of tr.cells){const c=Number(td.dataset.c);if(c<5||c>39||(c-5)%3===2)continue;const expanded=!(book.sheet.collapsed||[]).includes(r),active=book.cardModel(r).view===((c-5)%3===0?'planned':'actual');if(td.classList.contains('card-area-current')!==(expanded&&active))td.classList.toggle('card-area-current',expanded&&active);const cursor=expanded?'pointer':'';if(td.style.cursor!==cursor)td.style.cursor=cursor;if(expanded){if(td.getAttribute('role')!=='button')td.setAttribute('role','button');if(td.getAttribute('aria-pressed')!==String(active))td.setAttribute('aria-pressed',String(active));}else{if(td.hasAttribute('role'))td.removeAttribute('role');if(td.hasAttribute('aria-pressed'))td.removeAttribute('aria-pressed');}}appendCardAreaControl(tr.querySelector('[data-c="3"]'),r,tr);}}
    }}
  }
  for(const[a,b]of renderedVerticalMerges){const td=gridCells.peek(Contas.ref(...a));if(td){const count=rows.filter(r=>r>=a[0]&&r<=b[0]).length;if(td.rowSpan!==count)td.rowSpan=count;}}
@@ -1261,9 +1274,10 @@ function updateSectionVisibility(){
   for(const r of rows){const tr=rowDomCache.get(r);if(tr===cursor)cursor=cursor.nextSibling;else table.insertBefore(tr,cursor);if(r===notesRow&&detail){if(detail===cursor)cursor=cursor.nextSibling;else table.insertBefore(detail,cursor);}}
  }else setupRowWindow(table);
  let frozenTop=financialHeaderHeight();const frozen=[];
- for(const r of rows){if(r>book.sheet.freezeRows)break;const tr=rowDomCache.get(r);if(tr?.isConnected){frozen.push([tr,frozenTop]);frozenTop+=tr.getBoundingClientRect().height;}}
+ for(const r of rows){if(r>book.sheet.freezeRows)break;const tr=rowDomCache.get(r);if(tr?.isConnected){frozen.push([tr,frozenTop]);const height=measuredRowHeights.get(tr)??tr.getBoundingClientRect().height;measuredRowHeights.set(tr,height);frozenTop+=height;}}
  for(const[tr,top]of frozen)for(const td of tr.cells)if(td.style.top!==top+'px')td.style.top=top+'px';
- $('grid').scrollTop=scroll[0];$('grid').scrollLeft=scroll[1];if(rowWindow){rowWindow.first=-1;syncRowWindow();}
+ if($('grid').scrollTop!==scroll[0])$('grid').scrollTop=scroll[0];if($('grid').scrollLeft!==scroll[1])$('grid').scrollLeft=scroll[1];
+ if(rowWindow&&(rowWindow.viewportTop!==$('grid').scrollTop||rowWindow.viewportHeight!==$('grid').clientHeight)){rowWindow.first=-1;syncRowWindow();}
  clipboardPaintCells=null;mark();updateAreaHighlights();updateSelectionSum();markCellClipboard();
 }
 const rowBindings=new WeakMap();
@@ -1280,6 +1294,7 @@ let rowWindow=null,rowWindowFrame=0,rowWindowObserver=null;
 let defaultRowHeight=0;
 const measuredRowHeights=new WeakMap();
 const dirtyRowHeights=new WeakSet();
+const rowSpacerPools=new WeakMap();
 function stopRowWindow(){cancelAnimationFrame(rowWindowFrame);rowWindowFrame=0;rowWindowObserver?.disconnect();rowWindowObserver=null;rowWindow=null;}
 function mountAllRowNodes(table){
  const head=table.querySelector('.finance-period-head'),detail=table.querySelector('.cell-notes-detail'),desired=[];
@@ -1294,18 +1309,20 @@ function setupRowWindow(table){
   if(previous)mountAllRowNodes(table);
   return;
  }
- const head=table.querySelector('.finance-period-head'),detail=table.querySelector('.cell-notes-detail'),entries=[];
- let top=table.querySelector('.finance-month-head').getBoundingClientRect().height+head.getBoundingClientRect().height;
+ const head=table.querySelector('.finance-period-head'),detail=table.querySelector('.cell-notes-detail'),notesRow=cellNotes?inlineNotesRow():null,entries=[];
+ let top=financialHeaderHeight();
  for(const row of renderedRows){
   const node=rowDomCache.peek(row);
   const estimate=Math.max(defaultRowHeight,rowHeight(row)*sheetZoom()/100),dirty=node&&dirtyRowHeights.has(node);
-  const height=node?.isConnected?node.getBoundingClientRect().height:dirty?estimate:heights.get(node)||node&&measuredRowHeights.get(node)||estimate;
+  const known=node&&measuredRowHeights.get(node);
+  const height=node?.isConnected&&(dirty||known===undefined)?node.getBoundingClientRect().height:dirty?estimate:known??heights.get(node)??estimate;
   if(node?.isConnected){measuredRowHeights.set(node,height);dirtyRowHeights.delete(node);}
-  entries.push({node,row,height,top,pinned:row<=book.sheet.freezeRows||!!cellNotes&&row===inlineNotesRow()});top+=height;
-  if(detail&&row===inlineNotesRow()){const height=detail.getBoundingClientRect().height;entries.push({node:detail,row,height,top,pinned:true});top+=height;}
+  entries.push({node,row,height,top,pinned:row<=book.sheet.freezeRows||!!cellNotes&&row===notesRow});top+=height;
+  if(detail&&row===notesRow){const height=previous?.entries.find(entry=>entry.node===detail)?.height??detail.getBoundingClientRect().height;entries.push({node:detail,row,height,top,pinned:true});top+=height;}
  }
  groupMergedRows(entries);
- rowWindow={table,head,entries,total:top,spacers:new Map(),first:-1,last:-1};syncRowWindow();if(rowWindow.first<0)syncRowWindow();
+ const spacers=previous?.spacers||rowSpacerPools.get(table)||new Map();rowSpacerPools.set(table,spacers);
+ rowWindow={table,head,entries,total:top,spacers,first:-1,last:-1};syncRowWindow();if(rowWindow.first<0)syncRowWindow();
  if(detail){rowWindowObserver=new ResizeObserver(()=>{
   const state=rowWindow,entry=state?.entries.find(entry=>entry.node===detail);if(!entry)return;
   const delta=detail.getBoundingClientRect().height-entry.height;if(Math.abs(delta)<.5)return;
@@ -1327,16 +1344,17 @@ function groupMergedRows(entries){
 function syncRowWindow(){
  const state=rowWindow;if(!state||!state.table.isConnected)return;
  const grid=$('grid');
+ state.viewportTop=grid.scrollTop;state.viewportHeight=grid.clientHeight;
  if(state.first>=0&&(state.first===0||grid.scrollTop>=state.entries[state.first].top+60)&&(state.last===state.entries.length-1||grid.scrollTop+grid.clientHeight<=state.entries[state.last].top+state.entries[state.last].height-60))return;
  const min=grid.scrollTop-240,max=grid.scrollTop+grid.clientHeight+240;
  let first=state.entries.findIndex(entry=>entry.top+entry.height>=min);if(first<0)first=state.entries.length-1;
  let last=first;while(last+1<state.entries.length&&state.entries[last+1].top<=max)last++;
  first=state.entries[first].blockFirst??first;last=state.entries[last].blockLast??last;
  if(state.first===first&&state.last===last)return;state.first=first;state.last=last;
- const desired=[];let gap=0,gapStart=0;
- const flush=()=>{if(!gap)return;const key=gapStart+':'+gap;let spacer=state.spacers.get(key);if(!spacer){spacer=document.createElement('tr');spacer.dataset.rowSpacer='true';spacer.setAttribute('aria-hidden','true');const cell=document.createElement('td');cell.colSpan=renderedColumns.length+1;cell.style.cssText='padding:0;border:0;min-height:0;height:'+gap+'px';spacer.style.height=gap+'px';spacer.append(cell);state.spacers.set(key,spacer);}desired.push(spacer);gap=0;};
+ const desired=[];let gap=0,gapNumber=0;
+ const flush=()=>{if(!gap)return;const key=gapNumber++;let spacer=state.spacers.get(key);if(!spacer){spacer=document.createElement('tr');spacer.dataset.rowSpacer='true';spacer.setAttribute('aria-hidden','true');const cell=document.createElement('td');cell.colSpan=renderedColumns.length+1;cell.style.cssText='padding:0;border:0;min-height:0';spacer.append(cell);state.spacers.set(key,spacer);}const height=gap+'px';if(spacer.style.height!==height){spacer.style.height=height;spacer.firstChild.style.height=height;}desired.push(spacer);gap=0;};
  const created=[];
- for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();if(!entry.node){entry.node=rowDomCache.get(entry.row);created.push(entry);}else {flushRowCellState(entry.row);if(dirtyRowHeights.has(entry.node)||!measuredRowHeights.has(entry.node))created.push(entry);}desired.push(entry.node);}else{if(!gap)gapStart=i;gap+=entry.height;}}flush();
+ for(let i=0;i<state.entries.length;i++){const entry=state.entries[i];if(entry.pinned||i>=first&&i<=last){flush();if(!entry.node){entry.node=rowDomCache.get(entry.row);created.push(entry);}else {flushRowCellState(entry.row);if(dirtyRowHeights.has(entry.node)||!measuredRowHeights.has(entry.node))created.push(entry);}desired.push(entry.node);}else gap+=entry.height;}flush();
  const keep=new Set(desired);for(let node=state.head.nextSibling;node;){const next=node.nextSibling;if(!keep.has(node))node.remove();node=next;}
  let cursor=state.head.nextSibling;for(const node of desired){if(node===cursor)cursor=cursor.nextSibling;else state.table.insertBefore(node,cursor);}
  // Drop old spacer nodes rather than accumulating them throughout long sessions.
@@ -1353,9 +1371,18 @@ function ensureRenderedRow(row){
  $('grid').scrollTop=Math.max(0,entry.top-financialHeaderHeight());syncRowWindow();
 }
 $('grid').addEventListener('scroll',()=>{if(rowWindow&&!rowWindowFrame)rowWindowFrame=requestAnimationFrame(()=>{rowWindowFrame=0;syncRowWindow();});},{passive:true});
-window.addEventListener('resize',()=>{if(rowWindow){rowWindow.first=-1;syncRowWindow();}});
+let rowResizeFrame=0;
+window.addEventListener('resize',()=>{if(rowWindow&&!rowResizeFrame)rowResizeFrame=requestAnimationFrame(()=>{rowResizeFrame=0;if(!rowWindow)return;for(const node of rowDomCache.values()){measuredRowHeights.delete(node);dirtyRowHeights.add(node);}setupRowWindow(rowWindow.table);});});
 function financialColumns(allMonths=false){const s=book.sheet,max=Math.max(39,Contas.range(s.dimension)[1][1]),cols=[2,3],extra=new Set();if(max>39)for(const[key,cell]of Object.entries(s.cells))if(cell.f||cell.note||cell.v!==''&&cell.v!=null){const c=Contas.coord(key)[1];if(c>39)extra.add(c);}for(let c=5;c<=max;c++)if(!s.cols?.[c]?.hidden&&(c<=39?(c-5)%3!==2:extra.has(c)))cols.push(c);return consultation&&!allMonths?cols.filter(c=>c<5||c>39||c===5+consultationMonth*3||c===6+consultationMonth*3):cols;}
-function financialRows(){const empty=new Set(book.sheet.panelEmptyRows||[]),cols=financialColumns(true),visible=book.visibleRows();renderedVisibleRows=new Set(visible);return visible.filter(r=>r>3&&(String(book.cell(r,3).v||'').trim()||empty.has(r)||cols.some(c=>{const cell=book.cell(r,c);return cell.note||cell.f&&cell.f!=='0'||cell.v!==''&&cell.v!=null&&cell.v!==0;})));}
+const financialRowsCache=new Map();
+let financialViewSnapshot=null;
+function financialRows(reuse=false){
+ const key=reuse?JSON.stringify([(book.sheet.collapsed||[]).slice().sort((a,b)=>a-b),book.structure().headers.map(r=>book.cardModel(r)?.view||'')]):null;
+ const cached=reuse&&financialRowsCache.get(key);if(cached){financialViewSnapshot=cached;renderedVisibleRows=cached.visible;return cached.rows;}
+ const empty=new Set(book.sheet.panelEmptyRows||[]),cols=financialColumns(true),visible=book.visibleRows();renderedVisibleRows=new Set(visible);
+ const rows=visible.filter(r=>r>3&&(String(book.cell(r,3).v||'').trim()||empty.has(r)||cols.some(c=>{const cell=book.cell(r,c);return cell.note||cell.f&&cell.f!=='0'||cell.v!==''&&cell.v!=null&&cell.v!==0;})));
+ if(reuse){const ends=new Set(rows.filter((r,i)=>{const next=rows[i+1];return !next||['+','-'].includes(book.cell(next,2).v)&&!book.sheet.panelParents?.[next];}));financialViewSnapshot={rows,visible:renderedVisibleRows,ends};if(financialRowsCache.size>=8)financialRowsCache.delete(financialRowsCache.keys().next().value);financialRowsCache.set(key,financialViewSnapshot);}return rows;
+}
 function financialKind(row){
  const s=book.sheet,cell=book.cell(row,2),explicit=cell.presentationKind;if(financeKinds[explicit])return explicit;
  const name=String(book.cell(row,3).v||'').normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
@@ -1450,23 +1477,27 @@ function decorateFinancialRow(tr,row){
 function appendCardAreaControl(nameCell,row,tr){
  const model=book.cardModel(row),collapsed=(book.sheet.collapsed||[]).includes(row);
  const area=model.view||'planned';
- if(!collapsed&&[...tr.cells].some(cell=>Number(cell.dataset.c)>=5&&cell.colSpan>1)){
-  const controls=document.createElement('span');controls.className='card-view-controls';
+ if(nameCell.style.whiteSpace==='normal'||consultation&&innerWidth<650)dirtyRowHeights.add(tr);
+ const split=[...tr.cells].some(cell=>Number(cell.dataset.c)>=5&&cell.colSpan>1);
+ if(split){
+  let controls=nameCell.querySelector('.card-view-controls');
+  if(!controls){controls=document.createElement('span');controls.className='card-view-controls';
   for(const [value,label] of [['planned','Previsto'],['actual','Realizado']]){
    const button=document.createElement('button');
    button.className='card-view-toggle';button.type='button';button.textContent=label;button.dataset.cardArea=value;
-   button.setAttribute('aria-pressed',String(area===value));
    button.onclick=event=>{event.stopPropagation();showCardArea(row,value);};
    controls.appendChild(button);
   }
   nameCell.appendChild(controls);
-  return;
+  }
+  if(controls.hidden!==collapsed)controls.hidden=collapsed;
+  for(const button of controls.children){const pressed=String(area===button.dataset.cardArea);if(button.getAttribute('aria-pressed')!==pressed)button.setAttribute('aria-pressed',pressed);}
  }
- const badge=document.createElement('span');
- badge.className='card-area-badge';badge.classList.toggle('actual',area==='actual');
- badge.classList.toggle('collapsed',collapsed);
- badge.textContent=collapsed?'Previsto / Realizado':area==='actual'?'Realizado':'Previsto';
- nameCell.appendChild(badge);
+ let badge=nameCell.querySelector('.card-area-badge');if(!badge){badge=document.createElement('span');badge.className='card-area-badge';nameCell.appendChild(badge);}
+ const hidden=split&&!collapsed;if(badge.hidden!==hidden)badge.hidden=hidden;
+ if(badge.classList.contains('actual')!==(area==='actual'))badge.classList.toggle('actual',area==='actual');
+ if(badge.classList.contains('collapsed')!==collapsed)badge.classList.toggle('collapsed',collapsed);
+ const label=collapsed?'Previsto / Realizado':area==='actual'?'Realizado':'Previsto';if(badge.textContent!==label)badge.textContent=label;
 }
 function appendFinancialHead(table,cols,lefts,scale){
  const first=document.createElement('tr'),second=document.createElement('tr');first.className='finance-month-head';second.className='finance-period-head';
@@ -1510,7 +1541,7 @@ function render(reuseRows=false){
  stopRowWindow();
  if(!book)return;
  const previousRows=new Set(previousTable?renderedRows:[]);
- if(!previousTable){pendingCellPaint=new Map();rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
+ if(!previousTable){financialRowsCache.clear();pendingCellPaint=new Map();rowDomCache=new RowDomCache();gridCells=new GridCellIndex();gridRowHeaders=new Map();gridColumnHeaders=new Map();monthlySpans=new Map();monthlySpanLayouts=new Map();rowLayoutCache=new Map();defaultRowHeight=0;}
  clipboardPaintCells=null;
  hideCellNoteTooltip();const s=book.sheet,grid=$('grid'),scroll=[grid.scrollTop,grid.scrollLeft],scale=sheetZoom()/100;const rows=financialRows(),visibleRows=new Set(rows);
  for(const r of previousRows)if(!visibleRows.has(r)){const tr=rowDomCache.peek(r);if(tr)indexRow(tr,r,false);}
@@ -2316,7 +2347,7 @@ const actions={
  freeze:()=>dialog('Congelar painéis',[{key:'rows',type:'number',label:'Quantidade de linhas fixas',value:book.sheet.freezeRows},{key:'cols',type:'number',label:'Quantidade de colunas fixas',value:book.sheet.freezeCols}],v=>{if(!Number.isInteger(+v.rows)||+v.rows<0||+v.rows>150||!Number.isInteger(+v.cols)||+v.cols<0||+v.cols>39)throw Error('Linhas: 0 a 150; colunas: 0 a 39.');mutate(()=>{book.sheet.freezeRows=+v.rows;book.sheet.freezeCols=+v.cols;});}),
  panel:(parent=null)=>dialog(parent===null?'Novo card':'Nova subseção',[{key:'name',label:'Nome do card'},{key:'type',label:'Organização',type:'select',options:[['single','Único'],['dual','Previsto/Realizado']]},{key:'kind',label:'Categoria visual',type:'select',value:'expense',options:Object.entries(financeKinds).map(([key,value])=>[key,value.label])},{key:'labels',label:'Contas (uma por linha; opcional)',type:'textarea'}],v=>{if(!v.name.trim())throw Error('Informe o nome do card.');mutate(()=>{const tone=financeKinds[v.kind],row=book.addPanel(v.name,v.labels.split('\n').map(x=>x.trim()).filter(Boolean),tone.bg,tone.ink);book.cell(row,2).presentationKind=v.kind;if(v.type==='dual')book.setCardType(row,'dual');if(parent!==null)book.moveCard(row,parent,'inside');});}),
  sheet:()=>openSheetChange(book.sheet,'year'),
- expand:()=>changeView(()=>{book.sheet.collapsed=[];for(const cell of Object.values(book.sheet.cells))if(cell.cardModel?.type==='dual')cell.cardModel.view='planned';}),collapse:()=>changeView(()=>{book.sheet.collapsed=book.structure().headers.slice();}),
+ expand:()=>setAllCardsExpanded(true),collapse:()=>setAllCardsExpanded(false),
  find:()=>{
   const normalize=text=>String(text??'').normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
   const text=normalize($('search').value.trim());
@@ -2368,8 +2399,11 @@ function restoredCellBlock(block,text){
  if(!block.entries.every(e=>e&&Number.isInteger(e.r)&&Number.isInteger(e.c)&&e.r>0&&e.c>0&&Number.isInteger(e.row)&&Number.isInteger(e.column)&&e.row>=0&&e.row<block.height&&e.column>=0&&e.column<block.width&&e.cell&&typeof e.cell==='object'))return null;
  return block;
 }
+let selectionSumPaint=null;
 function updateSelectionSum(){
- if(!book)return;const stats=book.selectionStats(...anchor,...selection,columnSelection?.columns,renderedVisibleRows),output=$('selectionSum');output.hidden=stats.count===0;applyAmountSign(output,stats.sum);output.textContent='Soma: '+currencyFormatter.format(stats.sum);output.title=stats.count+' '+(stats.count===1?'valor selecionado':'valores selecionados')+(stats.errors?' (células com erro ignoradas)':'');
+ if(!book)return;const stats=book.selectionStats(...anchor,...selection,columnSelection?.columns,renderedVisibleRows),output=$('selectionSum');
+ if(selectionSumPaint&&Object.is(stats.sum,selectionSumPaint.sum)&&stats.count===selectionSumPaint.count&&stats.errors===selectionSumPaint.errors)return;
+ selectionSumPaint=stats;output.hidden=stats.count===0;applyAmountSign(output,stats.sum);output.textContent='Soma: '+currencyFormatter.format(stats.sum);output.title=stats.count+' '+(stats.count===1?'valor selecionado':'valores selecionados')+(stats.errors?' (células com erro ignoradas)':'');
 }
 function markCellClipboard(){
  if(clipboardPaintBlock===cellClipboard?.block&&clipboardPaintCut===Boolean(cellClipboard?.cut)&&clipboardPaintCells===gridCells)return;

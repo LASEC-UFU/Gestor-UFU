@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.1.146 — 2026-12-31 — Menos trabalho nos ciclos de expansão
+
+- Controles, ícones, contagens e espaçadores são reutilizados ao expandir/recolher, inclusive após atravessar o limite da janela virtual.
+- Alturas já medidas são reaproveitadas; mudanças de texto, fonte, modo de edição e tamanho da janela invalidam somente as medidas necessárias.
+- Cache limitado de visibilidade evita repetir varreduras de linhas em estados já visitados.
+- Clicar na área que já está aberta não atualiza a grade nem agenda salvamento; a soma selecionada evita escritas idênticas no DOM.
+- Expandir/recolher cancela a inércia de rolagem anterior, evitando continuar perseguindo posições do layout antigo.
+- O caminho do arquivo de visualização é resolvido uma vez, evitando consultas nativas repetidas aos metadados do executável do Windows.
+- Estados visuais idênticos não são gravados novamente, e eventos repetidos do mesmo cursor não reconstroem o widget WebView.
+- Novo teste de 120 ciclos com zero recálculos, criações de elementos, leituras de geometria e recontagens após aquecimento; benchmark de sessão longa e diagnóstico nativo estendidos.
+
 ## 1.1.145 — 2026-12-31 — Reatividade por célula e sincronização sem bloquear a interface
 
 - Estado reativo por célula, inspirado nos notificadores da tabela HART do `process_simul`, com dependências dinâmicas de fórmulas e formatação condicional.
