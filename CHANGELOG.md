@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.141 — 2026-12-31 — Cabeçalho unificado de Contas pessoais
+
+- Uma única faixa reúne carteira, título, subtítulo, modos, busca e ações no Windows.
+- Visualização e Edição ficam sincronizadas entre o cabeçalho nativo e o editor.
+- A faixa duplicada do editor integrado foi removida, preservando seleção e rascunhos.
+- Layout validado sem quebra de linha em 1280 e 1916 px.
+- Novos testes dos controles e do cabeçalho compartilhado na validação automática.
+
 ## 1.1.140 — 2026-12-31 — Interface de Contas pessoais
 
 - Cards com cabeçalhos azuis, símbolos de categoria e contagem de itens.

@@ -14,8 +14,9 @@ No desktop, os meses permanecem lado a lado, com Previsto e Realizado e rolagem
 horizontal. No painel de consulta do Android, o seletor mostra **um mês por vez**;
 as setas percorrem janeiro a dezembro, sem alterar os dados da pasta.
 
-O cabeçalho financeiro com carteira, título, subtítulo e seletor de modo aparece
-também na tela integrada ao Gestor, sem depender da prévia isolada do editor.
+Na tela integrada ao Gestor, uma única faixa reúne carteira, título, subtítulo,
+seletor de modo, busca e ações. Os modos do cabeçalho ficam sincronizados com
+o editor e preservam a seleção e os rascunhos ao alternar.
 
 Cada mês tem um cabeçalho com carteira azul e nome em destaque. Previsto e Realizado ficam no segundo nível, alinhados durante
 rolagem e zoom. Os cards usam cabeçalhos azuis, símbolos de categoria e
