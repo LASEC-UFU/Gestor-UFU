@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import 'package:gestor_ufu/platform/services/key_value_store.dart';
 
 import 'contas_commands.dart';
+import 'contas_view_state.dart';
 
 /// Uses the desktop renderer for both the editor and the mobile consultation.
 class ContasPanelDocument {
@@ -21,9 +22,13 @@ class ContasPanelDocument {
         : document;
   }
 
-  static Future<String> consultation(KeyValueStore store) async {
+  static Future<String> consultation(
+    KeyValueStore store, {
+    ContasViewStore? viewStore,
+  }) async {
     await store.reload();
     final data = await store.readJson(contasStorageKey);
+    ContasViewState.apply(data, await (viewStore ?? ContasViewStore()).read());
     final workbook = data is Map && data['sheets'] is List
         ? {
             'sheets': [
