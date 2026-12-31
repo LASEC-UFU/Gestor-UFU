@@ -158,17 +158,21 @@ with sync_playwright() as p:
     consultation.locator('#previousMonth').tap()
     assert consultation.locator('[data-finance-month="10"]').is_visible()
     assert consultation.evaluate('JSON.stringify(book.data)')==snapshot
-    # Native host keeps the visible mode/context controls despite hiding duplicate toolbar.
+    # Flutter owns the single native heading and drives the hidden HTML commands.
     native=browser.new_page(viewport={'width':1280,'height':800})
     native.on('pageerror',lambda e:errors.append(str(e)))
     native.set_content(HTML.replace('<html lang="pt-BR">','<html lang="pt-BR" data-contas-native-toolbar>',1))
     native.evaluate(FIXTURE)
-    assert native.locator('#viewMode').is_visible()
-    assert native.locator('.finance-navigation').is_visible()
-    assert native.locator('.finance-heading h1').inner_text()=='Contas Pessoais'
-    assert native.locator('.finance-heading svg').is_visible()
-    assert native.locator('.finance-heading p').is_visible()
-    native.locator('#editMode').click()
+    assert native.locator('#viewMode').is_hidden()
+    assert native.locator('.finance-navigation').is_hidden()
+    native.evaluate('window.modeMessages=[];window.chrome={webview:{postMessage(m){if(m.type==="structureMode")modeMessages.push(m.data.editing);}}}')
+    native.evaluate('window.runContasToolbarAction("editMode")')
+    assert native.evaluate('modeMessages')==[True]
+    assert native.locator('[data-move-handle]').count()>0
+    native.evaluate('window.runContasToolbarAction("viewMode")')
+    assert native.evaluate('modeMessages')==[True,False]
+    assert native.locator('[data-move-handle]').count()==0
+    native.evaluate('window.runContasToolbarAction("editMode")')
     native.locator('#createCard').click()
     assert native.locator('#modal').is_visible()
     assert not errors,errors

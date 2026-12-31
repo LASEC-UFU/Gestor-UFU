@@ -15,6 +15,7 @@ import '../application/contas_commands.dart';
 import '../application/contas_panel_document.dart';
 import '../application/contas_cell_clipboard.dart';
 import '../widgets/contas_pointer_bridge.dart';
+import '../widgets/contas_header_controls.dart';
 
 class ContasPage extends StatefulWidget {
   const ContasPage({super.key, required this.store});
@@ -29,6 +30,7 @@ class _ContasPageState extends State<ContasPage> {
   Future<void> writing = Future.value();
   Future<void> clipboardAccess = Future.value();
   bool initialized = false;
+  bool structureEditing = false;
   String? error;
   Timer? cardMoveFrame;
   String? pendingCardMove;
@@ -123,10 +125,20 @@ class _ContasPageState extends State<ContasPage> {
         onPressed: initialized ? () => _toolbarAction(action) : null,
       );
 
+  void _changeStructureMode(bool editing) {
+    setState(() => structureEditing = editing);
+    _toolbarAction(editing ? 'editMode' : 'viewMode');
+  }
+
   Future<void> _message(dynamic event) async {
     if (event is! Map) return;
     try {
       switch (event['type']) {
+        case 'structureMode':
+          final editing = (event['data'] as Map?)?['editing'];
+          if (mounted && editing is bool && editing != structureEditing) {
+            setState(() => structureEditing = editing);
+          }
         case 'ready':
           await _script(
             'window.contasNativePointerBridge = true; window.contasNativeClipboardBridge = true',
@@ -283,9 +295,17 @@ class _ContasPageState extends State<ContasPage> {
   @override
   Widget build(BuildContext context) => ModuleScaffold(
     moduleId: 'contas',
+    title: 'Contas Pessoais',
+    subtitle: 'Gerencie suas informações financeiras e pessoais',
+    titleIcon: const ContasWalletIcon(),
+    actionsMaxWidthFactor: 0.65,
     maxWidth: double.infinity,
     showTerm: false,
     actions: [
+      ContasHeaderModes(
+        editing: structureEditing,
+        onChanged: initialized ? _changeStructureMode : null,
+      ),
       _command(
         Icons.file_download_outlined,
         'Importar extrato',

@@ -23,7 +23,9 @@ class ModuleScaffold extends StatelessWidget {
     this.title,
     this.subtitle,
     this.icon,
+    this.titleIcon,
     this.actions = const [],
+    this.actionsMaxWidthFactor = 0.5,
     this.showTerm = true,
     this.floatingActionButton,
     this.onBack,
@@ -36,9 +38,11 @@ class ModuleScaffold extends StatelessWidget {
   final String? title;
   final String? subtitle;
   final IconData? icon;
+  final Widget? titleIcon;
 
   /// Botões do módulo na primeira linha (antes dos botões do Gestor).
   final List<Widget> actions;
+  final double actionsMaxWidthFactor;
   final bool showTerm;
   final Widget? floatingActionButton;
 
@@ -64,8 +68,10 @@ class ModuleScaffold extends StatelessWidget {
                     title: title ?? module?.title ?? moduleId,
                     subtitle: subtitle,
                     icon: icon ?? module?.icon ?? Icons.extension_rounded,
+                    titleIcon: titleIcon,
                     accent: accent,
                     actions: actions,
+                    actionsMaxWidthFactor: actionsMaxWidthFactor,
                     showTerm: showTerm,
                     onBack: onBack ?? () => context.go('/'),
                   ),
@@ -89,7 +95,9 @@ class ModuleHeader extends StatelessWidget {
     required this.accent,
     required this.onBack,
     this.subtitle,
+    this.titleIcon,
     this.actions = const [],
+    this.actionsMaxWidthFactor = 0.5,
     this.showTerm = true,
     this.onTermCreated,
     super.key,
@@ -98,10 +106,12 @@ class ModuleHeader extends StatelessWidget {
   final String title;
   final String? subtitle;
   final IconData icon;
+  final Widget? titleIcon;
   final Color accent;
 
   /// Botões e indicadores do módulo, à direita, antes do período letivo.
   final List<Widget> actions;
+  final double actionsMaxWidthFactor;
   final VoidCallback onBack;
 
   /// Mostra o seletor de período letivo (padrão em todos os módulos).
@@ -126,14 +136,15 @@ class ModuleHeader extends StatelessWidget {
               color: AppTheme.textSecondary,
             ),
             const SizedBox(width: 4),
-            Container(
-              padding: const EdgeInsets.all(9),
-              decoration: BoxDecoration(
-                color: accent.withAlpha(40),
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Icon(icon, color: accent, size: 24),
-            ),
+            titleIcon ??
+                Container(
+                  padding: const EdgeInsets.all(9),
+                  decoration: BoxDecoration(
+                    color: accent.withAlpha(40),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Icon(icon, color: accent, size: 24),
+                ),
             const SizedBox(width: 12),
             // O título ocupa o espaço livre (reticências se faltar); tudo o
             // mais fica encostado à direita.
@@ -168,7 +179,7 @@ class ModuleHeader extends StatelessWidget {
               // Em janelas estreitas as ações quebram linha (nunca estouram).
               ConstrainedBox(
                 constraints: BoxConstraints(
-                  maxWidth: constraints.maxWidth * 0.5,
+                  maxWidth: constraints.maxWidth * actionsMaxWidthFactor,
                 ),
                 child: Wrap(
                   spacing: 8,

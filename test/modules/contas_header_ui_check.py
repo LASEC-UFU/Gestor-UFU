@@ -33,7 +33,7 @@ with sync_playwright() as p:
     assert first.locator('.month-header-title').inner_text()=='Janeiro'
     assert first.locator('.month-header-subtitle').count()==0
     assert first.locator('.month-header-icon svg').is_visible()
-    assert page.locator('.finance-heading').is_visible()
+    assert page.locator('.finance-navigation').is_hidden()
     original=page.evaluate('JSON.stringify(book.data.sheets)')
     # Both heading levels stay aligned when zooming and scrolling across the year.
     for zoom in [100,130]:
@@ -50,7 +50,7 @@ with sync_playwright() as p:
     rect=page.locator('#grid').bounding_box()
     page.screenshot(path=str(output/'contas-redesign-cabecalhos-mensais.png'),clip={
         'x':rect['x'],'y':rect['y'],'width':rect['width'],'height':95})
-    page.locator('#editMode').click()
+    page.evaluate('window.runContasToolbarAction("editMode")')
     page.locator('[data-r="5"][data-c="5"]').click(button='right')
     menu=page.locator('.row-context-menu')
     for name in ['Editar valor','Copiar valor','Colar valor','Inserir linha acima','Inserir linha abaixo','Apagar esta linha','Mover para outra seção…','Propriedades']:
