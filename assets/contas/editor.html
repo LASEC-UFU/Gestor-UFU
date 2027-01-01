@@ -464,6 +464,13 @@ body.inspector-open #workspaceActionBar #workspaceControls{flex:0 0 auto}
 .card-header-menu [aria-checked="true"]{background:#edf4ff;color:#0759d5}
 .card-header-menu [aria-checked="true"]::after{content:'✓';position:absolute;right:10px}
 .card-header-menu .menu-help{margin:6px 11px;font-size:11px;line-height:1.4;color:#637b9b}
+#futureMonthsPreview{width:min(760px,calc(100vw - 32px));max-width:calc(100vw - 16px)}
+.future-months-table{max-height:45vh;overflow:auto;margin:12px 0;border:1px solid var(--line);border-radius:5px}
+.future-months-table table{width:100%;border-collapse:collapse;font-size:12px}
+.future-months-table th,.future-months-table td{padding:8px 10px;text-align:left;border-bottom:1px solid var(--line);white-space:normal}
+.future-months-table th{position:sticky;top:0;background:#f3f7ff;color:#315781}
+.future-months-help{font-size:12px;line-height:1.5;color:#637b9b}
+.cell-notes-controls{flex-wrap:wrap}
 @media(max-width:900px){#workspaceActionBar{margin-inline:10px}}
 
 </style></head><body>
@@ -798,6 +805,7 @@ function mutate(action,formatOnly=false,throwOnError=false){
 }
 // Cell detail rows are only a view: no physical spreadsheet rows are inserted.
 function draftFingerprint(state){return JSON.stringify([state.content,state.override,state.textStyle,state.lines.map(line=>[line.structured,line.raw,line.value,line.description,line.installment,line.total])]);}
+const futureMonthHistory=new WeakMap();
 const minCellFontSize=6,maxCellFontSize=72;
 function validCellFontSize(value){
  const size=Number(value);
@@ -822,7 +830,9 @@ function noteState(r,c){
  const displayedPoints=text?.isConnected?parseFloat(getComputedStyle(text).fontSize)*75/sheetZoom():9.75;
  const size=String(cell.custom?.size??(Number.isFinite(displayedPoints)?Number(displayedPoints.toFixed(2)):9.75));
  const initialTextStyle={fg:String(defaultColor).toLowerCase(),align:c===3?cell.custom?.align||'left':style.align||(typeof cell.v==='number'||cell.f?'right':'left'),size};
- const state={r,c,sheet:book.sheet.name,revision:notesRevision,original:note,lines,dirty:false,noteDirty:false,valueDirty:false,structured,override,content:cell.f?namedExpression(cell.f):String(cell.v??''),initialTextStyle,textStyle:{...initialTextStyle}};state.initialFingerprint=draftFingerprint(state);return state;
+ const state={r,c,sheet:book.sheet.name,revision:notesRevision,original:note,lines,dirty:false,noteDirty:false,valueDirty:false,directValueDirty:false,structured,override,content:cell.f?namedExpression(cell.f):String(cell.v??''),initialTextStyle,textStyle:{...initialTextStyle}};
+ const history=futureMonthHistory.get(cell);state.futureBaseline=history?.baseline||JSON.parse(JSON.stringify(cell));state.futureOperation=history?.operation;
+ state.initialFingerprint=draftFingerprint(state);return state;
 }
 function settleCellNotes(next){
  if(formulaDraft&&formulaDraft.value===formulaDraft.original)formulaDraft=null;
@@ -877,7 +887,7 @@ function editCellInline(mode='current',initial){
  const prepare=()=>{try{
   const previous=mode==='previous'?book.previousMonthValue(r,c):null;
   cellNotes=noteState(r,c);
-  if(mode==='previous'||mode==='blank'){cellNotes.showOverride=true;cellNotes.override=mode==='previous'?String(previous):'';if(!cellNotes.structured&&mode==='blank')cellNotes.content='';if(mode==='previous'){cellNotes.dirty=true;cellNotes.valueDirty=true;}}
+  if(mode==='previous'||mode==='blank'){cellNotes.showOverride=true;cellNotes.override=mode==='previous'?String(previous):'';if(!cellNotes.structured&&mode==='blank')cellNotes.content='';if(mode==='previous'){cellNotes.dirty=true;cellNotes.valueDirty=true;cellNotes.directValueDirty=true;}}
   if(mode==='append'){cellNotes.lines.push({raw:'',parsed:null,structured:cellNotes.structured,changed:true,value:'',description:'',installment:'1',total:'1'});cellNotes.dirty=true;cellNotes.noteDirty=true;cellNotes.valueDirty=cellNotes.structured;cellNotes.override='';}
   select(r,c);renderCellEditor();document.querySelector('.cell-notes-panel')?.scrollIntoView({block:'nearest',inline:'nearest'});
   if(mode==='append')document.querySelector('.cell-notes-line:last-child input,.cell-notes-line:last-child textarea')?.focus();else focusCellEditor();
@@ -893,34 +903,63 @@ function encodedCellNotes(state){if(!state.noteDirty)return state.original;retur
  if(expression==='='||(!formula&&!Number.isSafeInteger(amount))||!Number.isInteger(installment)||!Number.isInteger(total)||installment<1||total<installment||total>600)throw Error('Confira valor ou fórmula e parcelas (1 a 600).');
  return book.noteLine({...line.parsed,amount,formula,description:line.description.trim()||'Valor da célula',installment,total,day:line.parsed?.day||1,month:line.parsed?.month||Math.max(1,Math.floor((state.c-5)/3)+1)});
 }).join('\n');}
+function cellNotesOperation(state){
+ if(state.sheet!==book.sheet.name||state.revision!==notesRevision||state.original!==String(book.cell(state.r,state.c).note||''))throw Error('A planilha mudou durante a edição. Reabra a célula antes de aplicar.');
+ const first=state.lines[0],plain=state.structured&&state.valueDirty&&!state.original&&state.lines.length===1&&!first.description.trim()&&book.cellArea(state.r,state.c)&&typeof parseValue(first.value.trim())==='string'&&!first.value.trim().startsWith('=')&&first.value.trim()!=='';
+ const format={};
+ if(state.textStyle.fg!==state.initialTextStyle.fg)Object.assign(format,textColorFormat(state.textStyle.fg));
+ if(state.textStyle.align!==state.initialTextStyle.align)format.align=state.textStyle.align;
+ if(Number(state.textStyle.size)!==Number(state.initialTextStyle.size)){if(!validCellFontSize(state.textStyle.size))throw Error('Informe um tamanho da fonte entre 6 e 72 pt.');format.size=Number(state.textStyle.size);}
+ const kind=!state.dirty?'none':plain?'edit':state.structured&&state.valueDirty?'annotated':state.valueDirty||state.noteDirty?'edit':'none';
+ const value=plain?first.value.trim():kind==='annotated'?state.override||undefined:state.valueDirty?parseValue(state.content):undefined;
+ const expression=state.structured?state.override||state.lines.length===1&&first.value||'':state.content;
+ return {kind,value,writeValue:plain||kind==='edit'&&state.valueDirty,note:plain?'':encodedCellNotes(state),format,
+  propagateValue:state.directValueDirty||!state.valueDirty&&Boolean(state.futureOperation?.propagateValue),
+  rawFormula:state.valueDirty&&String(expression).trim().startsWith('=')?String(expression).trim().slice(1):!state.valueDirty?state.futureOperation?.rawFormula:undefined};
+}
 function saveCellNotes(){
  const state=cellNotes;if(!state)return false;
  if(state.dirty&&draftFingerprint(state)===state.initialFingerprint){state.dirty=false;state.noteDirty=false;state.valueDirty=false;}
  if(!state.dirty)return true;
  try{
-  if(state.sheet!==book.sheet.name||state.revision!==notesRevision||state.original!==String(book.cell(state.r,state.c).note||''))throw Error('A planilha mudou durante a edição. Copie seu rascunho e reabra a anotação antes de salvar.');
-  const first=state.lines[0],plain=state.structured&&state.valueDirty&&!state.original&&state.lines.length===1&&!first.description.trim()&&book.cellArea(state.r,state.c)&&typeof parseValue(first.value.trim())==='string'&&!first.value.trim().startsWith('=')&&first.value.trim()!=='';
-  const note=plain?'':encodedCellNotes(state);
-  const format={};
-  if(state.textStyle.fg!==state.initialTextStyle.fg)Object.assign(format,textColorFormat(state.textStyle.fg));
-  if(state.textStyle.align!==state.initialTextStyle.align)format.align=state.textStyle.align;
-  if(Number(state.textStyle.size)!==Number(state.initialTextStyle.size)){
-   if(!validCellFontSize(state.textStyle.size))throw Error('Informe um tamanho da fonte entre 6 e 72 pt.');
-   format.size=Number(state.textStyle.size);
-  }
+  const operation=cellNotesOperation(state);
   const ok=mutate(()=>{
-   if(plain)book.edit(state.r,state.c,first.value.trim(),'');
-   else if(state.structured&&state.valueDirty)book.applyAnnotatedValue(state.r,state.c,note,state.override||undefined);
-   else if(state.valueDirty||state.noteDirty){
-    book.edit(state.r,state.c,state.valueDirty?parseValue(state.content):undefined,note);
-    if(state.valueDirty&&book.cell(state.r,state.c).f)book.value(state.r,state.c);
-   }
-   if(Object.keys(format).length)book.formatRange(state.r,state.c,state.r,state.c,format);
+   if(operation.kind==='annotated')book.applyAnnotatedValue(state.r,state.c,operation.note,operation.value);
+   else if(operation.kind==='edit')book.edit(state.r,state.c,operation.writeValue?operation.value:undefined,operation.note);
+   if(state.valueDirty&&book.cell(state.r,state.c).f)book.value(state.r,state.c);
+   if(Object.keys(operation.format).length)book.formatRange(state.r,state.c,state.r,state.c,operation.format);
+   futureMonthHistory.set(book.cell(state.r,state.c),{baseline:state.futureBaseline,operation});
    cellNotes=noteState(state.r,state.c);cellNotes.revision=notesRevision+1;
   });
   if(ok){$('notice').style.display='none';$('notice').textContent='';status('Célula e anotações salvas.');}
   return ok;
  }catch(error){fail(error);return false;}
+}
+function previewFutureMonthChanges(){
+ const state=cellNotes;if(!state)return;
+ try{
+  const origin=book,revision=notesRevision,fingerprint=draftFingerprint(state),operation=cellNotesOperation(state),plan=book.prepareFutureMonthChanges(state.r,state.c,state.futureBaseline,operation);
+  let modal=$('futureMonthsPreview');if(!modal){modal=document.createElement('dialog');modal.id='futureMonthsPreview';modal.setAttribute('aria-labelledby','futureMonthsTitle');document.body.append(modal);}modal.replaceChildren();
+  const title=document.createElement('h2');title.id='futureMonthsTitle';title.textContent='Aplicar mudanças aos próximos meses';
+  const summary=document.createElement('p');summary.textContent='Confira as mudanças de '+financeMonths[plan.reports[0].month]+' a Dezembro na aba '+plan.sheet+'. Área: '+(plan.area==='actual'?'Realizado':'Previsto')+'.';
+  const scroll=document.createElement('div');scroll.className='future-months-table';const table=document.createElement('table'),head=document.createElement('thead'),header=document.createElement('tr');
+  for(const text of ['Mês','Valor atual','Após aplicar','Alterações']){const th=document.createElement('th');th.textContent=text;header.append(th);}head.append(header);table.append(head);const body=document.createElement('tbody');
+  const display=value=>typeof value==='number'?currencyFormatter.format(value):String(value??'');
+  for(const report of plan.reports){const row=document.createElement('tr'),details=[];
+   if(report.changed&&plan.valueMode)details.push('Valor/fórmula');if(report.updated)details.push(report.updated+' alterada(s)');if(report.inserted)details.push(report.inserted+' inserida(s)');if(report.removed)details.push(report.removed+' removida(s)');if(report.skipped)details.push('Após o fim das parcelas');if(report.manualValuePreserved)details.push('Total manual preservado');
+   for(const text of [financeMonths[report.month],display(report.beforeValue),display(report.afterValue),details.join(' · ')||'Sem mudança']){const cell=document.createElement('td');cell.textContent=text;row.append(cell);}body.append(row);
+  }table.append(body);scroll.append(table);
+  const note=document.createElement('p');note.className='future-months-help';note.textContent='A célula atual também será salva. As outras anotações e os estilos dos destinos serão preservados. Desfazer reverte esta operação inteira.';
+  if(plan.reports.some(report=>report.manualValuePreserved))note.textContent+=' Onde houver um total manual, apenas a anotação será atualizada e o total manual será mantido.';
+  const error=document.createElement('p');error.className='error';error.setAttribute('role','alert');const footer=document.createElement('footer'),cancel=document.createElement('button'),apply=document.createElement('button'),count=plan.reports.filter(report=>report.changed).length;
+  cancel.type=apply.type='button';cancel.textContent='Cancelar';cancel.onclick=()=>modal.close();apply.textContent='Aplicar em '+count+' '+(count===1?'mês':'meses');apply.disabled=!count;apply.className='primary';
+  apply.onclick=()=>{try{
+   if(book!==origin||cellNotes!==state||notesRevision!==revision||draftFingerprint(state)!==fingerprint)throw Error('A edição mudou depois da prévia. Feche e confira novamente.');
+   const oldCell=book.cell(state.r,state.c),ok=mutate(()=>{book.applyFutureMonthChanges(plan);futureMonthHistory.delete(oldCell);futureMonthHistory.delete(book.cell(state.r,state.c));cellNotes=noteState(state.r,state.c);cellNotes.revision=notesRevision+1;});
+   if(ok){modal.close();status('Mudanças aplicadas em '+count+' '+(count===1?'mês':'meses')+'. Desfazer reverte a operação.');$('grid').focus({preventScroll:true});}else error.textContent=$('notice').textContent;
+  }catch(reason){error.textContent=reason.message;}};
+  footer.append(cancel,apply);modal.append(title,summary,scroll,note,error,footer);modal.showModal();
+ }catch(error){fail(error);}
 }
 function appendCellNotes(table,cols,r){
  if(!cellNotes||cellNotes.sheet!==book.sheet.name)return;
@@ -957,7 +996,7 @@ function appendCellNotes(table,cols,r){
  sizeLabel.appendChild(sizeInput);
  formatting.append(colorButton,alignOptions,sizeLabel);panel.appendChild(formatting);
  previewTextStyle();
- if(!state.structured||state.override||state.showOverride){const label=document.createElement('label');label.textContent=state.structured?'Valor ou fórmula da célula — vazio soma os itens':'Conteúdo ou fórmula da célula';const input=document.createElement('input');input.setAttribute(state.structured?'data-note-cell-override':'data-note-cell-content','');input.value=state.structured?state.override:state.content;input.oninput=()=>{state[state.structured?'override':'content']=input.value;state.valueDirty=true;state.dirty=true;};label.appendChild(input);panel.appendChild(label);}
+ if(!state.structured||state.override||state.showOverride){const label=document.createElement('label');label.textContent=state.structured?'Valor ou fórmula da célula — vazio soma os itens':'Conteúdo ou fórmula da célula';const input=document.createElement('input');input.setAttribute(state.structured?'data-note-cell-override':'data-note-cell-content','');input.value=state.structured?state.override:state.content;input.oninput=()=>{state[state.structured?'override':'content']=input.value;state.valueDirty=true;state.directValueDirty=true;state.dirty=true;};label.appendChild(input);panel.appendChild(label);}
  const headers=document.createElement('div');headers.className='cell-notes-columns';headers.setAttribute('aria-hidden','true');for(const label of ['Valor ou fórmula','Descrição','Parcela','Total','']){const span=document.createElement('span');span.textContent=label;headers.appendChild(span);}headers.hidden=!state.lines.some(line=>line.structured);panel.appendChild(headers);
  const list=document.createElement('div');list.className='cell-notes-list';panel.appendChild(list);
  function addLine(line,index){
@@ -965,7 +1004,7 @@ function appendCellNotes(table,cols,r){
   if(line.structured)headers.hidden=false;
   const field=(key,label,type='text')=>{const box=document.createElement('label');const input=document.createElement(type==='textarea'?'textarea':'input');if(type!=='textarea')input.type=type;else input.placeholder='Texto livre';input.value=line[key];input.dataset.noteField=key;input.setAttribute('aria-label',label+' da anotação '+(index+1));
    if(type==='number'){input.min='1';input.max='600';input.step='1';}if(key==='value')input.placeholder='Valor ou =fórmula';
-   input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;state.noteDirty=true;if(key==='value'){state.valueDirty=true;state.override='';const override=panel.querySelector('[data-note-cell-override]');if(override)override.value='';}};
+   input.oninput=()=>{line[key]=input.value;line.changed=true;state.dirty=true;state.noteDirty=true;if(key==='value'){state.valueDirty=true;state.directValueDirty=false;state.override='';const override=panel.querySelector('[data-note-cell-override]');if(override)override.value='';}};
    input.onkeydown=e=>{if(e.key==='Enter'&&!e.ctrlKey&&!e.metaKey&&!e.shiftKey&&type!=='textarea'){e.preventDefault();const next=list.children[index+1]?.querySelector('[data-note-field="'+key+'"]');if(next)next.focus();else addBlank(line.structured,key);}};
    box.appendChild(input);row.appendChild(box);return box;};
   if(line.structured){field('value','Valor');field('description','Descrição');field('installment','Parcela','number');field('total','Total','number');}
@@ -977,6 +1016,7 @@ function appendCellNotes(table,cols,r){
  }
  state.lines.forEach(addLine);
  const controls=document.createElement('div');controls.className='cell-notes-controls';controls.append(button('Adicionar linha',()=>addBlank()),button('Texto livre',()=>addBlank(false)),button('Salvar',()=>saveCellNotes()));
+ if(state.r>=4&&state.c>=5&&state.c<=39&&(state.c-5)%3<2&&book.cellEditable(state.r,state.c)){const apply=button('Aplicar mudanças aos próximos meses',previewFutureMonthChanges,'Aplicar mudanças aos próximos meses');apply.dataset.applyFutureMonths='';apply.disabled=state.c>=38;setTooltip(apply,apply.disabled?'Dezembro não tem próximos meses nesta aba.':'Confira a prévia e aplique somente as mudanças de valor ou anotação aos próximos meses do mesmo ano.');controls.append(apply);}
  panel.appendChild(controls);const hint=document.createElement('small');hint.className='cell-notes-hint';hint.textContent='Use fórmulas como =serviços.janeiro.previsto. Para nomes com espaços, use _. Ctrl+Enter salva. Esc fecha.';panel.appendChild(hint);
  panel.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'){e.preventDefault();e.stopPropagation();saveCellNotes();}if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeCellNotes();}};
  td.appendChild(panel);tr.appendChild(td);table.appendChild(tr);

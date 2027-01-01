@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.150 — 2027-01-01 — Aplicar mudanças aos próximos meses
+
+- Novo botão no editor de valor/anotações para aplicar mudanças aos meses restantes da mesma aba anual, mantendo a área Previsto ou Realizado.
+- A prévia mostra valores antes/depois e anotações alteradas, inseridas ou removidas. Cancelar mantém o rascunho; Desfazer reverte a operação de uma vez.
+- Anotações são localizadas pela descrição: só os campos alterados são atualizados, e a anotação é inserida quando não existe. As demais notas e os estilos dos destinos são preservados; descrições ambíguas interrompem a operação antes de gravar.
+- Fórmulas e referências mensais por nome acompanham o mês de destino, incluindo a referência automática. Datas de novas anotações respeitam o calendário e parcelas não são criadas após seu término.
+- O histórico da edição continua disponível após Salvar e reabrir a célula durante a sessão. A aplicação para em dezembro e não altera a aba do próximo ano.
+
 ## 1.1.149 — 2027-01-01 — Barra única, opções da seção e referência automática
 
 - Fórmula, formatação e ações da seleção ficam na mesma linha, com botões de ícone e dicas de uso, incluindo os atalhos de teclado.

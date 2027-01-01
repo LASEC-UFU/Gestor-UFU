@@ -427,6 +427,114 @@ const Contas = (() => {
       return value;
     }
     copyPreviousMonth(r,c) {this.edit(r,c,this.previousMonthValue(r,c));}
+    futureMonthFormula(formula,delta) {
+      // Named monthly references advance with the destination month. Other
+      // A1 references retain normal relative/absolute spreadsheet behavior.
+      const displayed=this.displayNamedFormula(formula),source=this.rewriteCellReferences(displayed,this.sheet.name,this.sheet.name,({sheet,a,b})=>{
+        if(b||!/^\$[A-Z]+\$\d+$/.test(a))return null;
+        const target=this.data.sheets.find(value=>value.name===sheet),name=target&&this.namedCell(...coord(a),target);
+        return name?{sheet,a:name}:null;
+      });
+      const shifted=source.replace(/"(?:[^"]|"")*"|(?:(?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)+/gu,token=>{
+        if(token.startsWith('"'))return token;
+        const bang=token.lastIndexOf('!'),prefix=bang>=0?token.slice(0,bang+1):'',name=bang>=0?token.slice(bang+1):token,match=namedReference.exec(name);
+        if(!match)return token;
+        const month=months.findIndex(value=>referenceKey(value)===referenceKey(match.groups.month)),next=month+delta/3;
+        if(next<0||next>=12)throw Error('Uma referência mensal da fórmula ultrapassaria o ano. Confira a fórmula antes de aplicar.');
+        return prefix+match.groups.name+'.'+months[next].toLowerCase()+'.'+match.groups.period;
+      });
+      return this.copyCellFormula(shifted,this.sheet.name,0,delta);
+    }
+    futureNoteChanges(before,after) {
+      const lines=text=>String(text||'').split(/\r?\n/).filter(raw=>raw.trim()).map(raw=>({raw,item:this.parseNotes(raw)[0]}));
+      const canonical=line=>line.item?JSON.stringify({...line.item,...(line.item.formula?{formula:this.compileNamedFormula(line.item.formula)}:{})}):line.raw;
+      const old=lines(before),next=lines(after),changes=[];
+      for(let i=old.length-1;i>=0;i--){const at=next.findIndex(line=>canonical(line)===canonical(old[i]));if(at>=0){old.splice(i,1);next.splice(at,1);}}
+      const name=line=>line.item?referenceKey(line.item.description.trim().replace(/\s+/g,' ')):null;
+      for(let i=old.length-1;i>=0;i--){const key=name(old[i]);if(key===null)continue;const matches=next.map((line,index)=>name(line)===key?index:-1).filter(index=>index>=0);if(matches.length>1)throw Error('Há descrições duplicadas nas anotações alteradas. Aplique cada alteração separadamente.');if(matches.length===1)changes.push({before:old.splice(i,1)[0],after:next.splice(matches[0],1)[0]});}
+      if(old.length===1&&next.length===1&&Boolean(old[0].item)===Boolean(next[0].item))changes.push({before:old.pop(),after:next.pop()});
+      if(old.length&&next.length)throw Error('Não foi possível identificar quais anotações foram renomeadas. Aplique essas alterações separadamente.');
+      return [...changes,...old.map(before=>({before,after:null})),...next.map(after=>({before:null,after}))];
+    }
+    noteValueOverride(row,column) {
+      const cell=this.cell(row,column),items=this.parseNotes(cell.note||'').filter(Boolean),generated=this.noteItemsFormula(items);
+      if(!String(cell.note||'').trim())return undefined;
+      if(cell.f)return generated&&this.compileNamedFormula(generated)===cell.f?undefined:'='+cell.f;
+      if(cell.v===undefined||cell.v==='')return undefined;
+      const total=generated?this.formula(generated):items.reduce((sum,item)=>sum+item.amount,0)/100;
+      return typeof cell.v==='number'&&Number.isFinite(total)&&Math.round(cell.v*100)===Math.round(total*100)?undefined:String(cell.v);
+    }
+    prepareFutureMonthChanges(row,column,baseline,operation) {
+      if(!Number.isInteger(column)||column<5||column>39||(column-5)%3===2||row<4||!this.cellEditable(row,column))throw Error('Selecione um valor ou uma anotação mensal que possa ser editada.');
+      const sourceMonth=Math.floor((column-5)/3);
+      if(sourceMonth===11)throw Error('Dezembro não tem próximos meses nesta aba.');
+      const scratch=new Book(clone(this.data),{now:this.now}),originalSource=clone(this.cell(row,column));
+      const applySource=()=>{
+        if(operation.kind==='annotated')scratch.applyAnnotatedValue(row,column,operation.note,operation.value||undefined);
+        else if(operation.kind==='edit')scratch.edit(row,column,operation.writeValue?operation.value:undefined,operation.note);
+        if(operation.format&&Object.keys(operation.format).length)scratch.formatRange(row,column,row,column,operation.format);
+      };
+      applySource();scratch.value(row,column);
+      const source=clone(scratch.cell(row,column)),simple=note=>{const lines=String(note||'').split(/\r?\n/).filter(line=>line.trim());return !lines.length||lines.length===1&&scratch.parseNotes(lines[0])[0]?.description==='Valor da célula';};
+      const simpleMode=simple(baseline.note)&&simple(source.note),valueMode=Boolean(operation.propagateValue)||simpleMode,changes=simpleMode?[]:scratch.futureNoteChanges(baseline.note,source.note);
+      if(!valueMode&&!changes.length)throw Error('Não há alteração de valor ou anotação para aplicar aos próximos meses.');
+      const entries=[],expected=[],reports=[],same=(a,b)=>JSON.stringify(a)===JSON.stringify(b),year=Number(this.sheet.name.match(/\d{4}/)?.[0]||this.now().getFullYear());
+      if(!same(originalSource,source))entries.push({column,before:originalSource,after:source});
+      for(let target=column+3;target<=39;target+=3){
+        if(!scratch.cellEditable(row,target))throw Error('Há uma célula protegida nos próximos meses. Nenhuma alteração foi aplicada.');
+        const month=Math.floor((target-5)/3),before=clone(this.cell(row,target)),counts={updated:0,inserted:0,removed:0,skipped:0,manualValuePreserved:false};
+        expected.push({column:target,before});
+        let beforeValue;try{beforeValue=this.value(row,target);}catch(_){beforeValue='#ERRO';}
+        if(changes.length){
+          const override=scratch.noteValueOverride(row,target),lines=String(before.note||'').split(/\r?\n/),touched=new Set();
+          const key=line=>line?.item?referenceKey(line.item.description.trim().replace(/\s+/g,' ')):line?.raw.trim();
+          for(const change of changes){
+            const schedule=change.after?.item||change.before?.item;
+            if(schedule?.total>1&&schedule.installment+month-sourceMonth>schedule.total){counts.skipped++;continue;}
+            const candidates=[];
+            for(let index=0;index<lines.length;index++){if(lines[index]===null||!lines[index].trim())continue;const line={raw:lines[index],item:scratch.parseNotes(lines[index])[0]};if(Boolean(line.item)!==Boolean(change.before?.item||change.after?.item))continue;if([key(change.before),key(change.after)].filter(value=>value!==undefined).includes(key(line)))candidates.push(index);}
+            if(candidates.length>1)throw Error('Mais de uma anotação com a descrição "'+(change.before?.item?.description||change.after?.item?.description||change.before?.raw||change.after.raw)+'" em '+months[month]+'. Nenhuma alteração foi aplicada.');
+            const at=candidates[0];if(at!==undefined&&touched.has(at))throw Error('Duas alterações apontam para a mesma anotação em '+months[month]+'. Confira as descrições.');
+            if(!change.after){if(at!==undefined){lines[at]=null;touched.add(at);counts.removed++;}continue;}
+            if(!change.after.item){if(at===undefined){lines.push(change.after.raw);counts.inserted++;}else{lines[at]=change.after.raw;touched.add(at);counts.updated++;}continue;}
+            const old=change.before?.item,next=change.after.item,existing=at===undefined?null:scratch.parseNotes(lines[at])[0],item=existing?{...existing}:{...next};
+            if(!existing){
+              if(next.total>1){item.installment=next.installment+month-sourceMonth;if(item.installment>item.total){counts.skipped++;continue;}}
+              item.month=month+1;item.day=Math.min(next.day,new Date(year,month+1,0).getDate());
+              if(item.formula)item.formula=scratch.futureMonthFormula(item.formula,target-column);
+            }else{
+              const expression=value=>value?.formula?'='+scratch.compileNamedFormula(value.formula):value?.amount;
+              if(!old||expression(old)!==expression(next)){if(next.formula){item.formula=scratch.futureMonthFormula(next.formula,target-column);delete item.amount;}else{item.amount=next.amount;delete item.formula;}}
+              for(const field of ['description','day','total','bank','type','id'])if(!old||old[field]!==next[field])item[field]=next[field];
+              if(!old||old.installment!==next.installment)item.installment=next.total>1?next.installment+month-sourceMonth:1;
+              if(item.installment>item.total){counts.skipped++;continue;}
+              item.day=Math.min(item.day,new Date(year,month+1,0).getDate());
+            }
+            const raw=scratch.noteLine(item);
+            if(at===undefined){lines.push(raw);counts.inserted++;}else{if(raw!==lines[at])counts.updated++;lines[at]=raw;touched.add(at);}
+          }
+          if(counts.updated||counts.inserted||counts.removed){scratch.applyAnnotatedValue(row,target,lines.filter(line=>line!==null).join('\n'),override);counts.manualValuePreserved=override!==undefined;}
+        }
+        if(valueMode){const value=source.f?'='+scratch.futureMonthFormula(operation.rawFormula||source.f,target-column):source.v??'';scratch.edit(row,target,value);counts.manualValuePreserved=false;}
+        const after=clone(scratch.cell(row,target)),afterValue=scratch.value(row,target),changed=!same(before,after);
+        if(typeof afterValue==='number'&&!Number.isFinite(afterValue))throw Error('A fórmula resultaria em um valor inválido em '+months[month]+'.');
+        if(changed)entries.push({column:target,before,after});
+        reports.push({month,column:target,beforeValue,afterValue,changed,...counts});
+      }
+      scratch.value(row,column);
+      for(const report of reports){report.afterValue=scratch.value(row,report.column);if(typeof report.afterValue==='number'&&!Number.isFinite(report.afterValue))throw Error('A fórmula resultaria em um valor inválido em '+months[report.month]+'.');}
+      const now=this.now(),plan={row,column,sheet:this.sheet.name,period:now.getFullYear()*12+now.getMonth(),area:this.cellArea(row,column)||((column-5)%3===0?'planned':'actual'),valueMode,entries,expected,reports,sourceExpected:originalSource,sourceAfter:source};
+      this.futureMonthPlans??=new WeakMap();this.futureMonthPlans.set(plan,this.data);return plan;
+    }
+    applyFutureMonthChanges(plan) {
+      const now=this.now();if(now.getFullYear()*12+now.getMonth()!==plan.period)throw Error('O mês mudou depois da prévia. Confira os valores novamente antes de aplicar.');
+      if(this.futureMonthPlans?.get(plan)!==this.data||plan.sheet!==this.sheet.name||JSON.stringify(this.cell(plan.row,plan.column))!==JSON.stringify(plan.sourceExpected))throw Error('A planilha mudou. Abra uma nova prévia antes de aplicar.');
+      for(const entry of plan.expected)if(JSON.stringify(this.cell(plan.row,entry.column))!==JSON.stringify(entry.before))throw Error('Um dos meses mudou depois da prévia. Nenhuma alteração foi aplicada.');
+      const before=clone(this.data);
+      try{for(const entry of plan.entries)this.sheet.cells[ref(plan.row,entry.column)]=clone(entry.after);this.reset();for(const entry of plan.entries)this.value(plan.row,entry.column);}
+      catch(error){this.data=before;this.reset();throw error;}
+      this.futureMonthPlans.delete(plan);return plan.reports.filter(report=>report.changed).length;
+    }
     linkYearBalances() {
       for(const sheet of this.data.sheets){
         if(!/^\d{4}$/.test(sheet.name))continue;
