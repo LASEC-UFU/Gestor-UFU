@@ -3,6 +3,8 @@
 CONTAS_PROFILE_WINDOWED=1 selects 1600x900. CONTAS_PROFILE_FOCUS_CYCLES=1
 posts WM_ACTIVATE before each click to exercise Windows/WebView focus reentry.
 It is a controlled focus scenario, not a recording of physical mouse actions.
+CONTAS_PROFILE_PHYSICAL=1 injects Windows mouse input instead of posting button
+messages. Leave CONTAS_PROFILE_FOCUS_CYCLES unset to observe natural focus.
 Only timings, state and geometry are written; no workbook values are reported.
 """
 import argparse,ctypes,json,os,random,threading,time,urllib.request,statistics
@@ -46,6 +48,7 @@ if os.environ.get('CONTAS_PROFILE_SYNC_COPY') and not point['runtime']['isFolder
 x=round(point['x']*scale);y=round(gap+point['y']*scale);sx=round(point['sampleX']*scale);sy=round(gap+point['sampleY']*scale)
 physical=w.POINT(sx,sy);u.ClientToScreen(child,ctypes.byref(physical));assert u.WindowFromPoint(physical)==child,'Diagnostic view is obscured'
 dc=u.GetDC(child);initial=g.GetPixel(dc,sx,sy);assert initial!=0xffffffff
+clickPoint=w.POINT(x,y);u.ClientToScreen(child,ctypes.byref(clickPoint))
 inputs=[];transitions=[];done=threading.Event();rng=random.Random(32491);pos=(y<<16)|(x&65535)
 def sender():
  for cycle in range(opts.cycles):
@@ -53,7 +56,10 @@ def sender():
   if os.environ.get('CONTAS_PROFILE_FOCUS_CYCLES')=='1':
    u.PostMessageW(main,0x6,1,0);time.sleep(.02)
   at=time.time_ns()/1e6;inputs.append({'cycle':cycle,'atMs':at})
-  u.PostMessageW(child,0x200,0,pos);u.PostMessageW(child,0x201,1,pos);time.sleep(.015);u.PostMessageW(child,0x202,0,pos)
+  if os.environ.get('CONTAS_PROFILE_PHYSICAL')=='1':
+   u.SetCursorPos(clickPoint.x,clickPoint.y);u.mouse_event(2,0,0,0,0);time.sleep(.015);u.mouse_event(4,0,0,0,0)
+  else:
+   u.PostMessageW(child,0x200,0,pos);u.PostMessageW(child,0x201,1,pos);time.sleep(.015);u.PostMessageW(child,0x202,0,pos)
   if cycle%10==0:print(json.dumps({'sent':cycle+1,'cycles':opts.cycles}),flush=True)
  done.set()
 thread=threading.Thread(target=sender,daemon=True);thread.start();last=initial;finish=None

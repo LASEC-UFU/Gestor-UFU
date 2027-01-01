@@ -585,3 +585,17 @@ visual de 95,0 ms, percentil 95 de 112,8 ms e máximo de 189,3 ms. A entrada
 chegou ao DOM em mediana de 14,6 ms e máximo de 51,4 ms. Nenhum intervalo Dart
 acima de 50 ms foi observado. Essa comparação cobre a compilação do GitHub,
 os serviços reais e a sequência repetida, além do controle isolado em Debug.
+
+Uma verificação adicional usou `CONTAS_PROFILE_PHYSICAL=1`, que injeta eventos
+de mouse pelo Windows, sem enviar `WM_ACTIVATE` artificialmente. O original
+recebeu 23 transições naturais de foco em 12 cliques e voltou a executar o
+sincronizador antigo: maior intervalo Dart de 1238,3 ms, 17 alternâncias no
+DOM e somente sete mudanças de pixels. As alternâncias extras impedem calcular
+uma latência com correspondência 1:1 nesse controle.
+
+Com os binários novos do GitHub, o mesmo modo de entrada confirmou 60 cliques,
+60 alternâncias e 60 mudanças de pixels: mediana visual de 131,0 ms, percentil
+95 de 149,1 ms e máximo de 185,2 ms. A entrada chegou ao DOM em mediana de
+63,4 ms e máximo de 83,3 ms; o maior intervalo Dart observado foi de 52,4 ms.
+Esse controle confirma o comportamento com a sequência natural de foco dos
+eventos de mouse do Windows, além das mensagens controladas do primeiro ensaio.
