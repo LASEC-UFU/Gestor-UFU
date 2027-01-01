@@ -757,6 +757,21 @@ function initializeCommandPanel(){
 }
 window.saved=()=>status('Alterações salvas');window.saveError=text=>fail(Error('Falha ao salvar: '+text));
 window.loadBook=data=>{clearTimeout(viewSaveTimer);stopFormatBrush();closeColorPalette();cellNotes=null;retainedViewEditor=null;rowSelection=null;columnSelection=null;rowClipboard=null;cellClipboard=null;formulaDraft=null;notesRevision++;const migrated=data.sheets.some(s=>s.name==='BDados'||!s.panelVisibilityMigrated||!s.panelRowsEnsured);book=new Contas.Book(data);selection=[7,5];anchor=[7,5];setCommandPanel(true);render();status('Pasta carregada');if(migrated||book.cardConversionsApplied)persist();if(book.cardConversionErrors.length)fail(Error(book.cardConversionErrors.join(' \u00b7 ')));};
+window.refreshContasAutomaticReferences=()=>{
+ if(!book?.hasAutomaticReferences)return false;
+ book.refreshReferencePeriod();if(!book.referencePeriodDirty)return false;
+ book.referencePeriodDirty=false;const changes=book.takeChanges();
+ if(changes.full)render();else if(changes.cells.size)publishCellChanges(changes);
+ return true;
+};
+let automaticReferenceTimer=null;
+function scheduleAutomaticReferenceRefresh(){
+ clearTimeout(automaticReferenceTimer);const now=new Date(),next=new Date(now.getFullYear(),now.getMonth()+1,1);
+ automaticReferenceTimer=setTimeout(()=>{window.refreshContasAutomaticReferences();scheduleAutomaticReferenceRefresh();},Math.max(1000,Math.min(86400000,next-now+100)));
+}
+window.addEventListener('focus',()=>window.refreshContasAutomaticReferences());
+document.addEventListener('visibilitychange',()=>{if(!document.hidden){window.refreshContasAutomaticReferences();scheduleAutomaticReferenceRefresh();}});
+scheduleAutomaticReferenceRefresh();
 function paintCellStyle(td,r,c,scale=sheetZoom()/100){
  const style=book.style(r,c),cell=book.cell(r,c);
  td.style.background=style.bg||'#ffffff';
@@ -1033,6 +1048,10 @@ function showCardHeaderMenu(row,trigger){
   ['planned','Um valor — Previsto'],['actual','Um valor — Realizado'],['both','Dois valores — Previsto e Realizado'],['original','Original da planilha']
  ],marker.presentationColumns||'original',columns=>applyCardConfiguration(row,{columns}));
  group('Tipo da seção',[['single','Única — todas as linhas juntas'],['dual','Previsto / Realizado — áreas separadas']],type,type=>applyCardConfiguration(row,{type}));
+ if(type==='dual'){
+  const month=selection[1]>=5&&selection[1]<=39?Math.floor((selection[1]-5)/3):new Date().getMonth(),column=5+3*month,reference=book.automaticCardReference(row,column);
+  if(reference){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitem');button.setAttribute('aria-label','Copiar referência automática de '+financeMonths[month]);button.append(commandIcon('copy'),document.createTextNode('Referência automática · '+financeMonths[month]));setTooltip(button,'='+reference+' — usa Previsto durante o mês; depois usa Realizado se não for zero.');button.onclick=()=>{closePanelRowMenu();copyAutomaticCardReference(row,column);};menu.append(button);}
+ }
  const help=document.createElement('p');help.className='menu-help';help.textContent='Trocar o tipo da seção ativa o modo Edição. As alterações podem ser desfeitas.';menu.append(help);
  document.body.append(menu);const rect=trigger.getBoundingClientRect();menu.style.maxHeight='calc(100vh - 16px)';menu.style.overflowY='auto';menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-menu.offsetHeight-8))+'px';trigger.setAttribute('aria-expanded','true');wireContextMenu(menu);menu.querySelector('button')?.focus();
 }
@@ -2579,6 +2598,13 @@ async function copyContextCells(cut){
  const block=cellClipboard.block;
  if(window.contasNativeClipboardBridge)host('clipboardWrite',{text:block.text,block});
  else try{await navigator.clipboard.writeText(block.text);}catch(_){status('Cópia interna pronta. Ctrl+C também copia para outros aplicativos.');}
+}
+async function copyAutomaticCardReference(row,column){
+ const reference=book.automaticCardReference(row,column,book.sheet,true);if(!reference)return;
+ const text='='+reference;rowClipboard=null;cellClipboard={block:book.parseCellText(text),cut:false};markCellClipboard();
+ if(window.contasNativeClipboardBridge)host('clipboardWrite',{text});
+ else try{await navigator.clipboard.writeText(text);}catch(_){}
+ status('Referência automática copiada: '+text);
 }
 async function pasteContextCells(){
  if(window.contasNativeClipboardBridge){requestNativeClipboard();return;}

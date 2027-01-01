@@ -64,6 +64,25 @@ with sync_playwright() as p:
     choose('Valores no cabeçalho por mês', 'Um valor — Realizado')
     page.evaluate('undoBook()')
     assert page.evaluate('book.cell(4,2).presentationHeaderColumns') == 'active'
+    # A separate, discoverable reference can be pasted into an ordinary account.
+    page.evaluate("""()=>{
+      book.now=()=>new Date(2027,0,15);select(5,5);
+      window.contasNativeClipboardBridge=true;window.referenceClipboard='';
+      window.chrome={webview:{postMessage(message){
+        if(message.type==='clipboardWrite')referenceClipboard=message.data.text;
+        if(message.type==='clipboardRead')queueMicrotask(()=>receiveContasClipboard({id:message.data.id,text:referenceClipboard}));
+      }}};
+    }""")
+    open_menu().get_by_role('menuitem', name='Copiar referência automática de Janeiro', exact=True).click()
+    assert page.evaluate('referenceClipboard') == "='2027'!casa.janeiro.automatico"
+    page.evaluate('select(5,8);requestNativeClipboard()')
+    page.wait_for_function('()=>book.cell(5,8).f?.includes("AUTOMATICO")')
+    assert page.evaluate('book.value(5,8)') == -120
+    page.evaluate('window.tableBeforeCalendar=$("grid").querySelector("table");book.now=()=>new Date(2027,1,1);refreshContasAutomaticReferences()')
+    assert page.evaluate('book.value(5,8)') == -80
+    assert '80,00' in page.locator('[data-r="5"][data-c="8"]').inner_text()
+    assert page.evaluate('$("grid").querySelector("table")===tableBeforeCalendar')
+    assert page.evaluate('JSON.stringify([book.value(4,5),book.value(4,6)])===JSON.stringify(totalsBefore)')
     page.locator('[data-r="4"] .card-header-options').focus()
     page.keyboard.press('Enter')
     assert page.locator('#cardHeaderMenu').is_visible()

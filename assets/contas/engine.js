@@ -11,7 +11,7 @@ const Contas = (() => {
   const referenceName = name => String(name??'').normalize('NFC').trim().toLowerCase().replace(/[^\p{L}\p{N}_]+/gu,'_').replace(/^_+|_+$/g,'');
   const referenceKey = name => name.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
   const monthColumns = ['previsto','realizado'];
-  const namedReference = /^(?<name>[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)\.(?<month>\p{L}+)\.(?<period>previsto|realizado)$/iu;
+  const namedReference = /^(?<name>[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)*)\.(?<month>\p{L}+)\.(?<period>previsto|realizado|automatico|automático)$/iu;
   const clone = value => JSON.parse(JSON.stringify(value));
   // Lazy computed state, with dynamic dependency edges and per-node versions.
   // Downstream nodes are evaluated only when a dependency's result changed.
@@ -50,7 +50,7 @@ const Contas = (() => {
   }
   const cardId = () => typeof globalThis.crypto.randomUUID==='function'?globalThis.crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(Number(c)^globalThis.crypto.getRandomValues(new Uint8Array(1))[0]&15>>Number(c)/4).toString(16));
   class Book {
-    constructor(data) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();for(const sheet of data.sheets)this.markBalanceRows(sheet);this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
+    constructor(data,{now=()=>new Date()}={}) { if(!data||!Array.isArray(data.sheets)||!data.sheets.length)throw Error('Pasta inválida.');this.now=now;this.hasAutomaticReferences=false;this.referenceDate=now();this.referencePeriod=this.referenceDate.getFullYear()*12+this.referenceDate.getMonth();this.data=data;data.rules??=[];data.pending??=[];data.seen??=[];data.styles??=[{}];this.undoStack=[];this.redoStack=[];this.reset();this.migrateLegacy();for(const sheet of data.sheets)this.markBalanceRows(sheet);this.linkYearBalances();this.migratePanelVisibility();this.ensurePanelRows();this.applyCardConversions(); }
     applyCardConversions() {
       this.cardConversionErrors=[];const active=this.data.active;
       try{for(let i=0;i<this.data.sheets.length;i++){
@@ -95,6 +95,18 @@ const Contas = (() => {
       for(const row of rows){this.sheet.rows[row]={...this.sheet.rows[row],height:pixels/1.333};}
     }
     cardModel(row,s=this.sheet) { return this.cell(row,2,s).cardModel; }
+    refreshReferencePeriod() {
+      const now=this.now(),period=now.getFullYear()*12+now.getMonth();this.referenceDate=now;
+      if(period===this.referencePeriod)return false;
+      this.referencePeriod=period;this.referencePeriodDirty=true;
+      for(const key of this.reactive.invalidate('calendar:period')){
+        if(!key.startsWith('value:')&&!key.startsWith('style:'))continue;
+        const address=key.slice(key.indexOf(':')+1);this.changes.cells.add(address);
+        if(key.startsWith('value:'))this.cache.delete(address);
+        else if(address.startsWith(this.sheet.name+'!'))this.styleCache.delete(address.slice(this.sheet.name.length+1));
+      }
+      return true;
+    }
     cardEffectiveValue(row,column,s=this.sheet,asOf=new Date()) {
       const month=Math.floor((column-5)/3),offset=(column-5)%3;
       if(this.cardModel(row,s)?.type!=='dual'||month<0||month>=12||offset>1)return this.value(row,column,s);
@@ -178,6 +190,11 @@ const Contas = (() => {
       }
       return null;
     }
+    automaticCardReference(row,column,s=this.sheet,qualified=false) {
+      if(this.cardModel(row,s)?.type!=='dual')return null;
+      const first=5+3*Math.floor((column-5)/3),name=this.namedCell(row,first,s);
+      return name?(qualified?"'"+s.name.replace(/'/g,"''")+"'!":'')+name.replace(/\.previsto$/u,'.automatico'):null;
+    }
     resolveNamedCell(token,s=this.sheet) {
       const match=namedReference.exec(token);
       if(!match)return null;
@@ -187,16 +204,27 @@ const Contas = (() => {
       const rows=this.formulaNames(s).byName.get(referenceKey(name))||[];
       if(!rows.length)throw Error('Conta ou card não encontrado na referência '+token+'.');
       if(rows.length>1)throw Error('Nome de conta ou card ambíguo em '+token+'. Use o nome do card antes da conta ou diferencie os nomes.');
-      return [rows[0],5+3*monthIndex+monthColumns.indexOf(period.toLowerCase())];
+      const automatic=referenceKey(period)==='automatico';
+      if(automatic&&this.cardModel(rows[0],s)?.type!=='dual')throw Error('A referência automática exige uma seção Previsto/Realizado.');
+      return [rows[0],5+3*monthIndex+(automatic?0:monthColumns.indexOf(period.toLowerCase()))];
     }
     compileNamedFormula(source,s=this.sheet) {
       if(!source.includes('.'))return source;
-      return source.replace(/"(?:[^"]|"")*"|'(?:[^']|'')*'|[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)+/gu,token=>{
-        const cell=this.resolveNamedCell(token,s);
-        return cell?'$'+col(cell[1])+'$'+cell[0]:token;
+      return source.replace(/"(?:[^"]|"")*"|(?:(?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?[\p{L}\p{N}_]+(?:\.[\p{L}\p{N}_]+)+|'(?:[^']|'')*'/gu,token=>{
+        if(token.startsWith('"'))return token;
+        const bang=token.lastIndexOf('!'),qualified=bang>=0,name=qualified?token.slice(bang+1):token;
+        const sheetName=qualified?token.slice(0,bang).replace(/^'|'$/g,'').replace(/''/g,"'"):s.name;
+        const sheet=qualified?this.data.sheets.find(value=>value.name.toLowerCase()===sheetName.toLowerCase()):s;
+        if(!sheet)throw Error('Aba ausente: '+sheetName);
+        const cell=this.resolveNamedCell(name,sheet);
+        if(!cell)return token;
+        const prefix=qualified?"'"+sheet.name.replace(/'/g,"''")+"'!":'',address='$'+col(cell[1])+'$'+cell[0];
+        if(referenceKey(name.split('.').at(-1))==='automatico'){this.hasAutomaticReferences=true;return 'AUTOMATICO('+prefix+address+':'+address+')';}
+        return prefix+address;
       });
     }
     displayNamedFormula(source,s=this.sheet) {
+      source=source.split(/("(?:[^"]|"")*")/).map((part,i)=>i%2?part:part.replace(/\bAUTOMATICO\(\s*((?:'(?:[^']|'')+'|[A-Za-z_][\w ]*)!)?(\$?[A-Z]+\$?\d+)\s*:\s*\2\s*\)/gi,(token,prefix,address)=>{const name=prefix?.slice(0,-1).replace(/^'|'$/g,'').replace(/''/g,"'"),sheet=prefix?this.data.sheets.find(value=>value.name.toLowerCase()===name.toLowerCase()):s;return sheet?this.automaticCardReference(...coord(address),sheet,Boolean(prefix))||token:token;})).join('');
       if(!source.includes('$'))return source;
       return this.rewriteCellReferences(source,s.name,s.name,({sheet,a,b,qualified})=>{
         if(qualified||sheet!==s.name||b||!/^\$[A-Z]+\$\d+$/.test(a))return null;
@@ -535,6 +563,7 @@ const Contas = (() => {
       }catch(error){this.data=before;this.reset();throw error;}
     }
     value(r,c,s=this.sheet) {
+      if(this.hasAutomaticReferences&&!this.reactive.active)this.refreshReferencePeriod();
       const key=this.cellStateKey(r,c,s);
       return this.reactive.read('value:'+key,()=>{const cell=this.cell(r,c,s),value=cell.f?this.formula(cell.f,s):cell.v??'';this.cache.set(key,value);return value;});
     }
@@ -553,7 +582,14 @@ const Contas = (() => {
         if(t.startsWith('"'))return t.slice(1,-1).replace(/""/g,'"');
         if(/^\d/.test(t))return Number(t);
         if(tokens[at]==='('){at++;const args=[];if(tokens[at]!==')')do{args.push(expr(0));}while(tokens[at]===','||tokens[at]===';' ? (at++,true):false);if(tokens[at++]!==')')throw Error('Parêntese ausente');
-          const f=t.toUpperCase();if(f==='SUM')return args.flatMap(flatten).reduce((n,v)=>n+(Number(v)||0),0);
+          const f=t.toUpperCase();
+          if(f==='AUTOMATICO'){
+            const cells=args[0];if(args.length!==1||!Array.isArray(cells)||cells.length!==1)throw Error('AUTOMATICO exige a referência a um único total de seção.');
+            const target=cells[0];if(this.cardModel(target.r,target.s)?.type!=='dual'||target.c<5||target.c>39||(target.c-5)%3===2)throw Error('AUTOMATICO exige o total mensal de uma seção Previsto/Realizado.');
+            this.hasAutomaticReferences=true;this.refreshReferencePeriod();this.reactive.read('calendar:period',()=>this.referencePeriod);
+            return this.cardEffectiveValue(target.r,target.c,target.s,this.referenceDate);
+          }
+          if(f==='SUM')return args.flatMap(flatten).reduce((n,v)=>n+(Number(v)||0),0);
           if(f==='ROWSET'){const rows=args.flatMap(v=>Array.isArray(v)?v:[{v}]);rows.rowSet=true;return rows;}
           if(f==='SUMIF'){const test=args[0],criterion=args[1],sum=args[2]||test;if(!Array.isArray(test)||!Array.isArray(sum))throw Error('SUMIF exige intervalos');
             if(test.rowSet||sum.rowSet){const testWidth=new Set(test.map(x=>x.c)).size||1,sumWidth=new Set(sum.map(x=>x.c)).size||1;return test.reduce((n,item,i)=>n+(this.matches(item.v,criterion)?Number(sum[Math.floor(i/testWidth)*sumWidth+i%testWidth]?.v)||0:0),0);}

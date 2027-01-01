@@ -1,11 +1,13 @@
 # Changelog
 
-## 1.1.149 — 2027-01-01 — Barra única de edição e ações
+## 1.1.149 — 2027-01-01 — Barra única, opções da seção e referência automática
 
 - Fórmula, formatação e ações da seleção ficam na mesma linha, com botões de ícone e dicas de uso, incluindo os atalhos de teclado.
 - A seta do cabeçalho recolhe e expande a barra inteira. Restaurar a barra preserva os campos, a seleção e o rascunho em andamento.
 - Em janelas estreitas, a barra permite rolagem horizontal para manter os comandos acessíveis sem criar outra linha.
 - Clicar no nome da seção abre um menu com a área Previsto/Realizado, um ou dois valores no cabeçalho, o formato dos itens e o tipo da seção. A opção atual fica marcada e mudanças de configuração podem ser desfeitas.
+- A referência `.automatico` usa Previsto durante o mês e passa ao Realizado não zero após o encerramento do mês, considerando o ano da aba. Realizado zero ou vazio mantém Previsto; referências fixas `.previsto` e `.realizado` preservam seus resultados.
+- O menu da seção permite copiar a referência automática do mês selecionado. A referência inclui a aba de origem e acompanha mudanças de posição das linhas; a virada do mês atualiza somente as dependências afetadas.
 
 ## 1.1.148 — 2027-01-01 — Foco, sincronização e apresentação da WebView de Contas
 
