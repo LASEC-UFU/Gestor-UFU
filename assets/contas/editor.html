@@ -455,6 +455,15 @@ body.inspector-open #workspaceActionBar #workspaceControls{flex:0 0 auto}
 #workspaceActionBar #contextButton{border-color:transparent;background:transparent}
 #workspaceActionBar #contextButton:hover{background:#e8ecf3}
 #workspaceActionBar #workspaceControls>.alignment-tools{margin-right:auto}
+#grid .card-header-options{border:0;padding:0;background:transparent;color:inherit;font-family:inherit;text-align:inherit;white-space:inherit;cursor:pointer;border-radius:3px}
+#grid .card-header-options::after{content:'';display:inline-block;width:5px;height:5px;margin:0 4px 3px 8px;border-right:1.5px solid currentColor;border-bottom:1.5px solid currentColor;transform:rotate(45deg);opacity:.65}
+#grid .card-header-options:hover{text-decoration:underline;text-underline-offset:3px}
+.card-header-menu{width:310px;max-width:calc(100vw - 16px)}
+.card-header-menu .menu-heading{padding:8px 11px 4px;font-size:10px;font-weight:600;color:#637b9b}
+.card-header-menu [role="menuitemradio"]{padding-right:30px;position:relative}
+.card-header-menu [aria-checked="true"]{background:#edf4ff;color:#0759d5}
+.card-header-menu [aria-checked="true"]::after{content:'✓';position:absolute;right:10px}
+.card-header-menu .menu-help{margin:6px 11px;font-size:11px;line-height:1.4;color:#637b9b}
 @media(max-width:900px){#workspaceActionBar{margin-inline:10px}}
 
 </style></head><body>
@@ -990,7 +999,43 @@ function deletePanelDialog(row=selection[0]){
   };footer.append(cancel,remove);modal.append(title,details,warning,footer);modal.showModal();
  }catch(error){fail(error);}
 }
-function closePanelRowMenu(){document.querySelector('.row-context-menu')?.remove();}
+function closePanelRowMenu(){const menu=document.querySelector('.row-context-menu');if(menu){menu.cardTrigger?.setAttribute('aria-expanded','false');menu.remove();}}
+function applyCardConfiguration(row,change){
+ settleCellNotes(()=>{
+  const marker=book.cell(row,2),currentType=book.cardModel(row)?.type||'single',type=change.type||currentType;
+  if(type!==currentType&&!canOrganize())setStructureMode(true);
+  cellNotes=null;
+  const ok=mutate(()=>{
+   book.setCardType(row,type);
+   book.setCardColumns(row,change.columns??marker.presentationColumns??'original',change.header??marker.presentationHeaderColumns??'follow');
+   if(type!==currentType)book.openCard(row);
+   rowSelection=null;columnSelection=null;selection=anchor=[row,3];
+  },false,true);
+  if(ok)status('Configuração da seção salva. Desfazer restaura a configuração anterior.');
+ });
+}
+function showCardHeaderMenu(row,trigger){
+ if(!book||consultation)return;
+ const wasOpen=trigger.getAttribute('aria-expanded')==='true';closePanelRowMenu();if(wasOpen)return;
+ hideHoverTooltip();resetGridPointerState();
+ const marker=book.cell(row,2),model=book.cardModel(row),type=model?.type||'single',menu=document.createElement('div');
+ menu.id='cardHeaderMenu';menu.className='row-context-menu card-header-menu';menu.setAttribute('role','menu');menu.setAttribute('aria-label','Opções da seção '+String(book.cell(row,3).v||''));menu.cardTrigger=trigger;
+ const group=(label,choices,current,run)=>{
+  const heading=document.createElement('div');heading.className='menu-heading';heading.textContent=label;menu.append(heading);
+  const items=document.createElement('div');items.setAttribute('role','group');items.setAttribute('aria-label',label);menu.append(items);
+  for(const[value,label]of choices){const button=document.createElement('button');button.type='button';button.setAttribute('role','menuitemradio');button.setAttribute('aria-label',label);button.setAttribute('aria-checked',String(value===current));button.textContent=label;button.onclick=()=>{closePanelRowMenu();if(value!==current)run(value);};items.append(button);}
+ };
+ if(type==='dual')group('Área visível',[['planned','Previsto'],['actual','Realizado']],model.view||'planned',value=>showCardArea(row,value));
+ group('Valores no cabeçalho por mês',[
+  ...(type==='dual'?[['active','Um valor — área aberta']]:[]),['planned','Um valor — Previsto'],['actual','Um valor — Realizado'],['both','Dois valores — Previsto e Realizado'],['follow','Mesmo formato dos itens'],['original','Original da planilha']
+ ],marker.presentationHeaderColumns||'follow',header=>applyCardConfiguration(row,{header}));
+ group('Valores dos itens por mês',[
+  ['planned','Um valor — Previsto'],['actual','Um valor — Realizado'],['both','Dois valores — Previsto e Realizado'],['original','Original da planilha']
+ ],marker.presentationColumns||'original',columns=>applyCardConfiguration(row,{columns}));
+ group('Tipo da seção',[['single','Única — todas as linhas juntas'],['dual','Previsto / Realizado — áreas separadas']],type,type=>applyCardConfiguration(row,{type}));
+ const help=document.createElement('p');help.className='menu-help';help.textContent='Trocar o tipo da seção ativa o modo Edição. As alterações podem ser desfeitas.';menu.append(help);
+ document.body.append(menu);const rect=trigger.getBoundingClientRect();menu.style.maxHeight='calc(100vh - 16px)';menu.style.overflowY='auto';menu.style.left=Math.max(8,Math.min(rect.left,innerWidth-menu.offsetWidth-8))+'px';menu.style.top=Math.max(8,Math.min(rect.bottom+6,innerHeight-menu.offsetHeight-8))+'px';trigger.setAttribute('aria-expanded','true');wireContextMenu(menu);menu.querySelector('button')?.focus();
+}
 function captureRowClipboard(mode,chosen=rowSelection){
  if(!requireOrganization())return;
  try{if(!chosen)throw Error('Selecione primeiro o número da linha.');const block=book.rowBlock(chosen.first,chosen.last);cellClipboard=null;rowClipboard={block,cut:mode==='cut',revision:notesRevision};markCellClipboard();status((rowClipboard.cut?'Recortado: ':'Copiado: ')+(block.kind==='card'?'card':'linha(s)')+' '+block.first+'–'+block.last+'. Escolha a linha de destino e use Colar linha/card.');}catch(error){fail(error);}
@@ -1495,7 +1540,7 @@ function decorateFinancialRow(tr,row){
  const presentationStamp=JSON.stringify([isCard,isDual,isDual?book.cardModel(row)?.view:null,(book.sheet.collapsed||[]).includes(row),book.cell(row,3).v,depth]);
  if(isCard&&nameCell.dataset.presentationStamp===presentationStamp)return;
  nameCell.dataset.presentationStamp=presentationStamp;
- if(isCard){const name=document.createElement('span');name.className='finance-card-name';name.textContent=String(book.cell(row,3).v||'Card');nameCell.replaceChildren(sectionIcon(row),name);const count=document.createElement('span');count.className='section-count';const total=book.directCardRows(row).filter(r=>String(book.cell(r,3).v||'').trim()||(book.sheet.panelEmptyRows||[]).includes(r)).length;count.textContent=total+' '+(total===1?'item':'itens');count.setAttribute('aria-label',total+' linhas na seção');nameCell.append(count);
+ if(isCard){const name=document.createElement(consultation?'span':'button');name.className='finance-card-name';name.textContent=String(book.cell(row,3).v||'Card');if(!consultation){name.type='button';name.classList.add('card-header-options');name.setAttribute('aria-label','Opções da seção '+name.textContent);name.setAttribute('aria-haspopup','menu');name.setAttribute('aria-expanded','false');setTooltip(name,'Clique para escolher Previsto/Realizado e um ou dois valores no cabeçalho e nos itens.');name.onclick=event=>{event.stopPropagation();showCardHeaderMenu(row,name);};}nameCell.replaceChildren(sectionIcon(row),name);const count=document.createElement('span');count.className='section-count';const total=book.directCardRows(row).filter(r=>String(book.cell(r,3).v||'').trim()||(book.sheet.panelEmptyRows||[]).includes(r)).length;count.textContent=total+' '+(total===1?'item':'itens');count.setAttribute('aria-label',total+' linhas na seção');nameCell.append(count);
   const controls=document.createElement('span');controls.className='section-actions';controls.setAttribute('data-structure','');controls.hidden=!canOrganize();
   for(const [label,icon,run] of [['Adicionar conta','insert',()=>settleCellNotes(()=>{cellNotes=null;let inserted;const ok=mutate(()=>{inserted=book.insertPanelRow(row,'below');book.openCard(row,book.cardModel(row)?.view||'planned');});if(ok){select(inserted,3);revealCell(inserted,3);}})],['Excluir card','deletePanel',()=>deletePanelDialog(row)]]){
    const button=document.createElement('button');button.type='button';button.className='section-action';button.setAttribute('aria-label',label+' em '+name.textContent);button.append(commandIcon(icon));button.onclick=e=>{e.stopPropagation();if(requireOrganization())run();};controls.append(button);
@@ -1885,7 +1930,7 @@ document.addEventListener('mousedown',e=>{
 $('grid').addEventListener('mousedown',e=>{
  if(e.target.closest('.section-action')){e.stopImmediatePropagation();return;}
  if(formatBrush&&e.button===0&&!e.target.closest('.cell-notes-panel')){e.preventDefault();e.stopImmediatePropagation();return;}
- if(e.target.closest('.card-view-toggle')){e.stopImmediatePropagation();return;}
+ if(e.target.closest('.card-view-toggle,.card-header-options')){e.stopImmediatePropagation();return;}
  const td=e.target.closest('[data-r]');
  if(e.button!==0||e.shiftKey||!td||!book)return;
  const r=+td.dataset.r,c=+td.dataset.c;
@@ -2057,6 +2102,7 @@ window.openContasCellEditorAt=point=>{
  if(!point||![point.x,point.y,point.width,point.height].every(Number.isFinite)||point.width<=0||point.height<=0)return false;
  const x=point.x*innerWidth/point.width,y=point.y*innerHeight/point.height;
  if(x<0||y<0||x>=innerWidth||y>=innerHeight)return false;
+ if(document.elementFromPoint(x,y)?.closest('.card-header-options,.card-header-menu'))return false;
  const presses=nativeCellPresses,windowMs=Number.isFinite(point.windowMs)?Math.max(100,Math.min(5000,point.windowMs)):500;
  if(window.contasNativePointerBridge&&presses.length){
   const first=presses[0],last=presses[presses.length-1];
@@ -2069,7 +2115,7 @@ window.openContasCellEditorAt=point=>{
  const td=document.elementFromPoint(x,y)?.closest('#grid td[data-r]');
  return openCellFromDoubleClick(td);
 };
-$('grid').addEventListener('dblclick',e=>{if(!window.contasNativePointerBridge)openCellFromDoubleClick(e.target.closest('[data-r]'));});
+$('grid').addEventListener('dblclick',e=>{if(!window.contasNativePointerBridge&&!e.target.closest('.card-header-options'))openCellFromDoubleClick(e.target.closest('[data-r]'));});
 function parseValue(v){if(v.startsWith('='))return v;if(/^[+-]?\d{1,3}(?:\.\d{3})+,\d{1,2}$/.test(v))return Contas.money(v)/100;if(/^[+-]?\d+(?:[.,]\d+)?$/.test(v))return Number(v.replace(',','.'));return v;}
 function noteLines(cell){return String(cell.note||'').split(/\r?\n/).filter(line=>line.trim());}
 function refreshFormulaBar(cell,r,c,lines=noteLines(cell)){
@@ -2410,7 +2456,7 @@ document.querySelectorAll('[data-host]').forEach(button=>button.onclick=()=>host
 document.addEventListener('keydown',e=>{
  if(!book||document.querySelector('dialog[open]'))return;
  if(e.key==='Escape'&&cellNotes){e.preventDefault();closeCellNotes();return;}
- if(e.target.matches('input,textarea,select')||e.target.closest('.cell-notes-panel,#colorPalette,.row-context-menu')||e.target.matches('.card-toggle,.card-view-toggle')&&['Enter',' '].includes(e.key))return;
+ if(e.target.matches('input,textarea,select')||e.target.closest('.cell-notes-panel,#colorPalette,.row-context-menu')||e.target.matches('.card-toggle,.card-view-toggle,.card-header-options')&&['Enter',' '].includes(e.key))return;
  if((e.ctrlKey||e.metaKey)&&rowSelection&&canOrganize()&&['c','x'].includes(e.key.toLowerCase())){e.preventDefault();captureRowClipboard(e.key.toLowerCase()==='x'?'cut':'copy');return;}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='v'&&rowClipboard&&canOrganize()){e.preventDefault();pasteRowsDialog();return;}
  if((e.ctrlKey||e.metaKey)&&['c','x'].includes(e.key.toLowerCase())){const ok=captureCellClipboard(e.key.toLowerCase()==='x');if(window.contasNativeClipboardBridge){e.preventDefault();if(ok)host('clipboardWrite',{text:cellClipboard.block.text,block:cellClipboard.block});}return;}

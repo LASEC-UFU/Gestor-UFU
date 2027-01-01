@@ -5,6 +5,7 @@
 - Fórmula, formatação e ações da seleção ficam na mesma linha, com botões de ícone e dicas de uso, incluindo os atalhos de teclado.
 - A seta do cabeçalho recolhe e expande a barra inteira. Restaurar a barra preserva os campos, a seleção e o rascunho em andamento.
 - Em janelas estreitas, a barra permite rolagem horizontal para manter os comandos acessíveis sem criar outra linha.
+- Clicar no nome da seção abre um menu com a área Previsto/Realizado, um ou dois valores no cabeçalho, o formato dos itens e o tipo da seção. A opção atual fica marcada e mudanças de configuração podem ser desfeitas.
 
 ## 1.1.148 — 2027-01-01 — Foco, sincronização e apresentação da WebView de Contas
 

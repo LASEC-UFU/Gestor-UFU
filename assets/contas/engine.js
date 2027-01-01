@@ -95,6 +95,15 @@ const Contas = (() => {
       for(const row of rows){this.sheet.rows[row]={...this.sheet.rows[row],height:pixels/1.333};}
     }
     cardModel(row,s=this.sheet) { return this.cell(row,2,s).cardModel; }
+    cardEffectiveValue(row,column,s=this.sheet,asOf=new Date()) {
+      const month=Math.floor((column-5)/3),offset=(column-5)%3;
+      if(this.cardModel(row,s)?.type!=='dual'||month<0||month>=12||offset>1)return this.value(row,column,s);
+      const plannedColumn=5+3*month,year=s.name.match(/(?:^|\D)(\d{4})(?=\D|$)/)?.[1];
+      if(!year||Number(year)*12+month>=asOf.getFullYear()*12+asOf.getMonth())return this.value(row,plannedColumn,s);
+      const actual=Number(this.value(row,plannedColumn+1,s));
+      if(!Number.isFinite(actual))throw Error('O total Realizado da seção deve ser um valor numérico.');
+      return actual!==0?actual:this.value(row,plannedColumn,s);
+    }
     renewCardAreaId(marker,ids) {
       const old=marker.cardModel?.id||marker.singleCardAreaId;
       if(!old)return;
