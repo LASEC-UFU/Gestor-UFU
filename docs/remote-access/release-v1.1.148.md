@@ -13,4 +13,6 @@ O host Release compilado pelo próprio GitHub também foi medido na mesma máqui
 
 Um ensaio posterior iniciou os serviços reais em Release, com cópias temporárias das preferências em disco, da configuração da pasta e do armazenamento seguro. Ao alternar o foco Windows/WebView antes dos cliques, reproduziu primeiro clique rápido (30 ms), seguido de recolhimentos de 1,03–1,40 s. Com a correção da sincronização, mantendo a DLL antiga como controle, 12/12 cliques chegaram em até 42,5 ms e tiveram apresentação confirmada em até 177 ms. Esse ensaio identifica um mecanismo concreto para a lentidão; não garante a ausência de outros problemas em toda configuração.
 
+O ensaio final usou o host completo compilado pelo GitHub, com os serviços reais e os binários novos: 60/60 alternâncias tiveram apresentação confirmada, mediana de 95 ms, percentil 95 de 113 ms e máximo de 189 ms. Não houve degradação ao longo da sequência nem intervalo Dart observado acima de 50 ms.
+
 Esta release estável mantém o instalador MSI usado pela atualização automática. O rodapé de Contas pessoais identifica a versão como **v1.1.148**. O executável conserva a versão numérica compatível com os atualizadores anteriores; o número de compilação 149 fica no `FileVersion`, nos metadados numéricos e no manifesto do pacote.

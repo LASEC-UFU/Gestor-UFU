@@ -575,3 +575,13 @@ O host `test/manual/contas_full_app_profile.dart` e a ferramenta
 `test/manual/contas_runtime_independent_profile.py` permitem repetir o cenário
 com arquivos temporários. O workflow de diagnóstico compila esse host em
 Release no GitHub. Os relatórios não incluem valores financeiros nem credenciais.
+
+O ensaio mais longo confirmou 60/60 alternâncias e mudanças de pixels com o
+serviço corrigido e a DLL antiga: mediana visual de 95,5 ms e máximo de 143,5 ms.
+Em seguida, o host completo produzido pelo [GitHub Actions](https://github.com/LASEC-UFU/Gestor-UFU/actions/runs/53091154902)
+foi baixado, teve commit e hashes conferidos e repetiu a mesma configuração
+com a nova DLL e o novo Dart: 60/60 alternâncias e mudanças de pixels, mediana
+visual de 95,0 ms, percentil 95 de 112,8 ms e máximo de 189,3 ms. A entrada
+chegou ao DOM em mediana de 14,6 ms e máximo de 51,4 ms. Nenhum intervalo Dart
+acima de 50 ms foi observado. Essa comparação cobre a compilação do GitHub,
+os serviços reais e a sequência repetida, além do controle isolado em Debug.
