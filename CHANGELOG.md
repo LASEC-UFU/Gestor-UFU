@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.149 — 2027-01-01 — Barra única de edição e ações
+
+- Fórmula, formatação e ações da seleção ficam na mesma linha, com botões de ícone e dicas de uso, incluindo os atalhos de teclado.
+- A seta do cabeçalho recolhe e expande a barra inteira. Restaurar a barra preserva os campos, a seleção e o rascunho em andamento.
+- Em janelas estreitas, a barra permite rolagem horizontal para manter os comandos acessíveis sem criar outra linha.
+
 ## 1.1.148 — 2027-01-01 — Foco, sincronização e apresentação da WebView de Contas
 
 - Uma pasta compartilhada que falhou ao abrir preserva seu modo: retornar o foco não aciona o sincronizador antigo nem relê/serializa o banco inteiro.

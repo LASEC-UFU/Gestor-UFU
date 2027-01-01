@@ -442,6 +442,21 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
 #contasAppVersion{padding:5px 10px;font-size:11px;white-space:nowrap;color:#64748b}
 @media(max-width:650px){#grid tr.finance-month-head>td[data-finance-month]{padding:9px 10px}.month-header-label{gap:9px}.month-header-icon,.month-header-icon>svg{width:30px;height:30px}.month-header-title{font-size:14px}.month-header-icon .month-index{min-width:16px;height:15px;font-size:7px}}
 
+/* Uma barra compacta para a célula, formatação e ações da seleção. */
+#workspaceActionBar{display:flex;align-items:center;gap:10px;flex-shrink:0;min-width:0;min-height:46px;margin:0 18px 8px;padding:5px 8px;border:1px solid var(--line);border-radius:5px;background:#fff;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:thin}
+#workspaceActionBar[hidden],[data-contas-view] #workspaceActionBar{display:none}
+#workspaceActionBar #formulaBar{flex:1 0 560px;min-width:0;margin:0;padding:0;border:0;border-radius:0;min-height:34px;background:transparent;overflow:visible}
+#workspaceActionBar #address{width:64px}
+#workspaceActionBar #formula{min-width:120px}
+#workspaceActionBar #workspaceControls{flex:1;min-height:34px;padding:0;background:transparent;flex-wrap:nowrap;gap:8px}
+body.inspector-open #workspaceActionBar #workspaceControls{flex:0 0 auto}
+#workspaceActionBar .workspace-shortcuts{flex-wrap:nowrap;gap:3px;margin-left:0}
+#workspaceActionBar .workspace-shortcuts .icon-button{width:32px;height:32px;min-height:32px;padding:5px;flex-shrink:0}
+#workspaceActionBar #contextButton{border-color:transparent;background:transparent}
+#workspaceActionBar #contextButton:hover{background:#e8ecf3}
+#workspaceActionBar #workspaceControls>.alignment-tools{margin-right:auto}
+@media(max-width:900px){#workspaceActionBar{margin-inline:10px}}
+
 </style></head><body>
 <div class="finance-navigation">
   <div class="finance-heading">
@@ -454,7 +469,7 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
     <button id="nextMonth" aria-label="Próximo mês">›</button>
   </div>
   <div class="finance-actions">
-    <button id="toggleWorkspaceActions" class="icon-button" type="button" aria-label="Recolher barra de ações" aria-expanded="true" aria-controls="workspaceControls">⌃</button>
+    <button id="toggleWorkspaceActions" class="icon-button" type="button" aria-label="Recolher barra de ações" aria-expanded="true" aria-controls="workspaceActionBar">⌃</button>
     <button id="statementsButton">Importar extrato</button>
     <button id="inspectorButton" aria-expanded="false" aria-controls="formulaBar">Editar e formatar</button>
     <button id="toolsButton" aria-expanded="false" aria-controls="commandPanel">Arquivo e ajustes</button>
@@ -466,7 +481,8 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
   </div>
   <div class="finance-search" id="financeSearch"></div>
 </div>
-<div class="tools" id="formulaBar" role="toolbar" aria-label="Barra de fórmulas e formatação">
+<div id="workspaceActionBar" role="toolbar" aria-label="Barra de edição e ações de Contas">
+<div class="tools" id="formulaBar" role="group" aria-label="Barra de fórmulas e formatação">
   <button class="icon-button" data-ui="toggleCommands" aria-controls="commandPanel" aria-expanded="true" title="Recolher comandos (Ctrl+F1)" aria-label="Recolher comandos"></button>
   <input id="address" value="E7" aria-label="Referência da célula" title="Referência da célula">
   <span class="fx" aria-hidden="true">ƒx</span>
@@ -499,6 +515,7 @@ body{font-family:'Segoe UI',sans-serif;color:#142b51;background:#f4f7fc}
     <button id="createCard" data-structure type="button" hidden>＋ Novo card</button>
   </div>
 </section>
+</div>
 <div id="workspace">
   <aside id="commandPanel" aria-label="Comandos da planilha">
     <section class="command-group"><h3>Arquivo</h3><div class="command-buttons">
@@ -537,7 +554,8 @@ const consultation=document.documentElement.hasAttribute('data-contas-view');
 let structureEditing=false;
 let workspaceActionsVisible=true;
 function setWorkspaceActionsVisible(visible){
- workspaceActionsVisible=Boolean(visible);$('workspaceControls').hidden=!workspaceActionsVisible;
+ workspaceActionsVisible=Boolean(visible);$('workspaceActionBar').hidden=!workspaceActionsVisible;$('workspaceControls').hidden=!workspaceActionsVisible;
+ hideHoverTooltip();if(!workspaceActionsVisible){closeColorPalette();closePanelRowMenu();}
  const button=$('toggleWorkspaceActions'),label=workspaceActionsVisible?'Recolher barra de ações':'Mostrar barra de ações';
  button.setAttribute('aria-expanded',String(workspaceActionsVisible));button.setAttribute('aria-label',label);button.textContent=workspaceActionsVisible?'⌃':'⌄';setTooltip(button,label);
  if(document.documentElement.hasAttribute('data-contas-native-toolbar'))host('workspaceControls',{visible:workspaceActionsVisible});
@@ -634,6 +652,7 @@ const commandIcons={
  unmerge:['M3 4h18v16H3zM12 4v16M9 12H4M15 12h5M7 9l-3 3 3 3M17 9l3 3-3 3'],
  find:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','M15 15l6 6'],
  sidebar:['M3 3h18v18H3z','M9 3v18M5 7h2M5 11h2M5 15h2'],
+ selectionActions:['M3 8V3h5M16 3h5v5M21 16v5h-5M8 21H3v-5','M8 9h8M8 12h8M8 15h5'],
  zoomIn:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','M15 15l6 6M6 10h8M10 6v8'],
  zoomOut:['M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14','M15 15l6 6M6 10h8'],
  zoomReset:['M5 5h14v14H5z','M8 9v6M13 9h3v6h-3z'],
@@ -709,9 +728,10 @@ function zoomGridWheel(delta){
 }
 function undoBook(redo=false){rowSelection=null;columnSelection=null;rowClipboard=null;cellClipboard=null;const collapsed=document.body.classList.contains('commands-collapsed'),zoom=sheetZoom();book.undo(redo);notesRevision++;book.data.settings.commandsCollapsed=collapsed;book.data.settings.zoomPercent=zoom;render();persist();}
 function initializeCommandPanel(){
- for(const button of document.querySelectorAll('#commandPanel [data-action],#commandPanel [data-host],#formulaBar [data-action]')){
-  const badge=button.querySelector('.badge'),label=button.textContent.trim(),key=button.dataset.action||button.dataset.host;button.setAttribute('aria-label',label||commandDescriptions[key]);setTooltip(button,commandDescriptions[key]||label);button.classList.add('icon-button');button.replaceChildren(commandIcon(key));if(badge){badge.setAttribute('aria-hidden','true');button.appendChild(badge);}
+ for(const button of document.querySelectorAll('#commandPanel [data-action],#commandPanel [data-host],#formulaBar [data-action],#workspaceControls [data-action]')){
+  const badge=button.querySelector('.badge'),label=button.getAttribute('aria-label')||button.textContent.trim(),key=button.dataset.action||button.dataset.host;button.setAttribute('aria-label',label||commandDescriptions[key]);setTooltip(button,[label,commandDescriptions[key]].filter(Boolean).join(' — '));button.classList.add('icon-button');button.replaceChildren(commandIcon(key));if(badge){badge.setAttribute('aria-hidden','true');button.appendChild(badge);}
  }
+ for(const[id,icon,label]of [['contextButton','selectionActions','Ações da seleção (Shift+F10)'],['createCard','panel','Novo card']]){const button=$(id);button.classList.add('icon-button');button.setAttribute('aria-label',label);button.replaceChildren(commandIcon(icon));setTooltip(button,label);}
  for(const button of document.querySelectorAll('[data-ui="toggleCommands"]')){button.replaceChildren(commandIcon('sidebar'));setTooltip(button,commandDescriptions.toggleCommands);button.onclick=()=>setCommandPanel(!document.body.classList.contains('commands-collapsed'));}
  for(const button of document.querySelectorAll('[data-ui="zoomIn"],[data-ui="zoomOut"],[data-ui="zoomReset"]')){button.replaceChildren(commandIcon(button.dataset.ui));setTooltip(button,commandDescriptions[button.dataset.ui]);button.onclick=()=>setSheetZoom(button.dataset.ui==='zoomReset'?100:sheetZoom()+(button.dataset.ui==='zoomIn'?10:-10));}
  for(const label of document.querySelectorAll('[data-color-icon]')){label.prepend(commandIcon(label.dataset.colorIcon));setTooltip(label,label.dataset.colorIcon==='fill'?'Escolher a cor de preenchimento das células.':'Escolher a cor do texto das células.');label.querySelector('input').addEventListener('input',updateColorSwatches);}
@@ -2578,7 +2598,7 @@ function initializeFinancialWorkspace(){
  $('newCardButton').onclick=()=>{if(!requireOrganization())return;if(!book)return fail(Error('Importe ou crie uma pasta primeiro.'));settleCellNotes(()=>{cellNotes=null;renderCellEditor();actions.panel();});};
  $('statementsButton').onclick=()=>host('ofx',book?.data);
  $('toolsButton').onclick=()=>setCommandPanel(!document.body.classList.contains('commands-collapsed'));
- $('inspectorButton').onclick=()=>{const next=!document.body.classList.contains('inspector-open');const run=()=>{document.body.classList.toggle('inspector-open',next);placeAlignmentTools();$('inspectorButton').setAttribute('aria-expanded',String(next));if(next)$('formula').focus();};if(!next&&formulaDraft)settleCellNotes(run);else run();};
+ $('inspectorButton').onclick=()=>{const next=!document.body.classList.contains('inspector-open');const run=()=>{document.body.classList.toggle('inspector-open',next);placeAlignmentTools();$('inspectorButton').setAttribute('aria-expanded',String(next));if(next){if(!workspaceActionsVisible)setWorkspaceActionsVisible(true);$('formula').focus();}};if(!next&&formulaDraft)settleCellNotes(run);else run();};
  window.runContasToolbarAction=(action,query)=>{
   if(['zoomIn','zoomOut','zoomReset'].includes(action)){
    if(book&&!document.querySelector('dialog[open]'))setSheetZoom(action==='zoomReset'?100:sheetZoom()+(action==='zoomIn'?10:-10));

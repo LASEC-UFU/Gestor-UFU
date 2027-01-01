@@ -39,10 +39,37 @@ with sync_playwright() as p:
     assert page.locator('#formulaBar').is_hidden()
     for action in ['alignLeft', 'alignCenter', 'alignRight']:
         assert page.locator(f'[data-action="{action}"]').is_visible()
-    # The same controls remain accessible when the inspector is open and actions collapse.
-    page.evaluate('runContasToolbarAction("inspectorButton");setWorkspaceActionsVisible(false)')
+    # Formatting and selection actions share one row and the same collapse control.
+    page.evaluate('runContasToolbarAction("inspectorButton")')
     assert page.locator('#formulaBar [data-action="alignLeft"]').is_visible()
-    page.evaluate('runContasToolbarAction("inspectorButton");setWorkspaceActionsVisible(true)')
+    formula = page.locator('#formulaBar').bounding_box()
+    actions = page.locator('#workspaceControls').bounding_box()
+    assert abs(formula['y'] + formula['height']/2 - actions['y'] - actions['height']/2) < 2
+    for button in page.locator('#workspaceControls button:visible').all():
+        assert button.locator('svg').count() == 1
+        assert button.get_attribute('aria-label')
+        assert button.get_attribute('data-tooltip')
+        assert button.evaluate('(el)=>[...el.childNodes].filter(n=>n.nodeType===Node.TEXT_NODE).every(n=>!n.textContent.trim())')
+    page.locator('#contextButton').hover()
+    page.locator('#hoverTooltip').wait_for(state='visible')
+    assert 'Shift+F10' in page.locator('#hoverTooltip').inner_text()
+    page.evaluate('window.keptToolbar=$("workspaceActionBar");window.keptFormula=$("formula");window.keptBarSelection=JSON.stringify(selection);runContasToolbarAction("toggleWorkspaceActions")')
+    assert page.locator('#workspaceActionBar').is_hidden()
+    assert page.locator('#formulaBar').is_hidden()
+    assert page.locator('#workspaceControls').is_hidden()
+    page.evaluate('runContasToolbarAction("toggleWorkspaceActions")')
+    assert page.locator('#formulaBar').is_visible()
+    assert page.locator('#workspaceControls').is_visible()
+    assert page.evaluate('$("workspaceActionBar")===keptToolbar&&$("formula")===keptFormula&&JSON.stringify(selection)===keptBarSelection')
+    page.screenshot(path=str(ROOT/'build/contas-unified-action-bar.png'))
+    page.set_viewport_size({'width':390, 'height':844})
+    assert page.locator('#workspaceActionBar').evaluate('(el)=>el.getBoundingClientRect().right<=innerWidth')
+    page.locator('#workspaceControls [data-action="collapse"]').click()
+    assert page.evaluate('book.sheet.collapsed.includes(4)')
+    page.locator('#workspaceControls [data-action="expand"]').click()
+    assert page.evaluate('!book.sheet.collapsed.includes(4)')
+    page.set_viewport_size({'width':1280, 'height':950})
+    page.evaluate('runContasToolbarAction("inspectorButton")')
     page.evaluate('select(5,5);revealCell(5,5)')
     for action, alignment in [('alignLeft','left'), ('alignCenter','center'), ('alignRight','right')]:
         page.locator(f'[data-action="{action}"]').click()
