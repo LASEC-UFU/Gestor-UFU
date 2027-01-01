@@ -7,6 +7,9 @@ on:
       - 'lib/modules/contas/**'
       - 'assets/contas/**'
       - 'lib/data/services/shared_folder/**'
+      - 'lib/data/services/shared_preferences_sync_service.dart'
+      - 'lib/platform/services/window_focus_probe*'
+      - 'test/platform/shared_preferences_sync_lifecycle_test.dart'
       - 'test/preferences_snapshot_test.dart'
       - 'test/shared_folder_sync_test.dart'
       - 'third_party/webview_windows/**'
@@ -38,9 +41,9 @@ jobs:
       - name: Preenchimento inicial privado
         run: dart --disable-dart-dev test/modules/contas_bootstrap_check.dart
       - name: Análise estática
-        run: flutter analyze --no-pub lib/modules/contas lib/app/installed_modules.dart test/modules/contas_import_check.dart test/modules/contas_bootstrap_check.dart test/platform/module_registry_test.dart lib/data/services/shared_folder/preferences_snapshot.dart lib/data/services/shared_folder/folder_sync_engine.dart
+        run: flutter analyze --no-pub lib/modules/contas lib/app/installed_modules.dart test/modules/contas_import_check.dart test/modules/contas_bootstrap_check.dart test/platform/module_registry_test.dart lib/data/services/shared_folder/preferences_snapshot.dart lib/data/services/shared_folder/folder_sync_engine.dart lib/data/services/shared_preferences_sync_service.dart lib/platform/services/window_focus_probe.dart lib/platform/services/window_focus_probe_native.dart lib/platform/services/window_focus_probe_stub.dart test/platform/shared_preferences_sync_lifecycle_test.dart
       - name: Registro do módulo
-        run: flutter test --no-pub test/platform/module_registry_test.dart test/platform/module_header_test.dart test/modules/contas_header_controls_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/modules/contas_panel_document_test.dart test/modules/contas_view_state_test.dart test/modules/contas_cell_clipboard_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart test/preferences_snapshot_test.dart test/shared_folder_sync_test.dart
+        run: flutter test --no-pub test/platform/module_registry_test.dart test/platform/module_header_test.dart test/modules/contas_header_controls_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/modules/contas_panel_document_test.dart test/modules/contas_view_state_test.dart test/modules/contas_cell_clipboard_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart test/preferences_snapshot_test.dart test/shared_folder_sync_test.dart test/platform/shared_preferences_sync_lifecycle_test.dart
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'

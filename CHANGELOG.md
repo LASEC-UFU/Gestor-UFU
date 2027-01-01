@@ -1,7 +1,10 @@
 # Changelog
 
-## 1.1.148 — 2026-12-31 — Apresentação nativa da WebView de Contas
+## 1.1.148 — 2027-01-01 — Foco, sincronização e apresentação da WebView de Contas
 
+- Uma pasta compartilhada que falhou ao abrir preserva seu modo: retornar o foco não aciona o sincronizador antigo nem relê/serializa o banco inteiro.
+- Transferências de foco entre Flutter e WebView2 dentro da mesma janela não disparam sincronização. Retornos de outros aplicativos e a verificação periódica continuam funcionando.
+- Novos testes reproduzem a regressão de foco e preservam a sincronização ao voltar de outro aplicativo. O ensaio controlado em Release reproduziu primeiro clique rápido seguido de esperas de 1,03–1,40 s antes da correção; depois, os 12 cliques chegaram em até 42,5 ms.
 - Novos quadros capturados invalidam somente a pintura da textura da WebView, sem reconstruir a página nem manter uma animação periódica.
 - Redimensionamento e DPI usam o layout concluído e as mesmas dimensões físicas na superfície, no WebView2 e no pool de captura, evitando capturas no tamanho anterior.
 - Pedidos de tamanho repetidos são agrupados; troca e descarte do controlador cancelam as assinaturas antigas e atualizam a nova superfície.

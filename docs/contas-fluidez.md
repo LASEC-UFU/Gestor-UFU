@@ -516,10 +516,62 @@ Dart original da WebView da v1.1.147 e a DLL publicada foram executados em
 Release, sem depurador do navegador, por 100 alternâncias. A pausa longa
 relatada não foi reproduzida nesse cenário. Os atrasos intermitentes vistos
 ao redimensionar não demonstram uma causa única para lentidão ao expandir e
-recolher. A condição específica da instalação ainda precisa ser reproduzida.
+recolher. A configuração e os ciclos de foco da instalação ainda não estavam
+incluídos nesses controles.
 
 O `ProductVersion` do executável permanece numérico (`1.1.148`), pois o
 auxiliar das versões anteriores usa o parser de versões do Windows. O
 `FileVersion` conserva `1.1.148+149`, e os campos numéricos e o manifesto
 registram a compilação 149. Essa separação evita falha na conferência feita
 pelo atualizador já instalado.
+
+
+### Retorno de foco e pasta compartilhada indisponível (2027-01-01)
+
+A instância Debug rápida foi identificada pelo serviço da VM como o host
+`contas_expansion_webview_host.dart`, com preferências em memória e sem
+`SharedPreferencesSyncService`. Ela não exercitava os serviços da instalação.
+
+O serviço inferia `isFolder` pela existência do motor já aberto. Quando uma
+pasta configurada falhava antes de criar esse motor, `isConnected` continuava
+verdadeiro, mas `isFolder` era falso. Receber `resumed` executava o sincronizador
+antigo, relendo e serializando o banco na interface antes de constatar que o
+caminho não era um arquivo. A configuração tinha modo pasta, baseline antigo
+e uma pasta sem manifesto. A reprodução não exigiu criptografia repetida.
+
+O ensaio usou Release com os serviços reais e cópias temporárias das preferências
+Windows em disco (cerca de 19 MB), da configuração da pasta e do armazenamento
+seguro protegido pelo Windows. Os dados originais permaneceram intactos. O
+controle usou o Dart e a DLL WebView publicados na v1.1.147; a variante corrigida
+manteve essa DLL e mudou o serviço de sincronização.
+
+Na janela de 1600×900 e DPI de 125%, a ferramenta enviou `WM_ACTIVATE` antes
+de cada clique para exercitar a retomada do foco Flutter/WebView. É um cenário
+controlado de mensagens do Windows, não uma gravação de ações físicas. Nenhuma
+consulta ao Dart/JavaScript precedeu cada clique; o DOM foi lido no final.
+
+| Medição (12 alternâncias) | Original | Serviço corrigido |
+| --- | ---: | ---: |
+| Mediana entrada → DOM | 743,6 ms | 17,3 ms |
+| Maior espera entrada → DOM | 1395,3 ms | 42,4 ms |
+| Maior intervalo observado na execução Dart | 1402,5 ms | Nenhum acima de 50 ms |
+| Alternâncias registradas no DOM | 12/12 | 12/12 |
+| Mudanças de pixels observadas | 2 | 12 |
+| Mediana entrada → pixels, com correspondência 1:1 | Indisponível | 97,7 ms |
+| Maior espera entrada → pixels, com correspondência 1:1 | Indisponível | 176,6 ms |
+
+No original, o primeiro comando chegou em 29,9 ms, mas os seis recolhimentos
+levaram de 1,03 a 1,40 segundo. Os handlers JavaScript tinham mediana de 5 ms.
+O controle sem retomadas de foco não reproduzia essa espera. Sem correspondência
+1:1 entre entradas e pixels no original, sua latência visual não foi calculada.
+
+A correção conserva o modo configurado após falhas e impede pastas de entrarem
+no sincronizador antigo. Também descarta retomadas internas quando a janela
+em primeiro plano pertence ao próprio processo. Os testes verificam quatro
+retomadas sem releitura indevida e confirmam que voltar de outro aplicativo
+ainda sincroniza uma pasta saudável.
+
+O host `test/manual/contas_full_app_profile.dart` e a ferramenta
+`test/manual/contas_runtime_independent_profile.py` permitem repetir o cenário
+com arquivos temporários. O workflow de diagnóstico compila esse host em
+Release no GitHub. Os relatórios não incluem valores financeiros nem credenciais.
