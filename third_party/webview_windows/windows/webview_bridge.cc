@@ -168,12 +168,20 @@ WebviewBridge::WebviewBridge(flutter::BinaryMessenger* messenger,
           }));
 #endif
 
+  // Surface sizing must not depend on when Dart subscribes to UI events.
+  webview_->OnSurfaceSizeChanged([this](size_t width, size_t height) {
+    texture_bridge_->NotifySurfaceSizeChanged(width, height);
+  });
   texture_id_ = texture_registrar->RegisterTexture(flutter_texture_.get());
   texture_bridge_->SetOnFrameAvailable(
-      [this]() { texture_registrar_->MarkTextureFrameAvailable(texture_id_); });
-  // texture_bridge_->SetOnSurfaceSizeChanged([this](Size size) {
-  //  webview_->SetSurfaceSize(size.width, size.height);
-  //});
+      [this]() {
+        texture_registrar_->MarkTextureFrameAvailable(texture_id_);
+        // Ask the Dart render boundary to paint this captured frame as well.
+        // No table/model rebuild or periodic Flutter animation is required.
+        EmitEvent(flutter::EncodableValue(flutter::EncodableMap{
+            {flutter::EncodableValue(kEventType),
+             flutter::EncodableValue("frameAvailable")}}));
+      });
 
   const auto method_channel_name =
       std::format("io.jns.webview.win/{}", texture_id_);
@@ -210,6 +218,7 @@ WebviewBridge::WebviewBridge(flutter::BinaryMessenger* messenger,
 }
 
 WebviewBridge::~WebviewBridge() {
+  texture_bridge_->Stop();
   method_channel_->SetMethodCallHandler(nullptr);
   texture_registrar_->UnregisterTexture(texture_id_);
 }
@@ -276,10 +285,6 @@ void WebviewBridge::RegisterEventHandlers() {
         {flutter::EncodableValue(kEventValue), flutter::EncodableValue(title)},
     });
     EmitEvent(event);
-  });
-
-  webview_->OnSurfaceSizeChanged([this](size_t width, size_t height) {
-    texture_bridge_->NotifySurfaceSizeChanged();
   });
 
   webview_->OnCursorChanged([this](const HCURSOR cursor) {
@@ -419,8 +424,7 @@ void WebviewBridge::HandleMethodCall(
     if (size) {
       const auto [width, height, scale_factor] = size.value();
 
-      webview_->SetSurfaceSize(static_cast<size_t>(width),
-                               static_cast<size_t>(height),
+      webview_->SetSurfaceSize(width, height,
                                static_cast<float>(scale_factor));
 
       texture_bridge_->Start();

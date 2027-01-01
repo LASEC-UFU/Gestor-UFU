@@ -3,7 +3,6 @@
 #include <windows.foundation.h>
 
 #include <algorithm>
-#include <atomic>
 #include <cassert>
 #include <iostream>
 
@@ -47,15 +46,17 @@ bool TextureBridge::Start() {
     return false;
   }
 
-  ABI::Windows::Graphics::SizeInt32 size;
-  capture_item_->get_Size(&size);
+  ABI::Windows::Graphics::SizeInt32 size = requested_size_;
+  if (size.Width <= 0 || size.Height <= 0) capture_item_->get_Size(&size);
+  capture_size_ = size;
+  needs_update_ = false;
 
   frame_pool_ = graphics_context_->CreateCaptureFramePool(
       graphics_context_->device(),
       static_cast<ABI::Windows::Graphics::DirectX::DirectXPixelFormat>(
           kPixelFormat),
       kNumBuffers, size);
-  assert(frame_pool_);
+  if (!frame_pool_) return false;
 
   frame_pool_->add_FrameArrived(
       Microsoft::WRL::Callback<ABI::Windows::Foundation::ITypedEventHandler<
@@ -112,6 +113,24 @@ void TextureBridge::OnFrameArrived() {
   winrt::com_ptr<ABI::Windows::Graphics::Capture::IDirect3D11CaptureFrame>
       frame;
   auto hr = frame_pool_->TryGetNextFrame(frame.put());
+  if (needs_update_) {
+    // Recreate from the physical size sent with the committed Flutter layout.
+    // CaptureItem.Size/ContentSize can still describe the previous visual.
+    if (frame) {
+      auto closable = frame.try_as<ABI::Windows::Foundation::IClosable>();
+      if (closable) closable->Close();
+    }
+    frame = nullptr;
+    last_frame_ = nullptr;
+    if (SUCCEEDED(frame_pool_->Recreate(
+            graphics_context_->device(),
+            static_cast<ABI::Windows::Graphics::DirectX::DirectXPixelFormat>(kPixelFormat),
+            kNumBuffers, requested_size_))) {
+      capture_size_ = requested_size_;
+      needs_update_ = false;
+    }
+    return;
+  }
   if (SUCCEEDED(hr) && frame) {
     winrt::com_ptr<
         ABI::Windows::Graphics::DirectX::Direct3D11::IDirect3DSurface>
@@ -124,20 +143,16 @@ void TextureBridge::OnFrameArrived() {
     }
   }
 
-  if (needs_update_) {
-    ABI::Windows::Graphics::SizeInt32 size;
-    capture_item_->get_Size(&size);
-    frame_pool_->Recreate(
-        graphics_context_->device(),
-        static_cast<ABI::Windows::Graphics::DirectX::DirectXPixelFormat>(
-            kPixelFormat),
-        kNumBuffers, size);
-    needs_update_ = false;
-  }
-
   if (has_frame && frame_available_) {
     frame_available_();
   }
+}
+
+void TextureBridge::NotifySurfaceSizeChanged(size_t width, size_t height) {
+  const std::lock_guard<std::mutex> lock(mutex_);
+  requested_size_ = {static_cast<int32_t>(width), static_cast<int32_t>(height)};
+  needs_update_ = capture_size_.Width != requested_size_.Width ||
+                  capture_size_.Height != requested_size_.Height;
 }
 
 bool TextureBridge::ShouldDropFrame() {
@@ -157,11 +172,6 @@ bool TextureBridge::ShouldDropFrame() {
     last_frame_timestamp_ = now;
   }
   return should_drop_frame;
-}
-
-void TextureBridge::NotifySurfaceSizeChanged() {
-  const std::lock_guard<std::mutex> lock(mutex_);
-  needs_update_ = true;
 }
 
 void TextureBridge::SetFpsLimit(std::optional<int> max_fps) {

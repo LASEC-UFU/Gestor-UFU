@@ -11,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gestor_ufu/data/services/shared_folder/folder_sync_engine.dart';
 import 'package:gestor_ufu/data/services/shared_folder/shared_folder_crypto.dart';
+import 'package:gestor_ufu/platform/services/window_focus_probe.dart';
 
 enum SharedPreferencesSyncStatus { disconnected, connected, conflict, error }
 
@@ -45,6 +46,9 @@ class SharedPreferencesSyncService extends ChangeNotifier
   String? _error;
   Timer? _timer;
   bool _busy = false;
+  bool _folderModeConfigured = false;
+  bool _skipInternalResume = false;
+  final bool Function() _isForegroundApp;
 
   /// Modo pasta.
   SharedFolderCrypto? _crypto;
@@ -81,13 +85,15 @@ class SharedPreferencesSyncService extends ChangeNotifier
     SharedPreferencesSyncStatus.error => 'Erro de sincronização',
   };
 
-  SharedPreferencesSyncService() {
+  SharedPreferencesSyncService({bool Function()? isForegroundApp})
+    : _isForegroundApp = isForegroundApp ?? appOwnsForegroundWindow {
     WidgetsBinding.instance.addObserver(this);
   }
 
   Future<void> initialize() async {
     final prefs = await SharedPreferences.getInstance();
     _filePath = prefs.getString(_pathKey);
+    _folderModeConfigured = prefs.getString(_modeKey) == folderMode;
     if (_filePath == null || _filePath!.isEmpty) return;
     _password = await _secureStorage.read(key: _passwordKey);
     if (_password == null || _password!.isEmpty) {
@@ -96,7 +102,7 @@ class SharedPreferencesSyncService extends ChangeNotifier
       );
       return;
     }
-    if (prefs.getString(_modeKey) == folderMode) {
+    if (_folderModeConfigured) {
       try {
         await _openFolder(_filePath!, _password!);
         await _synchronizeFolder();
@@ -142,6 +148,10 @@ class SharedPreferencesSyncService extends ChangeNotifier
       await _applyPreferences(remote.preferences);
     }
 
+    _timer?.cancel();
+    _folderModeConfigured = false;
+    _crypto = null;
+    _engine = null;
     _filePath = filePath;
     _password = password;
     await _secureStorage.write(key: _passwordKey, value: password);
@@ -202,6 +212,7 @@ class SharedPreferencesSyncService extends ChangeNotifier
       create: create,
     );
     _crypto = crypto;
+    _folderModeConfigured = true;
     _engine = FolderSyncEngine(
       crypto: crypto,
       backend: _SharedPrefsBackend(),
@@ -353,6 +364,8 @@ class SharedPreferencesSyncService extends ChangeNotifier
     _password = null;
     _crypto = null;
     _engine = null;
+    _folderModeConfigured = false;
+    _skipInternalResume = false;
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove(_pathKey);
     await prefs.remove(_modeKey);
@@ -407,9 +420,18 @@ class SharedPreferencesSyncService extends ChangeNotifier
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && isConnected) {
-      unawaited(isFolder ? _synchronizeFolder() : _synchronize());
+    if (state == AppLifecycleState.inactive) {
+      // WebView2 takes keyboard focus inside this process. It does not mean
+      // the user returned from another application with new shared data.
+      _skipInternalResume = _isForegroundApp();
+      return;
     }
+    final internalResume = _skipInternalResume;
+    _skipInternalResume = false;
+    if (state != AppLifecycleState.resumed || internalResume || !isConnected) {
+      return;
+    }
+    unawaited(_folderModeConfigured ? _synchronizeFolder() : _synchronize());
   }
 
   @override
@@ -420,6 +442,9 @@ class SharedPreferencesSyncService extends ChangeNotifier
   }
 
   Future<void> _synchronize() async {
+    // Opening a configured folder can fail before its engine exists. Never
+    // reinterpret that failure as a legacy file and serialize the database.
+    if (_folderModeConfigured) return;
     if (_busy || _filePath == null || _password == null) return;
     if (_status == SharedPreferencesSyncStatus.conflict) return;
     _busy = true;

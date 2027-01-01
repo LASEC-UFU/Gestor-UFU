@@ -87,7 +87,7 @@ jobs:
         run: flutter pub get
 
       - name: Validar histórico compartilhado e isolamento de conversas
-        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/modules/contas_cell_clipboard_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart test/preferences_snapshot_test.dart test/shared_folder_sync_test.dart
+        run: flutter test --no-pub test/platform/remote/agent_conversation_store_test.dart test/modules/contas_pointer_bridge_test.dart test/modules/contas_webview_pointer_test.dart test/modules/contas_cell_clipboard_test.dart test/platform/gestor_process_encoding_test.dart test/platform/windows_update_service_test.dart test/preferences_snapshot_test.dart test/shared_folder_sync_test.dart test/platform/shared_preferences_sync_lifecycle_test.dart
 
       - uses: actions/setup-node@v4
         with:
@@ -102,7 +102,17 @@ jobs:
           target: windows
 
       - name: Build Windows release
-        run: flutter build windows --release --build-name "${{ needs.prepare.outputs.base_version }}"
+        shell: powershell
+        run: |
+          $versionLine = (Select-String -LiteralPath 'pubspec.yaml' -Pattern '^version:\s*').Line
+          $buildNumber = ($versionLine.Trim() -split '\+')[-1]
+          if ($buildNumber -notmatch '^\d+$') { throw 'Numero da compilacao Windows ausente no pubspec.yaml' }
+          flutter build windows --release --target lib/main.dart --build-name "${{ needs.prepare.outputs.base_version }}" --build-number "$buildNumber"
+          if ($LASTEXITCODE -ne 0) { throw 'Build Windows falhou' }
+
+      - name: Conferir arquivos e registrar a origem do pacote Windows
+        shell: powershell
+        run: ./tool/write_windows_release_manifest.ps1 -Version "${{ needs.prepare.outputs.base_version }}" -Commit "${{ github.sha }}"
 
       # Poppler (pdftotext/pdftoppm) dentro da pasta do app: leitura de PDFs
       # e PDF anotado do Audita Bancas sem depender de instalação externa.

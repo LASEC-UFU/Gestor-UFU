@@ -20,6 +20,14 @@ add_executable(${BINARY_NAME} WIN32
 # that need different build settings.
 apply_standard_settings(${BINARY_NAME})
 
+# Only the isolated profiling entrypoint may bypass the production instance lock.
+file(STRINGS "${FLUTTER_MANAGED_DIR}/ephemeral/generated_config.cmake"
+  ISOLATED_WEBVIEW_PROFILE_TARGET
+  REGEX "FLUTTER_TARGET=test/manual/contas_(expansion_webview_host|full_app_profile)[.]dart")
+if(ISOLATED_WEBVIEW_PROFILE_TARGET)
+  target_compile_definitions(${BINARY_NAME} PRIVATE GESTOR_ISOLATED_WEBVIEW_PROFILE)
+endif()
+
 # Add preprocessor definitions for the build version.
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION=\"${FLUTTER_VERSION}\"")
 target_compile_definitions(${BINARY_NAME} PRIVATE "FLUTTER_VERSION_MAJOR=${FLUTTER_VERSION_MAJOR}")

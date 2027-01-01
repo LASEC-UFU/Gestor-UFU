@@ -1,5 +1,17 @@
 # Changelog
 
+## 1.1.148 — 2027-01-01 — Foco, sincronização e apresentação da WebView de Contas
+
+- Uma pasta compartilhada que falhou ao abrir preserva seu modo: retornar o foco não aciona o sincronizador antigo nem relê/serializa o banco inteiro.
+- Transferências de foco entre Flutter e WebView2 dentro da mesma janela não disparam sincronização. Retornos de outros aplicativos e a verificação periódica continuam funcionando.
+- Novos testes reproduzem a regressão de foco e preservam a sincronização ao voltar de outro aplicativo. O ensaio controlado em Release reproduziu primeiro clique rápido seguido de esperas de 1,03–1,40 s antes da correção; depois, os 12 cliques chegaram em até 42,5 ms.
+- Novos quadros capturados invalidam somente a pintura da textura da WebView, sem reconstruir a página nem manter uma animação periódica.
+- Redimensionamento e DPI usam o layout concluído e as mesmas dimensões físicas na superfície, no WebView2 e no pool de captura, evitando capturas no tamanho anterior.
+- Pedidos de tamanho repetidos são agrupados; troca e descarte do controlador cancelam as assinaturas antigas e atualizam a nova superfície.
+- O pacote Windows é compilado explicitamente com `lib/main.dart` e conferido antes de gerar o MSI: versão do executável, assets de Contas e manifesto com hashes dos binários e identificação do commit.
+- `ProductVersion` mantém o formato numérico aceito pelo atualizador anterior; o número de compilação fica em `FileVersion`, nos campos numéricos e no manifesto.
+- Testes verificam layout, DPI, pintura sem reconstrução, troca de controlador, descarte e entrada de ponteiro. O ensaio nativo com dados sintéticos confirmou 40 cliques e oito redimensionamentos.
+
 ## 1.1.147 — 2026-12-31 — Recolhimento com seleção grande e zoom nativo
 
 - A soma de uma seleção grande deixa de percorrer e interpretar todas as mesclagens em cada mudança de seção. O índice mensal é reaproveitado e os agregados são invalidados por alterações de dados, seleção, área ou visibilidade.

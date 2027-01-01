@@ -21,9 +21,15 @@ import '../widgets/contas_pointer_bridge.dart';
 import '../widgets/contas_header_controls.dart';
 
 class ContasPage extends StatefulWidget {
-  const ContasPage({super.key, required this.store, this.viewStore});
+  const ContasPage({
+    super.key,
+    required this.store,
+    this.viewStore,
+    this.bootstrapDirectory,
+  });
   final KeyValueStore store;
   final ContasViewStore? viewStore;
+  final String? bootstrapDirectory;
   @override
   State<ContasPage> createState() => _ContasPageState();
 }
@@ -194,6 +200,7 @@ class _ContasPageState extends State<ContasPage> {
           final saved = await ContasBootstrap.load(
             read: () => widget.store.readJson(contasStorageKey),
             save: (data) => widget.store.writeJson(contasStorageKey, data),
+            localDirectory: widget.bootstrapDirectory,
           );
           savedViews = await viewStore.read();
           ContasViewState.apply(saved, savedViews);

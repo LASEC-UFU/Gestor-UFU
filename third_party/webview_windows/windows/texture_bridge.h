@@ -19,7 +19,6 @@ typedef struct {
 class TextureBridge {
  public:
   typedef std::function<void()> FrameAvailableCallback;
-  typedef std::function<void(Size size)> SurfaceSizeChangedCallback;
   typedef std::chrono::duration<double, std::milli> FrameDuration;
 
   TextureBridge(GraphicsContext* graphics_context,
@@ -33,11 +32,8 @@ class TextureBridge {
     frame_available_ = std::move(callback);
   }
 
-  void SetOnSurfaceSizeChanged(SurfaceSizeChangedCallback callback) {
-    surface_size_changed_ = std::move(callback);
-  }
+  void NotifySurfaceSizeChanged(size_t width, size_t height);
 
-  void NotifySurfaceSizeChanged();
   void SetFpsLimit(std::optional<int> max_fps);
 
  protected:
@@ -48,9 +44,10 @@ class TextureBridge {
   std::optional<FrameDuration> frame_duration_ = std::nullopt;
 
   FrameAvailableCallback frame_available_;
-  SurfaceSizeChangedCallback surface_size_changed_;
-  std::atomic<bool> needs_update_ = false;
   winrt::com_ptr<ID3D11Texture2D> last_frame_;
+  ABI::Windows::Graphics::SizeInt32 capture_size_ = {};
+  ABI::Windows::Graphics::SizeInt32 requested_size_ = {};
+  bool needs_update_ = false;
   std::optional<std::chrono::high_resolution_clock::time_point>
       last_frame_timestamp_;
 

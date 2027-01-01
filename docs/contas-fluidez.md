@@ -443,3 +443,145 @@ as linhas de Moradia estavam vazias na aba 2026 e continham lançamentos na aba
 2027. Não foram criados valores nem transferidos lançamentos entre anos para
 preencher a tela. O ensaio comparou valores numéricos do motor com o texto dos
 nós das duas abas, sem divergências nesse caminho.
+
+## Apresentação nativa e tamanho da captura (1.1.148)
+
+A validação passou a observar pixels da própria seção, sem acrescentar um
+marcador de apresentação entre o clique e a mudança observada. A ponte C++
+notifica a textura e o widget Dart quando chega um quadro capturado. O widget
+invalida somente sua RepaintBoundary e solicita um quadro ao Flutter, sem
+reconstruir a página ou manter um temporizador de animação.
+
+O tamanho é enviado após o layout concluído e usa o DPI da View do widget.
+Pedidos iguais são ignorados e mudanças no mesmo quadro são agrupadas.
+Dimensões fracionárias são preservadas até o arredondamento em pixels físicos.
+Superfície, limites do WebView2 e recriação do pool de captura usam as mesmas
+dimensões; a recriação não consulta o tamanho antigo do CaptureItem. O callback
+de tamanho não depende da assinatura do canal de eventos. A troca de controlador
+cancela as assinaturas antigas e envia o tamanho à nova superfície. O descarte
+interrompe a captura antes de remover a textura.
+
+O ensaio local com dados sintéticos na página real em um host Debug isolado
+confirmou a mudança de pixels em 40/40 cliques, com uma única alternância por
+clique: mediana 115,5 ms, percentil 95 por posto 188,9 ms e máximo 311,2 ms.
+A mediana dos primeiros dez ciclos foi 152,9 ms e dos últimos dez foi 86,1 ms.
+Oito mudanças de tamanho preservaram uma barra de 100 px CSS em 125 pixels
+físicos, no monitor com escala de 125%. O teste mede uma amostra de pixels da
+seção; não é uma garantia de latência de todos os serviços da instalação.
+
+O modo `--synthetic` cria somente dados em memória. O host aponta o bootstrap
+e o arquivo visual para uma pasta temporária própria, usando preferências
+simuladas. `LOCALAPPDATA` também deve apontar para uma pasta temporária quando
+o ensaio exercitar outros serviços da janela principal. Não use o diretório
+de dados da instalação no ensaio. O profiler falha se um clique não
+alternar uma vez, os pixels não mudarem ou o tamanho físico não estabilizar.
+
+```text
+python test/manual/contas_capture_native_profile.py --pid PID --port PORTA --cycles 40 --synthetic --resize-probe --label verificacao
+```
+
+A release Windows usa explicitamente `--target lib/main.dart`. Antes de montar
+o MSI, o script `tool/write_windows_release_manifest.ps1` recusa um target de
+diagnóstico, compara a versão e os assets empacotados com o fonte e registra
+commit, tamanho e SHA-256 dos principais arquivos em `release-build.json`.
+
+Na investigação da diferença entre instalação e compilação local, o MSI
+v1.1.147 foi baixado e teve o SHA-256 conferido com o digest da release. Os seis
+arquivos comparados (executável, plugin WebView, motor Flutter, `app.so`, HTML e
+JavaScript de Contas) eram idênticos aos instalados, e o log MSI registrava a
+remoção e nova cópia desses arquivos. Essa comparação não encontrou resíduos
+da atualização nesses componentes.
+
+O plugin publicado usa linker 14.52; o plugin reconstruído localmente do mesmo
+commit `f40213d` usa linker 14.29. No mesmo host e com o mesmo conjunto sintético,
+ambos responderam aos 20 cliques. A captura com a DLL publicada teve mudanças
+de tamanho que levaram 2,6 e 4,6 segundos na amostragem; a reconstrução local
+ficou entre 0,2 e 0,5 segundo nas oito mudanças. Isso reproduz uma diferença
+na estabilização da captura, mas não atribui toda diferença de interação ao
+compilador. A validação da correção precisa também do binário produzido no CI.
+
+O host Release corrigido foi compilado pelo GitHub, baixado e conferido pelos
+hashes do artefato e de seus arquivos. Usando a cópia em memória da planilha
+real, 40/40 cliques alternaram a seção e mudaram os pixels observados: mediana
+120,9 ms e máximo 201 ms. Os oito redimensionamentos estabilizaram a largura
+física esperada. O pacote de produção do mesmo CI também foi baixado e teve
+todos os arquivos do manifesto conferidos. Tanto a DLL quanto o `app.so`
+incluíam o novo evento de quadro; a trava de instância única estava presente
+no executável de produção e ausente somente no host de diagnóstico.
+
+Controles posteriores com a DLL antiga também responderam rapidamente.
+Um ensaio adicional iniciou os módulos da janela principal com dados em
+memória, caminhos temporários e sincronização externa desativada. O código
+Dart original da WebView da v1.1.147 e a DLL publicada foram executados em
+Release, sem depurador do navegador, por 100 alternâncias. A pausa longa
+relatada não foi reproduzida nesse cenário. Os atrasos intermitentes vistos
+ao redimensionar não demonstram uma causa única para lentidão ao expandir e
+recolher. A configuração e os ciclos de foco da instalação ainda não estavam
+incluídos nesses controles.
+
+O `ProductVersion` do executável permanece numérico (`1.1.148`), pois o
+auxiliar das versões anteriores usa o parser de versões do Windows. O
+`FileVersion` conserva `1.1.148+149`, e os campos numéricos e o manifesto
+registram a compilação 149. Essa separação evita falha na conferência feita
+pelo atualizador já instalado.
+
+
+### Retorno de foco e pasta compartilhada indisponível (2027-01-01)
+
+A instância Debug rápida foi identificada pelo serviço da VM como o host
+`contas_expansion_webview_host.dart`, com preferências em memória e sem
+`SharedPreferencesSyncService`. Ela não exercitava os serviços da instalação.
+
+O serviço inferia `isFolder` pela existência do motor já aberto. Quando uma
+pasta configurada falhava antes de criar esse motor, `isConnected` continuava
+verdadeiro, mas `isFolder` era falso. Receber `resumed` executava o sincronizador
+antigo, relendo e serializando o banco na interface antes de constatar que o
+caminho não era um arquivo. A configuração tinha modo pasta, baseline antigo
+e uma pasta sem manifesto. A reprodução não exigiu criptografia repetida.
+
+O ensaio usou Release com os serviços reais e cópias temporárias das preferências
+Windows em disco (cerca de 19 MB), da configuração da pasta e do armazenamento
+seguro protegido pelo Windows. Os dados originais permaneceram intactos. O
+controle usou o Dart e a DLL WebView publicados na v1.1.147; a variante corrigida
+manteve essa DLL e mudou o serviço de sincronização.
+
+Na janela de 1600×900 e DPI de 125%, a ferramenta enviou `WM_ACTIVATE` antes
+de cada clique para exercitar a retomada do foco Flutter/WebView. É um cenário
+controlado de mensagens do Windows, não uma gravação de ações físicas. Nenhuma
+consulta ao Dart/JavaScript precedeu cada clique; o DOM foi lido no final.
+
+| Medição (12 alternâncias) | Original | Serviço corrigido |
+| --- | ---: | ---: |
+| Mediana entrada → DOM | 743,6 ms | 17,3 ms |
+| Maior espera entrada → DOM | 1395,3 ms | 42,4 ms |
+| Maior intervalo observado na execução Dart | 1402,5 ms | Nenhum acima de 50 ms |
+| Alternâncias registradas no DOM | 12/12 | 12/12 |
+| Mudanças de pixels observadas | 2 | 12 |
+| Mediana entrada → pixels, com correspondência 1:1 | Indisponível | 97,7 ms |
+| Maior espera entrada → pixels, com correspondência 1:1 | Indisponível | 176,6 ms |
+
+No original, o primeiro comando chegou em 29,9 ms, mas os seis recolhimentos
+levaram de 1,03 a 1,40 segundo. Os handlers JavaScript tinham mediana de 5 ms.
+O controle sem retomadas de foco não reproduzia essa espera. Sem correspondência
+1:1 entre entradas e pixels no original, sua latência visual não foi calculada.
+
+A correção conserva o modo configurado após falhas e impede pastas de entrarem
+no sincronizador antigo. Também descarta retomadas internas quando a janela
+em primeiro plano pertence ao próprio processo. Os testes verificam quatro
+retomadas sem releitura indevida e confirmam que voltar de outro aplicativo
+ainda sincroniza uma pasta saudável.
+
+O host `test/manual/contas_full_app_profile.dart` e a ferramenta
+`test/manual/contas_runtime_independent_profile.py` permitem repetir o cenário
+com arquivos temporários. O workflow de diagnóstico compila esse host em
+Release no GitHub. Os relatórios não incluem valores financeiros nem credenciais.
+
+O ensaio mais longo confirmou 60/60 alternâncias e mudanças de pixels com o
+serviço corrigido e a DLL antiga: mediana visual de 95,5 ms e máximo de 143,5 ms.
+Em seguida, o host completo produzido pelo [GitHub Actions](https://github.com/LASEC-UFU/Gestor-UFU/actions/runs/53091154902)
+foi baixado, teve commit e hashes conferidos e repetiu a mesma configuração
+com a nova DLL e o novo Dart: 60/60 alternâncias e mudanças de pixels, mediana
+visual de 95,0 ms, percentil 95 de 112,8 ms e máximo de 189,3 ms. A entrada
+chegou ao DOM em mediana de 14,6 ms e máximo de 51,4 ms. Nenhum intervalo Dart
+acima de 50 ms foi observado. Essa comparação cobre a compilação do GitHub,
+os serviços reais e a sequência repetida, além do controle isolado em Debug.

@@ -1,7 +1,7 @@
 name: gestor_ufu
 description: "Ferramentas acadêmicas UFU, incluindo gestão de disciplinas Moodle."
 publish_to: 'none'
-version: 1.1.147+148
+version: 1.1.148+149
 
 environment:
   sdk: ^3.11.3
@@ -62,6 +62,10 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
+  shared_preferences_platform_interface: ^2.4.1
+  shared_preferences_windows: ^2.4.1
+  path_provider_platform_interface: ^2.1.2
+  path_provider_windows: ^2.3.0
   flutter_launcher_icons: ^0.14.3
 
 flutter_launcher_icons:
